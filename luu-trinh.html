@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="vi" spellcheck="false">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lưu trình — TOYOTAKI</title>
+<!--
+  luu-trinh.html — T402: QMS · Tài liệu › Lưu trình. Xem / in các lưu trình A3
+  (bản gốc tự chứa trong thư mục luu-trinh/, mở được riêng để in). Chỉ đọc,
+  không dùng dữ liệu. Thêm lưu trình mới: chép file vào luu-trinh/ + thêm 1 dòng DS.
+-->
+<style>
+:root{--bg-page:#EEF1F5;--bg-panel:#FFFFFF;--bg-header:#1E293B;--border:#D9DFE5;--text:#0F172A;--text-muted:#64748B}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg-page);color:var(--text);font-size:13px}
+body{padding:6px 6px 40px}
+header{background:var(--bg-header);color:#F1F5F9;border-radius:8px;padding:6px 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.title{font-size:14px;font-weight:700;color:#fff;white-space:nowrap;margin-right:4px}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;flex:1;min-width:0}
+.tabs a{color:#CBD5E1;text-decoration:none;font-size:12.5px;font-weight:600;padding:6px 10px;border-radius:5px;white-space:nowrap}
+.tabs a:hover{background:#334155;color:#fff}
+.tabs a.on{background:#F1F5F9;color:#0F172A}
+.btn{border:1px solid #475569;background:#334155;border-radius:5px;padding:6px 12px;font-family:inherit;font-size:12.5px;cursor:pointer;font-weight:600;color:#F1F5F9;text-decoration:none;white-space:nowrap}
+.btn:hover{background:#3F5266}
+.view{margin-top:6px;background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+iframe{display:block;width:100%;height:80vh;border:0}
+.acts{display:flex;gap:6px;margin-left:auto}
+@media (max-width:600px){.tabs{order:3;flex-basis:100%}.tabs a{padding:6px 8px;font-size:12px}}
+</style>
+</head>
+<body>
+<header>
+  <span class="title">Lưu trình</span>
+  <nav class="tabs" id="tabs" aria-label="Lưu trình"></nav>
+  <span class="acts"><button type="button" class="btn" id="btnIn" title="In khổ A3 ngang">In</button>
+  <a class="btn" id="btnMo" target="_blank" rel="noopener" title="Mở riêng trong tab mới">Mở</a></span>
+</header>
+<div class="view"><iframe id="khung" title="Lưu trình" scrolling="no"></iframe></div>
+
+<script src="shared/supabase-client.js"></script>
+<script src="shared/navbar.js?v=T402"></script>
+<script>
+(function(){
+  // [khoá, tên tab, file]
+  const DS = [
+    ['su-co-duc', 'Sự cố Đúc', 'luu-trinh/su-co-duc.html'],
+    ['bao-duong-khuon', 'Bảo dưỡng khuôn', 'luu-trinh/bao-duong-khuon.html'],
+    ['chat-luong', 'Bất thường chất lượng', 'luu-trinh/bat-thuong-chat-luong.html'],
+  ];
+  const khung = document.getElementById('khung');
+  let theoDoi = null;
+  const chon = new URLSearchParams(location.search).get('d');
+  const cur = DS.find(x => x[0] === chon) || DS[0];
+  document.getElementById('tabs').innerHTML = DS.map(x =>
+    '<a href="?d=' + x[0] + '"' + (x === cur ? ' class="on" aria-current="page"' : '') + '>' + x[1] + '</a>').join('');
+  document.getElementById('btnMo').href = cur[2];
+  document.title = cur[1] + ' — Lưu trình — TOYOTAKI';
+
+  // Khung cao vừa bản A3 đã thu nhỏ theo bề ngang (trang con tự scale).
+  function vuaKhung(){
+    try {
+      const d = khung.contentDocument, s = d && d.getElementById('scaler'); if (!s) return;
+      const pad = parseFloat(d.defaultView.getComputedStyle(d.body).paddingTop) || 0;
+      khung.style.height = Math.ceil(s.offsetHeight + pad * 2) + 2 + 'px';
+    } catch (e) {}
+  }
+  khung.addEventListener('load', () => {
+    vuaKhung();
+    try {
+      const w = khung.contentWindow, s = khung.contentDocument.getElementById('scaler');
+      if (theoDoi) theoDoi.disconnect();
+      if (s && w.ResizeObserver) { theoDoi = new w.ResizeObserver(vuaKhung); theoDoi.observe(s); }
+      if (w.document.fonts) w.document.fonts.ready.then(vuaKhung);
+    } catch (e) {}
+  });
+  khung.src = cur[2];
+  document.getElementById('btnIn').addEventListener('click', () => {
+    try { khung.contentWindow.focus(); khung.contentWindow.print(); }
+    catch (e) { window.open(cur[2], '_blank'); }
+  });
+})();
+</script>
+</body>
+</html>

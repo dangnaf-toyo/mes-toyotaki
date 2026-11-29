@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lưu trình xử lý sự cố Đúc</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap">
+<style>
+/* A3 ngang · tông cam Toyotaki (#CA6627 theo logo) */
+:root{
+  --paper:#ffffff; --surround:#ece7e3; --ink:#231d19; --muted:#6b5f57; --rule:#d4d4d4; --rule-soft:#e6e6e6; --line:#c2c2c2;
+  --or:#CA6627; --or-deep:#9a4716; --or-tint:#fcefe6; --or-soft:#fdf7f2; --gold:#FDB813;
+  --flow:#3b302a; --red:#b3261e;
+  --f-body:"Be Vietnam Pro", "Segoe UI", Arial, sans-serif;
+  color-scheme: light;
+}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{background:var(--surround);color:var(--ink);margin:0}
+body{font-family:var(--f-body);padding:16px}
+.stage{width:100%;overflow-x:auto}
+.scaler{transform-origin:0 0}
+.sheet{width:420mm;height:297mm;background:var(--paper);box-sizing:border-box;padding:6mm 7mm;display:flex;flex-direction:column;gap:2mm;box-shadow:0 2px 12px rgba(60,30,10,.18);font-size:6.8pt;line-height:1.22;position:relative}
+
+/* Đầu trang: logo | tiêu đề | kiểm soát tài liệu | ký duyệt */
+.head{display:grid;grid-template-columns:40mm 1fr 62mm 72mm;border:0.35mm solid var(--line);height:23mm;margin-top:1mm;flex:none}
+.head > div{border-right:0.25mm solid var(--line);padding:1.6mm 2.6mm;display:flex;flex-direction:column;justify-content:center}
+.head > div:last-child{border-right:0}
+.logo{flex-direction:row !important;align-items:center;gap:2.2mm}
+.logo svg{height:14mm;width:auto;flex:none}
+.logo .co{font-size:6pt;color:var(--muted);line-height:1.3}
+.ttl{align-items:center;text-align:center;background:var(--or)}
+.ttl h1{margin:0;font-size:17pt;font-weight:800;letter-spacing:.04em;color:#fff}
+.ttl p{margin:.8mm 0 0;color:#fff3e8;font-size:7pt}
+.ctrl{font-size:6.6pt;display:grid !important;grid-template-columns:auto 1fr;column-gap:2.4mm;row-gap:.3mm;align-content:center}
+.ctrl b{font-weight:600;color:var(--muted)}
+.ctrl span{font-weight:600}
+.head .sign{padding:0}
+.sign table{width:100%;height:100%;border-collapse:collapse;table-layout:fixed}
+.sign th{background:var(--or);color:#fff;font-size:6.6pt;font-weight:700;height:4.2mm;border-right:0.25mm solid rgba(255,255,255,.4)}
+.sign td{border-right:0.25mm solid var(--rule);text-align:center;font-size:5.6pt;color:var(--muted)}
+.sign tr.dt td{height:3.8mm;border-top:0.25mm solid var(--rule)}
+.sign th:last-child,.sign td:last-child{border-right:0}
+
+/* Lưới chính */
+.flow{position:relative;display:grid;flex:1;min-height:0;border:0.35mm solid var(--line);
+  grid-template-columns:8mm repeat(5,29mm) 11mm 1fr 30mm 38mm 46mm;
+  grid-template-rows:8mm repeat(16,1fr)}
+.ch{background:var(--or-deep);color:#fff;font-weight:600;font-size:6.9pt;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 1mm;border-right:0.25mm solid rgba(255,255,255,.3)}
+.ch.lane{background:var(--or)}
+.ph{display:flex;align-items:center;justify-content:center;border-bottom:0.35mm solid var(--line);border-right:0.25mm solid var(--rule);background:var(--or-tint)}
+.ph span{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:700;font-size:7.4pt;letter-spacing:.04em;color:var(--or-deep);white-space:nowrap}
+.ph span small{font-weight:500;color:var(--muted);font-size:6.2pt}
+.cell{border-bottom:0.2mm solid var(--rule-soft);border-right:0.2mm solid var(--rule-soft);display:flex;align-items:center;padding:0 1.6mm;min-width:0}
+.cell.lc{padding:0;border-bottom:0;border-right:0.2mm dashed var(--rule)}
+.cell.lc.alt{background:var(--or-soft)}
+.cell.gut{padding:0;border-bottom:0;background:var(--paper)}
+.cell.c{justify-content:center;text-align:center}
+.cell.end{border-bottom:0.35mm solid var(--line)}
+.cell.viec{gap:1.8mm}
+.cell .mes-t{color:var(--or-deep);font-weight:700}
+.badge{flex:none;background:var(--or);color:#fff;font-style:normal;font-size:5.6pt;font-weight:700;line-height:1;padding:.4mm .75mm;border-radius:.7mm;min-width:2.2mm;text-align:center}
+
+.node{z-index:2;align-self:center;justify-self:center;width:90%;min-height:7.4mm;display:flex;align-items:center;justify-content:center;text-align:center;font-size:6.4pt;font-weight:600;line-height:1.13;box-sizing:border-box;padding:.5mm 1mm;position:relative;background:var(--paper);border:0.3mm solid var(--flow);border-radius:1mm}
+.node.span{width:94%}
+.node.dec{border:0;background:transparent;padding:.5mm 3.2mm}
+.node.dec svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.node.dec span{position:relative}
+.node .badge{position:absolute;top:-1.7mm;left:-1.3mm}
+svg.wires{position:absolute;left:0;top:0;pointer-events:none;z-index:1;overflow:visible}
+svg.wires text{font-family:var(--f-body);font-size:5.8pt;font-weight:700}
+svg.wires text.f{fill:var(--flow)}
+svg.wires text.b{fill:var(--or)}
+
+/* Chân trang (thu gọn) */
+.foot{display:grid;grid-template-columns:1.45fr .85fr 1.6fr .95fr;gap:2mm;height:23mm;flex:none;font-size:6pt;line-height:1.2}
+.card{border:0.3mm solid var(--rule);border-radius:1mm;padding:1.2mm 2mm;display:flex;flex-direction:column;gap:.4mm;min-width:0;overflow:hidden}
+.card h3{margin:0 0 .3mm;font-size:6.4pt;font-weight:700;color:var(--or-deep);letter-spacing:.03em;text-transform:uppercase}
+.card p{margin:0}
+.grid2{display:grid;grid-template-columns:auto 1fr;column-gap:1.8mm;row-gap:.2mm}
+.lvl{font-weight:700;font-variant-numeric:tabular-nums;color:var(--or-deep)}
+.card.ban{}
+.card.ban h3{color:var(--red)}
+.ban .cols{display:grid;grid-template-columns:1fr 1fr;column-gap:3mm;row-gap:.2mm}
+.leg{display:grid;grid-template-columns:9mm 1fr;column-gap:1.6mm;row-gap:.5mm;align-items:center}
+.sw{height:3mm;border:0.3mm solid var(--flow);border-radius:.6mm;background:var(--paper)}
+.note{color:var(--muted);font-size:5.6pt}
+
+@page{size:A3 landscape;margin:0}
+@media print{
+  html,body{background:var(--paper);padding:0;margin:0}
+  .sheet{height:296.5mm;overflow:hidden;box-shadow:none}
+  .stage{overflow:visible}
+  .scaler{transform:none !important;height:auto !important;width:auto !important}
+}
+</style>
+</head>
+<body>
+<div class="stage" id="stage"><div class="scaler" id="scaler"><div class="sheet" id="sheet">
+
+  <div class="head">
+    <div class="logo"><svg viewBox="0 0 82 77" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M20.6119 20.5799V51.1033H25.2171V16.1249H0V0.860352H44.1126V31.3038L47.7787 27.6472L65.8064 51.1033H71.7693L51.1536 24.2803L74.6254 0.860352H82L57.994 24.8405L80.569 56.2919H63.2029L47.1963 35.6253L38.8613 43.9502V6.0489H5.25132V10.9364H30.4684V56.2919H15.3605V20.5799H20.6119Z" fill="#CA6627"/>
+<path d="M82 76.6804H79.8034V64.3597H82V76.6804ZM72.0605 71.3623L70.6218 72.8447V76.6861H68.4175V64.3597H70.6218V70.139L71.8426 68.6737L75.5569 64.3597H78.2221L73.5088 69.8169L78.494 76.6766H75.877L72.0605 71.3623ZM59.3324 72.094H63.01L61.1799 66.9797L59.3324 72.094ZM63.6406 73.8203H58.721L57.6912 76.6785H55.4001L60.1944 64.3578H62.173L66.9769 76.6785H64.6762L63.6406 73.8203ZM55.9266 66.0918H51.9558V76.6804H49.767V66.0918H45.8444V64.3597H55.9151L55.9266 66.0918ZM41.9932 70.1999C41.9932 68.8344 41.7277 67.7889 41.1967 67.0636C40.6664 66.3357 39.9104 65.9717 38.9346 65.9717C38.5001 65.9545 38.0682 66.0446 37.6779 66.2339C37.2876 66.4232 36.9513 66.7058 36.6994 67.0559C36.1607 67.7826 35.8862 68.8071 35.876 70.1294V70.8402C35.876 72.1956 36.1479 73.241 36.6917 73.9765C36.9447 74.3342 37.2846 74.6232 37.6803 74.817C38.0759 75.0108 38.5145 75.1031 38.9558 75.0855C39.9335 75.0855 40.6914 74.7254 41.2102 74.0032C41.729 73.281 41.997 72.2273 41.997 70.8402L41.9932 70.1999ZM44.2013 70.8402C44.2261 71.9372 44.0062 73.0262 43.5572 74.0299C43.1664 74.8942 42.5239 75.6239 41.7116 76.1259C40.8753 76.6063 39.9251 76.8594 38.9577 76.8594C37.9903 76.8594 37.0401 76.6063 36.2038 76.1259C35.3858 75.6245 34.7363 74.8953 34.337 74.0299C33.881 73.0506 33.653 71.9828 33.6698 70.905V70.219C33.647 69.1232 33.8716 68.0361 34.3274 67.0369C34.7204 66.1665 35.367 65.4315 36.1845 64.9256C37.0196 64.4467 37.9677 64.1936 38.9333 64.1919C39.8989 64.1903 40.8478 64.44 41.6846 64.9161C42.4978 65.4134 43.1429 66.1383 43.5379 66.9988C43.9927 67.9918 44.2193 69.072 44.2013 70.1618V70.8402ZM27.5873 70.1999L30.5089 64.3597H32.9504L28.6942 72.1454V76.6804H26.4803V72.1454L22.2183 64.3597H24.6675L27.5873 70.1999ZM19.4123 70.1999C19.4123 68.8344 19.1462 67.7889 18.6139 67.0636C18.0855 66.3357 17.3295 65.9717 16.3537 65.9717C15.9192 65.9543 15.4873 66.0443 15.0969 66.2337C14.7066 66.423 14.3703 66.7056 14.1186 67.0559C13.5786 67.7826 13.3035 68.8071 13.2932 70.1294V70.8402C13.2932 72.1956 13.5651 73.241 14.1089 73.9765C14.3621 74.3335 14.7018 74.6221 15.097 74.8158C15.4922 75.0096 15.9302 75.1023 16.3711 75.0855C17.3469 75.0855 18.0977 74.7247 18.6236 74.0032C19.1494 73.2817 19.4123 72.2273 19.4123 70.8402V70.1999ZM21.6205 70.8402C21.6446 71.9374 21.4241 73.0264 20.9744 74.0299C20.5837 74.8942 19.9411 75.6239 19.1288 76.1259C18.2984 76.6235 17.3421 76.8779 16.3711 76.8595C15.4028 76.8753 14.4496 76.6211 13.621 76.1259C12.8071 75.6226 12.1612 74.8936 11.7639 74.0299C11.3086 73.0505 11.0812 71.9826 11.0985 70.905V70.219C11.0748 69.1231 11.2995 68.0359 11.7562 67.0369C12.1492 66.1665 12.7958 65.4315 13.6133 64.9256C14.4412 64.4288 15.3949 64.1744 16.3634 64.192C17.3306 64.1743 18.2834 64.4251 19.1134 64.9161C19.9265 65.4134 20.5716 66.1383 20.9667 66.9988C21.4206 67.9921 21.6471 69.0721 21.6301 70.1618L21.6205 70.8402ZM10.0706 66.0918H6.11336V76.6804H3.92258V66.0918H0V64.3597H10.0706V66.0918Z" fill="#FDB813"/>
+</svg><div class="co">Bộ phận Đúc</div></div>
+    <div class="ttl"><h1>LƯU TRÌNH XỬ LÝ SỰ CỐ BỘ PHẬN ĐÚC</h1><p>Phát sinh → phân công → xử lý → xác nhận chất lượng → đóng → phòng tái phát</p></div>
+    <div class="ctrl"><b>Mã số</b><span>—</span><b>Ban hành</b><span>28/11/2026</span><b>Lần sửa đổi</b><span>00</span><b>Áp dụng</b><span>Bộ phận Đúc, Tổ khuôn, Thiết bị, QC</span><b>Trang</b><span>1/1</span></div>
+    <div class="sign">
+      <table>
+        <tr><th>Lập</th><th>Kiểm tra</th><th>Phê duyệt</th></tr>
+        <tr><td></td><td></td><td></td></tr>
+        <tr class="dt"><td>Ngày&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;/</td><td>Ngày&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;/</td><td>Ngày&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;/</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="flow" id="flow"></div>
+
+  <div class="foot">
+    <div class="card">
+      <h3>Mốc cảnh báo tự động</h3>
+      <div class="grid2">
+        <span class="lvl">≤ 5'</span><span>Mở sự cố trên MES sau khi dừng máy — trưởng ca</span>
+        <span class="lvl">60' chờ IPQC</span><span>Giao QC quá 60' chưa kiểm → chuông QC Manager + trưởng ca</span>
+        <span class="lvl">≥ 60' dừng</span><span>Chuông GĐ sản xuất nắm tình hình, chỉ đạo nếu cần</span>
+        <span class="lvl">≥ 30'</span><span>"Dừng không rõ" tô đỏ trên báo cáo ca → bổ sung sự cố thiếu</span>
+      </div>
+      <p class="note">MES quét 10 phút/lần; mỗi sự cố báo 1 lần.</p>
+    </div>
+    <div class="card">
+      <h3>Luồng theo loại sự cố</h3>
+      <div class="grid2">
+        <span class="lvl">A2 · B1 · F1</span><span>Đủ bước 1–13 (có can thiệp khuôn)</span>
+        <span class="lvl">A1 · A3 · B2 · C3 · E1</span><span>Bỏ bước 6–7</span>
+        <span class="lvl">C1 · C2 · D1 · E2 · E3</span><span>Hết vấn đề → bấm Xong</span>
+        <span class="lvl">D2</span><span>Nhập số phút CT chậm, xong ngay</span>
+      </div>
+    </div>
+    <div class="card ban">
+      <h3>Nghiêm cấm ở mọi cấp</h3>
+      <div class="cols">
+        <p>1. Để máy dừng mà không mở sự cố trên MES</p>
+        <p>4. Chạy lại khi IPQC chưa OK (loại cần IPQC)</p>
+        <p>2. Khai giờ phát sinh / giờ trở lại khác giờ thật</p>
+        <p>5. Sửa máy, khuôn khi chưa ngắt nguồn, treo khoá và thẻ an toàn</p>
+        <p>3. Sửa khuôn khi chưa được duyệt đúng cấp</p>
+        <p>6. Trộn sản phẩm nghi ngờ vào hàng OK</p>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Ký hiệu</h3>
+      <div class="leg">
+        <span class="sw"></span><span>Công việc — đặt ở cột người phụ trách</span>
+        <svg viewBox="0 0 48 16" style="width:9mm;height:3mm"><polygon points="5,1 43,1 47,8 43,15 5,15 1,8" fill="#fcefe6" stroke="#CA6627" stroke-width="1.3"/></svg><span>Quyết định — thẳng xuống = Có / OK / Đạt</span>
+        <svg viewBox="0 0 48 16" style="width:9mm;height:3mm"><path d="M2 8H42" stroke="#3b302a" stroke-width="1.3" fill="none"/><path d="M40 4L46 8L40 12z" fill="#3b302a"/></svg><span>Luồng chính</span>
+        <svg viewBox="0 0 48 16" style="width:9mm;height:3mm"><path d="M2 8H42" stroke="#CA6627" stroke-width="1.3" stroke-dasharray="4 2.5" fill="none"/><path d="M40 4L46 8L40 12z" fill="#CA6627"/></svg><span>Nhánh Không / NG / quay lại</span>
+      </div>
+    </div>
+  </div>
+
+</div></div></div>
+
+<script>
+(function(){
+  const LANES = ['Vận hành / Trưởng ca','Tổ khuôn / Thiết bị','IPQC','QLBP Đúc','GĐ sản xuất'];
+  const PHASES = [
+    {from:1, to:3,  t:'PHÁT SINH', s:'≤ 5 phút'},
+    {from:4, to:7,  t:'PHÂN CÔNG · DUYỆT', s:''},
+    {from:8, to:10, t:'XỬ LÝ', s:''},
+    {from:11,to:13, t:'XÁC NHẬN · ĐÓNG', s:''},
+    {from:14,to:16, t:'SAU KHI ĐÓNG', s:''}
+  ];
+  // [bước, hình, làn, nhãn, nội dung, thời điểm, biểu mẫu, công cụ/MES]
+  const S = [
+    [1,'box',[0],'Phát hiện bất thường, dừng máy','Công nhân báo trưởng ca: máy, khuôn, sản phẩm NG, nguyên liệu, hạ tầng… Dừng máy, giữ nguyên hiện trạng, cách ly sản phẩm nghi ngờ, chụp ảnh.','Ngay khi phát hiện','Ảnh hiện trạng','Poster chọn loại dừng máy'],
+    [2,'box',[0],'Mở sự cố trên MES','Chọn máy → Thêm sự cố: chọn loại theo poster (A–E), giờ phát sinh = giờ dừng thật, mô tả vấn đề. Mỗi máy 1 sự cố mở; dừng nhiều máy cùng lúc → sự cố hàng loạt.','≤ 5 phút sau khi dừng','—','MES · Bảng điều khiển Đúc / điện thoại'],
+    [3,'box',[2],'IPQC kiểm NG → sự cố F1','Kiểm định kỳ NG: MES tự mở sự cố F1 cho máy và chuông báo trưởng ca. Giữ hàng nghi ngờ chờ đánh giá.','Khi kết quả NG','Phiếu IPQC','MES · IPQC'],
+    [4,'box',[0],'Phân công người xử lý','Gọi đúng người: A1 · A3 thiết bị, A2 tổ khuôn, B1 · B2 · F1 trưởng ca chủ trì. Ghi người đảm nhiệm; F1 xác nhận lại nội dung IPQC báo.','≤ 10 phút sau phát sinh','—','MES · Sửa sự cố (người đảm nhiệm)'],
+    [5,'dec',[0],'Cần can thiệp khuôn?','A2 · B1 · F1: phải khai can thiệp khuôn (hoặc "không tác động khuôn") mới được giao QC — MES chặn cứng.','Trước khi sửa','—','MES · Can thiệp khuôn'],
+    [6,'box',[0,1],'Khai can thiệp khuôn','Trưởng ca cùng tổ khuôn chọn hạng mục, cấp 0–3, cam kết an toàn. Cấp 0 / không tác động: làm luôn; cấp ≥ 1: MES gửi yêu cầu duyệt.','Ngay sau phân công','Phiếu can thiệp khuôn','MES · Bảng điều khiển Đúc'],
+    [7,'box',[3,4],'Duyệt đúng cấp','C1 tổ trưởng khuôn · C2 QLBP Đúc (22–08 h trưởng ca duyệt thay) · C3 GĐSX. Chưa duyệt không được sửa; từ chối → khai lại bước 6.','Ngay khi có yêu cầu','Phiếu can thiệp khuôn','MES · Dashboard tổ khuôn · chuông'],
+    [8,'box',[1],'Xử lý sự cố','Sửa đúng cấp đã duyệt; ảnh trước / sau; khai linh kiện đã thay (trừ kho); ghi nội dung xử lý, bàn giao lại cho trưởng ca.','Ngay sau phân công / duyệt','Ảnh trước / sau','MES · Xử lý bất thường · Linh kiện dự phòng'],
+    [9,'dec',[0],'Chạy lại, sản phẩm đầu OK?','Trưởng ca chạy nóng khuôn, tự kiểm sản phẩm đầu sau xử lý. NG → người xử lý làm tiếp.','Ngay khi xử lý xong','—','MES · Số shot nóng khuôn'],
+    [10,'dec',[0],'Loại cần IPQC xác nhận?','Cần: A1 A2 A3 B1 B2 C3 E1 F1. Không cần: C1 C2 D1 E2 E3 → bấm Xong luôn.','—','—','MES tự xác định theo loại'],
+    [11,'box',[0],'Giao QC','Lấy mẫu, bấm "Giao QC" (bắt buộc có nội dung xử lý + người đảm nhiệm). MES chuông báo IPQC; từ lúc này thời gian dừng tính là "xác nhận chất lượng".','Ngay khi tự kiểm OK','Mẫu sau xử lý','MES · Bảng điều khiển Đúc'],
+    [12,'dec',[2],'IPQC kiểm mẫu OK?','Đến máy kiểm ngay. OK / Cảnh báo → cho đóng. NG → người xử lý làm tiếp rồi giao lại.','≤ 60 phút sau giao QC','Phiếu IPQC sau sự cố','MES · IPQC'],
+    [13,'box',[0],'Bấm ✓ Xong, sản xuất lại','Giờ trở lại không sớm hơn giờ IPQC OK. Thiếu bước → MES chặn và hiện "Chờ ai". F1 tự đóng khi đủ điều kiện.','Ngay sau IPQC OK','—','MES · Bảng điều khiển Đúc'],
+    [14,'box',[0,1],'Ghi vấn đề khuôn còn tồn','Lỗi chưa triệt để, để lần bảo dưỡng sau → báo Vấn đề khuôn; lần sản xuất sau trưởng ca xác nhận OK hay tái phát.','Khi đóng (nếu có)','—','MES · Vấn đề khuôn'],
+    [15,'box',[0],'Kết ca, bàn giao','Sự cố còn mở tự chuyển ca sau; bàn giao đang chờ ai, đã làm gì. Kiểm "Dừng không rõ", bổ sung sự cố còn thiếu.','Cuối ca','Báo cáo ca','MES · Báo cáo ca'],
+    [16,'box',[3,4],'Xem xét tuần, phòng tái phát','QLBP Đúc tổng hợp phút dừng theo máy / loại / mã SP, chọn 3 vấn đề ưu tiên, giao đối sách; GĐSX duyệt và theo dõi kết quả.','Sáng thứ Hai','Báo cáo sản xuất tuần','MES · Báo cáo tuần · Lịch sử sự cố']
+  ];
+  // [từ, đến, kiểu, nhãn, nét đứt, rãnh] — v: thẳng · hv: ra cạnh bên rồi xuống/lên · vh: ra đáy/đỉnh rồi vào cạnh bên · gy: đáy → giữa khe → đỉnh · g: qua rãnh phải
+  const E = [
+    [1,2,'v'],[2,4,'v'],[3,4,'vh','F1'],[4,5,'v'],[5,6,'v','Có'],[5,8,'g','Không',1,2],
+    [6,7,'hv'],[7,8,'hv'],[8,9,'vh'],[9,10,'v','OK'],[9,8,'vh','NG',1],
+    [10,11,'v','Có'],[10,13,'g','Không',1,1],[11,12,'vh'],[12,13,'gy','OK'],[12,8,'g','NG',1,3],
+    [13,14,'v'],[14,15,'v'],[15,16,'hv']
+  ];
+
+  const flow = document.getElementById('flow');
+  const COL0 = 2, NL = LANES.length, GUT = COL0 + NL, C_VIEC = GUT + 1;
+  const mk = (cls, r, c, cspan, html) => { const d = document.createElement('div'); d.className = cls; d.style.gridRow = r; d.style.gridColumn = cspan ? c + ' / span ' + cspan : c; if (html != null) d.innerHTML = html; flow.appendChild(d); return d; };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  mk('ch', 1, 1, 0, 'GĐ');
+  LANES.forEach((t, i) => mk('ch lane', 1, COL0 + i, 0, esc(t)));
+  mk('ch', 1, GUT, 0, '');
+  ['Nội dung công việc','Thời điểm / tần suất','Biểu mẫu / hồ sơ','Công cụ / màn MES'].forEach((t, i) => mk('ch', 1, C_VIEC + i, 0, t));
+
+  const lastOfPhase = new Set(PHASES.map(p => p.to));
+  PHASES.forEach(p => mk('ph', (p.from + 1) + ' / ' + (p.to + 2), 1, 0, '<span>' + esc(p.t) + (p.s ? ' <small>· ' + esc(p.s) + '</small>' : '') + '</span>'));
+
+  const nodes = {};
+  S.forEach(([n, shape, lanes, label, viec, tg, bm, cc]) => {
+    const r = n + 1, end = lastOfPhase.has(n) ? ' end' : '';
+    LANES.forEach((l, i) => mk('cell lc' + (i % 2 ? '' : ' alt'), r, COL0 + i));
+    mk('cell gut', r, GUT);
+    mk('cell viec' + end, r, C_VIEC, 0, '<i class="badge">' + n + '</i><span>' + esc(viec) + '</span>');
+    mk('cell c' + end, r, C_VIEC + 1, 0, '<span>' + esc(tg) + '</span>');
+    mk('cell c' + end, r, C_VIEC + 2, 0, '<span>' + esc(bm) + '</span>');
+    mk('cell' + end, r, C_VIEC + 3, 0, '<span>' + esc(cc).replace(/^MES/, '<span class="mes-t">MES</span>') + '</span>');
+    const node = mk('node ' + shape + (lanes.length > 1 ? ' span' : ''), r, COL0 + lanes[0], lanes.length);
+    if (shape === 'dec') node.innerHTML = '<svg viewBox="0 0 100 26" preserveAspectRatio="none"><polygon points="7,1 93,1 99,13 93,25 7,25 1,13" fill="#fcefe6" stroke="#CA6627" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>';
+    node.insertAdjacentHTML('beforeend', '<span>' + esc(label) + '</span><i class="badge">' + n + '</i>');
+    nodes[n] = node;
+  });
+
+  const NS = 'http://www.w3.org/2000/svg', C_F = '#3b302a', C_B = '#CA6627', mm = 96 / 25.4;
+  function draw(){
+    const old = flow.querySelector('svg.wires'); if (old) old.remove();
+    const W = flow.clientWidth, H = flow.clientHeight;
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'wires'); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="' + C_F + '"/></marker><marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="' + C_B + '"/></marker></defs>';
+    const R = n => { const e = nodes[n]; const x = e.offsetLeft, y = e.offsetTop, w = e.offsetWidth, h = e.offsetHeight; return {l:x, r:x + w, t:y, b:y + h, cx:x + w / 2, cy:y + h / 2}; };
+    const gx0 = flow.querySelector('.cell.gut').offsetLeft;
+    const add = (d, back, label, lx, ly, anchor) => {
+      const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none');
+      p.setAttribute('stroke', back ? C_B : C_F); p.setAttribute('stroke-width', 1.15);
+      if (back) p.setAttribute('stroke-dasharray', '3.2 2');
+      p.setAttribute('marker-end', back ? 'url(#ahb)' : 'url(#ah)'); svg.appendChild(p);
+      if (label) { const t = document.createElementNS(NS, 'text'); t.setAttribute('class', back ? 'b' : 'f'); t.setAttribute('x', lx); t.setAttribute('y', ly); if (anchor) t.setAttribute('text-anchor', anchor); t.textContent = label; svg.appendChild(t); }
+    };
+    E.forEach(([f, to, kind, label, back, k]) => {
+      const a = R(f), b = R(to), dn = b.cy > a.cy, rt = b.cx > a.cx, bk = !!back;
+      if (kind === 'v') {
+        const x = (a.cx > b.l + 4 && a.cx < b.r - 4) ? a.cx : b.cx;
+        add(`M${x} ${a.b}V${b.t}`, bk, label, x + 3, a.b + (b.t - a.b) / 2 + 3);
+      } else if (kind === 'hv') {
+        const x0 = rt ? a.r : a.l, y1 = dn ? b.t : b.b;
+        add(`M${x0} ${a.cy}H${b.cx}V${y1}`, bk, label, x0 + (rt ? 3 : -3), a.cy - 3, rt ? 'start' : 'end');
+      } else if (kind === 'vh') {
+        const y0 = dn ? a.b : a.t, x1 = rt ? b.l : b.r;
+        add(`M${a.cx} ${y0}V${b.cy}H${x1}`, bk, label, a.cx + 3, dn ? y0 + 2.4 * mm : y0 - 3, 'start');
+      } else if (kind === 'gy') {
+        const gy = (a.b + b.t) / 2;
+        add(`M${a.cx} ${a.b}V${gy}H${b.cx}V${b.t}`, bk, label, (a.cx + b.cx) / 2, gy - 1, 'middle');
+      } else {
+        const gx = gx0 + k * 2.7 * mm, yb = b.cy + (dn ? -0.9 : 0.9) * mm;
+        add(`M${a.r} ${a.cy}H${gx}V${yb}H${b.r}`, bk, label, dn ? a.r + 3 : gx - 3, dn ? a.cy - 3 : a.cy + 2.6 * mm, dn ? 'start' : 'end');
+      }
+    });
+    flow.appendChild(svg);
+  }
+
+  const stage = document.getElementById('stage'), scaler = document.getElementById('scaler'), sheet = document.getElementById('sheet');
+  function fit(){
+    if (window.matchMedia('print').matches) return;
+    const s = Math.min(1, stage.clientWidth / sheet.offsetWidth);
+    scaler.style.transform = 'scale(' + s + ')';
+    scaler.style.height = (sheet.offsetHeight * s) + 'px';
+    scaler.style.width = (sheet.offsetWidth * s) + 'px';
+  }
+  draw(); fit();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { draw(); fit(); });
+  window.addEventListener('resize', fit);
+  window.addEventListener('beforeprint', () => { scaler.style.transform = 'none'; draw(); });
+  window.addEventListener('afterprint', fit);
+})();
+</script>
+</body>
+</html>

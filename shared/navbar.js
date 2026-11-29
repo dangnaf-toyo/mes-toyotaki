@@ -291,6 +291,7 @@
       { label: 'Tài liệu kỹ thuật', href: 'tai-lieu-danh-muc.html' },
       { label: 'BOM sản phẩm', href: 'bom.html' },
       { label: 'Tài liệu hệ thống', href: 'tai-lieu-he-thong.html' },
+      { label: 'Lưu trình', href: 'luu-trinh.html' },   // T402
       { label: 'Phiếu thay đổi tài liệu', href: 'danh-sach-phieu-thay-doi.html' },
       { label: 'Tài liệu bên ngoài', href: 'tai-lieu-ben-ngoai.html' },
       { label: 'Cung cấp tài liệu ra ngoài', href: 'cung-cap-tai-lieu-ra-ngoai.html' },
@@ -352,6 +353,7 @@
     'quan-ly-danh-muc.html': { icon: '⚙️', title: 'Danh mục', desc: 'Máy, sản phẩm, nhân sự, khuôn — chỉ Admin', noTitleBar: true },
     'tai-lieu-danh-muc.html': { icon: '📁', title: 'Tài liệu kỹ thuật', desc: 'Bản vẽ SP/khuôn, dữ liệu báo giá, KQ sản xuất thử, Jig - đồ gá, LK dự phòng khuôn, dưỡng kiểm, QCP, tiêu chuẩn — theo mã SP', noTitleBar: true },
     'tai-lieu-chi-tiet.html': { icon: '📄', title: 'Chi tiết tài liệu kỹ thuật', desc: 'Xem view-only, tải bản gốc CAD (nếu có quyền), quản lý phiên bản', noTitleBar: true },
+    'luu-trinh.html': { icon: '🔀', title: 'Lưu trình', desc: 'Lưu trình A3: sự cố Đúc, bảo dưỡng khuôn, bất thường chất lượng', noTitleBar: true },   // T402
     'tai-lieu-he-thong.html': { icon: '📘', title: 'Tài liệu hệ thống', desc: 'Sổ tay chất lượng, thủ tục, phương pháp/tiêu chuẩn, biểu mẫu — theo cấp 1-4', noTitleBar: true },
     'phieu-thay-doi-tai-lieu.html': { icon: '📝', title: 'Lập phiếu thay đổi tài liệu', desc: 'Tạo mới / sửa đổi / huỷ tài liệu — tự tính tầng rủi ro A/B/C', noTitleBar: true },
     'phieu-thay-doi-chi-tiet.html': { icon: '📝', title: 'Chi tiết phiếu thay đổi tài liệu', desc: 'Xác nhận theo bộ phận, duyệt theo tầng, phát hành', noTitleBar: true },
