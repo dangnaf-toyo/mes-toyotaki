@@ -27,7 +27,7 @@ create index if not exists idx_duc_su_co_tai_phat_moi on duc_su_co_tai_phat (id_
 alter table duc_su_co_tai_phat enable row level security;
 drop policy if exists "public read" on duc_su_co_tai_phat;
 create policy "public read" on duc_su_co_tai_phat for select using (true);
-revoke insert, update, delete on duc_su_co_tai_phat from anon, authenticated;
+revoke insert, update, delete, truncate, references, trigger on duc_su_co_tai_phat from anon, authenticated;
 
 insert into duc_cau_hinh (khoa, gia_tri, ghi_chu)
 values ('tai_phat_su_co_tu', to_jsonb(now()), 'T405: chỉ hỏi xác nhận tái phát với sự cố đóng từ thời điểm này')

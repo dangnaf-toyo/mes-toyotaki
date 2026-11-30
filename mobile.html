@@ -107,6 +107,14 @@ button{cursor:pointer}
 .detail-issue .code{font-weight:700;color:var(--alarm-fg);font-size:1.05rem}
 .detail-issue .desc{font-size:.95rem;margin-top:.3rem}
 .detail-issue .timer{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:1.6rem;margin-top:.4rem}
+.tp-box{margin:0 .75rem .75rem;padding:.7rem .85rem;border-radius:.7rem;background:var(--warn-bg);border:1px solid #FCD34D}
+.tp-box .tp-tieu{font-weight:700;color:var(--warn-fg);font-size:.95rem}
+.tp-box .tp-dong{border-top:1px solid #FDE68A;margin-top:.5rem;padding-top:.5rem}
+.tp-box .tp-vd{font-size:.9rem}
+.tp-box .tp-nut{display:flex;gap:.5rem;margin-top:.4rem}
+.tp-box .tp-nut button{flex:1;min-height:40px;border-radius:.5rem;font-weight:700;font-size:.95rem;background:#fff;cursor:pointer}
+.tp-box .tp-nut .ok{color:var(--run-fg);border:1px solid #6EE7B7}
+.tp-box .tp-nut .bad{color:var(--alarm-fg);border:1px solid #FCA5A5}
 .detail-issue .giao-qc-da{margin-top:.3rem;font-size:.95rem;font-weight:700;color:#2563EB}
 .action-btn.giao-qc{color:#2563EB;border-color:#93C5FD}
 /* T232: sự cố đang chờ bước nào mới đóng được */
@@ -238,6 +246,7 @@ input[readonly].ng-auto{background:var(--bg-sunken);color:var(--text-muted)}
   </div>
   <div class="detail-info" id="detail-info"></div>
   <div class="detail-issue hidden" id="detail-issue-box"></div>
+  <div class="tp-box hidden" id="detail-tai-phat"></div>
   <div class="action-grid" id="detail-actions"></div>
 </div>
 
@@ -912,12 +921,15 @@ function onCtxChange(){
 async function loadShiftState(){
   showOverlay('Đang tải dữ liệu ca...');
   try {
-    const [liteRes, baoCaoRes, qIpqc] = await Promise.all([
+    const [liteRes, baoCaoRes, qIpqc, , qTaiPhat] = await Promise.all([
       sb.from('duc_ca_hien_tai').select('ma_may,ma_sp,row_seq,ngay,ca,open_gio_phat_sinh'),
       sbTaiHet(() => sb.from('duc_bao_cao_ca').select('ngay,ca').order('id_bao_cao')),
       sb.rpc('duc_get_ipqc_due_by_id_dong'),
       loadMoldBd(),
+      sb.rpc('duc_su_co_cho_xn_tai_phat'),   // T405
     ]);
+    // T405: sự cố đã đóng chờ ca sau xác nhận tái phát — phụ trợ, lỗi không chặn.
+    const taiPhatCho = (!qTaiPhat || qTaiPhat.error || !Array.isArray(qTaiPhat.data)) ? [] : qTaiPhat.data;
     if (liteRes.error) throw new Error(liteRes.error.message);
     if (baoCaoRes.error) throw new Error(baoCaoRes.error.message);
     const ipqcById = {};
@@ -960,6 +972,12 @@ async function loadShiftState(){
       out._rowIndex = Number(r.row_seq) || 0;
       const ipqc = ipqcById[r.id_dong];
       if (ipqc) { out.ipqc_cho_kiem = true; out.ipqc_loai_kiem = ipqc.loai_kiem; out.ipqc_phut_cho = Number(ipqc.phut_da_troi) || 0; }
+      // T405: A2 B1 F1 khớp theo khuôn; A1 A3 B2 theo máy (dòng mới nhất). Ca KHÁC ca đóng — giống duc-dashboard.
+      const maKhuon = String(r.so_khuon || '').trim();
+      const laDongMoiNhat = latestByMachine[r.ma_may] && latestByMachine[r.ma_may].row_seq === r.row_seq;
+      out.tai_phat_cho = taiPhatCho.filter(x =>
+        !(x.ngay === r.ngay && x.ca === r.ca) &&
+        (x.theo === 'khuon' ? (maKhuon && String(x.so_khuon || '').trim() === maKhuon) : (laDongMoiNhat && x.ma_may === r.ma_may)));
       return out;
     });
 
@@ -1162,6 +1180,7 @@ function renderMachineList(){
         <div class="mcard-sp">${escapeHtml(row.ma_sp)} — ${escapeHtml(row.ten_sp||'')}</div>
         <div class="mcard-meta">TT ${fmtNum(row.tt_ca)} / KH ${fmtNum(row.kh_ca)} (${pct}%)</div>
         ${ipqcMeta}
+        ${taiPhatCanHoiM(row).length ? `<div class="mcard-meta" style="color:var(--warn-fg);font-weight:600">↻ ${taiPhatCanHoiM(row).length} sự cố ca trước chờ xác nhận</div>` : ''}
         ${window.ThayDoi && ThayDoi.badge(m) ? '<div class="mcard-meta">' + ThayDoi.badge(m) + '</div>' : ''}
       </div>
       <span class="mcard-badge ${st}">${badgeLabel}</span><span class="mcard-arrow">›</span>
@@ -1172,6 +1191,23 @@ function renderMachineList(){
 // =============================================================================
 // MACHINE DETAIL
 // =============================================================================
+// T405: chỉ hỏi khi máy đã có sản lượng ca này.
+function taiPhatCanHoiM(row){
+  return (row && Number(row.tt_ca) > 0 && row.tai_phat_cho) ? row.tai_phat_cho : [];
+}
+async function xacNhanTaiPhatM(idSuCo, ketQua, idDong){
+  if (!(await ensureAuth())) return;
+  if (ketQua === 'tai_phat' && !(await hoiXacNhan('Sự cố ' + idSuCo + ' tái phát? MES mở sự cố mới cùng loại.', { nutOk: 'Tái phát', nguyHiem: true }))) return;
+  showOverlay('Đang lưu...');
+  try {
+    const r = await rpcWrite('duc_su_co_xac_nhan_tai_phat', { p_id_su_co: idSuCo, p_ket_qua: ketQua, p_id_dong: idDong, p_user: state.user });
+    hideOverlay();
+    if (r && r.canh_bao) showToast('⚠ ' + r.canh_bao, true);
+    else showToast(ketQua === 'het' ? '✓ Đã đóng hẳn' : '⚠ Tái phát lần ' + r.lan + ' — đã mở ' + (r.id_su_co_moi || ''));
+    await loadShiftState();
+  } catch (e) { hideOverlay(); showToast(e.message, true); }
+}
+
 function openMachineDetail(idDong, isRefresh, maMayNoPlan){
   const row = idDong ? state.rows.find(r => r.id_dong === idDong) : null;
   state.currentIdDong = idDong || null;
@@ -1186,6 +1222,7 @@ function openMachineDetail(idDong, isRefresh, maMayNoPlan){
     document.getElementById('detail-sub').textContent = 'Chưa có kế hoạch';
     info.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Máy này chưa được gán kế hoạch trong ca hiện tại.</div>';
     issueBox.classList.add('hidden');
+    document.getElementById('detail-tai-phat').classList.add('hidden');   // T405
     actions.innerHTML = `<button class="action-btn primary" onclick="openPlanScreen(null)"><span class="ic">📋</span>Gán kế hoạch<span class="chev">›</span></button>`;
     if (!isRefresh) showScreen('scr-detail');
     return;
@@ -1217,6 +1254,18 @@ function openMachineDetail(idDong, isRefresh, maMayNoPlan){
   } else {
     issueBox.classList.add('hidden');
   }
+
+  // T405: trưởng ca CA SAU xác nhận sự cố ca trước còn tái phát hay không.
+  const tpBox = document.getElementById('detail-tai-phat');
+  const tpDs = taiPhatCanHoiM(row);
+  tpBox.classList.toggle('hidden', !tpDs.length);
+  tpBox.innerHTML = tpDs.length ? '<div class="tp-tieu">↻ Sự cố ca trước còn tái phát?</div>' + tpDs.map(x => {
+    const id = escapeHtml(JSON.stringify(x.id_su_co)), dg = escapeHtml(JSON.stringify(row.id_dong));
+    return `<div class="tp-dong"><div class="tp-vd"><b>${escapeHtml(x.ma_loai)}</b> · ${escapeHtml(IpqcText.gon(x.van_de || x.id_su_co))}</div>
+      ${x.noi_dung_xu_ly ? `<div class="tp-vd" style="color:var(--text-muted)">Đã xử lý: ${escapeHtml(IpqcText.gon(x.noi_dung_xu_ly))}</div>` : ''}
+      <div class="tp-nut"><button type="button" class="ok" onclick="xacNhanTaiPhatM(${id}, 'het', ${dg})">✓ Hết</button>
+      <button type="button" class="bad" onclick="xacNhanTaiPhatM(${id}, 'tai_phat', ${dg})">✗ Tái phát</button></div></div>`;
+  }).join('') : '';
 
   const btns = [];
   btns.push(`<button class="action-btn" onclick='openPlanScreen(${JSON.stringify(idDong)})'><span class="ic">📋</span>Sửa kế hoạch<span class="chev">›</span></button>`);
