@@ -1,10 +1,13 @@
+-- ĐÃ CHẠY: staging 30/11/2026 + prod 30/11/2026. Chạy lại được (idempotent).
 -- IQC: actual visual-inspection intervals supplied by the operator.
 -- Apply after migration_iqc_oqc_defect_catalog.sql. Existing inferred times are retained.
 begin;
 alter table public.iqc_lan_kiem
- add column phut_nghi integer,
- add column so_nguoi_kiem integer,
- add column nguoi_kiem_cung text[],
+ add column if not exists phut_nghi integer,
+ add column if not exists so_nguoi_kiem integer,
+ add column if not exists nguoi_kiem_cung text[];
+alter table public.iqc_lan_kiem drop constraint if exists iqc_lan_kiem_thoi_gian_thuc_te;
+alter table public.iqc_lan_kiem
  add constraint iqc_lan_kiem_thoi_gian_thuc_te check (
   phut_nghi is null or (
    loai='lan_kiem' and bat_dau_luc is not null and ket_thuc_luc is not null
@@ -15,7 +18,7 @@ alter table public.iqc_lan_kiem
    and nguoi_kiem_cung is not null and cardinality(nguoi_kiem_cung)<so_nguoi_kiem
   ));
 
-create function public.iqc_doc_thoi_gian_lan_kiem(p_lan jsonb)
+create or replace function public.iqc_doc_thoi_gian_lan_kiem(p_lan jsonb)
 returns table(ngay_kiem date,bat_dau_luc timestamptz,ket_thuc_luc timestamptz,
               phut_nghi integer,so_nguoi_kiem integer,nguoi_kiem_cung text[])
 language plpgsql set search_path=pg_catalog,public as $$
