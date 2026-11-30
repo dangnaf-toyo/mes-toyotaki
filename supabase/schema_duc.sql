@@ -24,7 +24,7 @@ create table if not exists master_machines (
 );
 create table if not exists master_employees (
   ten_nhan_vien text primary key,
-  vai_tro       text check (vai_tro in ('nhan_vien', 'truong_ca'))
+  chuc_danh     text check (chuc_danh in ('nhan_vien', 'truong_ca', 'pho_ca', 'ipqc', 'oqc', 'iqc', 'bao_duong_khuon', 'thong_ke', 'kho'))
 );
 
 -- ── Sheet "Ca_hien_tai" (COL_CHT, 37 cột) — bảng STATE, không phải lịch sử ──
