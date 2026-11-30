@@ -57,7 +57,23 @@ const base=legacy.slice(legacy.indexOf('function backend()'),legacy.indexOf('\n(
     for(const [id,v] of Object.entries({Date:day,Start:start,End:end,Pause:String(pause),EndDate:endDay}))await page.locator('#iqcMulti'+id).fill(v);
   }
   await page.locator('#inspector').fill('QC01_Trần QC');
-  await page.locator('#iqcMultiChecked').fill('2000');await page.locator('#iqcMultiOk').fill('1980');await page.locator('#iqcMultiNg').fill('20');
+  await page.locator('#iqcMultiChecked').fill('2000');
+  const okInput=page.locator('#iqcMultiOk'), ngInput=page.locator('#iqcMultiNg');
+  const defect = page.locator('#iqcMultiRows [data-code="D01"]');
+  const secondDefect = page.locator('#iqcMultiRows [data-code="D02"]');
+  assert.equal(await okInput.inputValue(),'2000');
+  await defect.locator('.qty').fill('100');
+  await secondDefect.locator('.qty').fill('100');
+  assert.equal(await ngInput.inputValue(),'200');
+  assert.equal(await okInput.inputValue(),'1800');
+  assert.equal(await page.locator('#iqcTotalNg').textContent(),'200');
+  assert.equal(await page.locator('#iqcTotalOk').textContent(),'1800');
+  await page.locator('#iqcMultiChecked').fill('150');
+  assert.equal(await okInput.inputValue(),'');
+  assert.equal(await page.locator('#iqcMultiNgNotice').isVisible(),true);
+  await page.locator('#iqcMultiChecked').fill('2000');
+  await secondDefect.locator('.qty').fill('0');
+  await defect.locator('.qty').fill('0');
   assert.equal(await page.locator('#iqcMultiStart').inputValue(),'');
   await time('2026-11-25','08:00','16:00',60);
   await page.locator('#iqcMultiPeople').fill('2');
@@ -70,7 +86,6 @@ const base=legacy.slice(legacy.indexOf('function backend()'),legacy.indexOf('\n(
   await page.setViewportSize({width:1366,height:768});
   await page.locator('#iqcMultiDefectSearch').fill('D01');
   assert.equal(await page.locator('#iqcMultiRows [data-catalog="1"]:visible').count(), 1);
-  const defect = page.locator('#iqcMultiRows [data-code="D01"]');
   await defect.locator('.qty').fill('20');
   assert.match(await defect.getAttribute('class'), /has-ng/);
   assert.equal(await page.locator('#iqcTotalDefects').textContent(), '20');
@@ -89,15 +104,23 @@ const base=legacy.slice(legacy.indexOf('function backend()'),legacy.indexOf('\n(
   await page.locator('#iqcMultiOtherRows .qty').last().fill('3');
   assert.match(await page.locator('#iqcMultiOtherRows .iqc-other-row').last().getAttribute('class'), /has-ng/);
   assert.equal(await page.locator('#iqcTotalDefects').textContent(), '23');
+  assert.equal(await ngInput.inputValue(),'23');
+  assert.equal(await okInput.inputValue(),'1977');
   await page.locator('#iqcMultiOtherRows .iqc-other-row').last().getByRole('button', {name:'Xóa'}).click();
   assert.equal(await page.locator('#iqcTotalDefects').textContent(), '20');
   await page.locator('#iqcMultiAdd').click();
   await page.locator('#iqcMultiOtherRows .name').last().fill('Lỗi khác');
   await page.locator('#iqcMultiOtherRows .qty').last().fill('3');
+  await ngInput.fill('20');
+  assert.equal(await okInput.inputValue(),'1980');
+  await page.locator('#iqcMultiNgAuto').click();
+  assert.equal(await ngInput.inputValue(),'23');
+  await ngInput.fill('20');
   await page.locator('#saveBtn').click();await page.waitForFunction(()=>sb.tables.iqc_lan_kiem.length===1);
+  assert.deepEqual(await page.evaluate(()=>[sb.tables.iqc_lan_kiem[0].so_ok,sb.tables.iqc_lan_kiem[0].so_ng]),[1980,20]);
   assert.equal(await page.evaluate(()=>sb.tables.iqc_lan_kiem_loi[0].ten_loi),'Xước');assert.equal(await page.evaluate(()=>sb.tables.iqc_lan_kiem_loi[0].ma_loi),'D01');assert.equal(await page.evaluate(()=>sb.tables.iqc_lan_kiem_loi.length),2);
   await page.waitForFunction(()=>document.querySelector('#iqcMultiProgress').textContent.includes('Đã kiểm 2000'));
-  await page.locator('#iqcMultiChecked').fill('3000');await page.locator('#iqcMultiOk').fill('2960');await page.locator('#iqcMultiNg').fill('40');await time('2026-11-25','22:00','06:00',30,'2026-11-26');await page.locator('#saveBtn').click();
+  await page.locator('#iqcMultiChecked').fill('3000');assert.equal(await ngInput.inputValue(),'0');await ngInput.fill('40');await time('2026-11-25','22:00','06:00',30,'2026-11-26');await page.locator('#saveBtn').click();
   await page.waitForFunction(()=>sb.tables.iqc_lan_kiem.length===2,{},{timeout:5000}).catch(async e=>{console.error('STATUS',await page.locator('#iqcMultiStatus').textContent(), 'INVALID',await page.locator(':invalid').evaluateAll(es=>es.map(x=>x.id)), 'ERRORS',errors);throw e});await page.waitForFunction(()=>document.querySelector('#iqcMultiProgress').textContent.includes('Đã kiểm 5000'));
   await page.setViewportSize({width:1920,height:1080});
   await page.locator('#iqcMultiHistory').screenshot({path:'.review/iqc-actual-history.png'});
@@ -112,7 +135,9 @@ const base=legacy.slice(legacy.indexOf('function backend()'),legacy.indexOf('\n(
   assert.match(await page.locator('#iqcMultiStart').inputValue(),/^08:00/);
   assert.equal(await page.locator('#iqcMultiPause').inputValue(),'60');
   assert.equal(await page.locator('#iqcTotalChecked').textContent(), '5000');
-  await page.locator('#iqcMultiChecked').fill('1000');await page.locator('#iqcMultiOk').fill('990');await page.locator('#iqcMultiNg').fill('10');
+  assert.equal(await ngInput.inputValue(),'20');
+  assert.equal(await okInput.inputValue(),'1980');
+  await page.locator('#iqcMultiChecked').fill('1000');await ngInput.fill('10');
   assert.equal(await page.locator('#iqcTotalChecked').textContent(), '4000');
   await page.locator('#saveBtn').click();
   await page.waitForFunction(()=>document.querySelector('#iqcMultiProgress').textContent.includes('Đã kiểm 4000'));
@@ -124,7 +149,7 @@ const base=legacy.slice(legacy.indexOf('function backend()'),legacy.indexOf('\n(
   await page.locator('#iqcMFrom').fill('');
   await page.locator('#iqcMGroup').selectOption('person');assert.match(await page.locator('#iqcMTimes').textContent(),/QC02_Lê QC.*500/);
   await page.evaluate(()=>showPage('iqc'));await page.locator('#iqcLotQuick').fill('LOT-100');await page.locator('#iqcLotRows button').filter({hasText:'Tiếp tục kiểm'}).click();
-  assert.match(await page.locator('#iqcLotStartedAt').textContent(),/Bắt đầu LOT/);await page.locator('#iqcMultiChecked').fill('6000');await page.locator('#iqcMultiOk').fill('6000');await page.locator('#iqcMultiNg').fill('0');await time('2026-11-27','08:00','10:00');await page.locator('#saveBtn').click();
+  assert.match(await page.locator('#iqcLotStartedAt').textContent(),/Bắt đầu LOT/);await page.locator('#iqcMultiChecked').fill('6000');assert.equal(await okInput.inputValue(),'6000');await time('2026-11-27','08:00','10:00');await page.locator('#saveBtn').click();
   await page.waitForFunction(()=>document.querySelector('#iqcMultiProgress').textContent.includes('Đã kiểm 10000'));await page.locator('#iqcListTab').click();await page.locator('#iqcLotQuick').fill('LOT-100');
   assert.match(await page.locator('#iqcLotRows').textContent(),/Hoàn thành/);assert.notEqual(await page.locator('#iqcLotRows tr td').nth(9).textContent(),'');await page.locator('#iqcLotProgress').selectOption('Hoàn thành');assert.equal(await page.locator('#iqcLotRows tr').count(),1);await page.locator('#iqcLotProgress').selectOption('');
 
@@ -141,7 +166,7 @@ const base=legacy.slice(legacy.indexOf('function backend()'),legacy.indexOf('\n(
   await page.locator('#iqcAqlLevel').selectOption('III');await page.locator('#iqcAqlValue').selectOption('0.25');await page.locator('#iqcAqlMode').selectOption('Normal');
   await page.waitForFunction(()=>document.querySelector('#iqcAqlPreview').textContent.includes('Mẫu 20'));await page.locator('#iqcAqlChoose').click();await page.waitForFunction(()=>sb.tables.iqc_aql_lua_chon.length===1);assert.equal(await page.locator('#iqcAqlLevel').inputValue(),'III');
 
-  await page.locator('#inspector').fill('QC01_Trần QC');await page.locator('#iqcMultiChecked').fill('10');await page.locator('#iqcMultiOk').fill('9');await page.locator('#iqcMultiNg').fill('1');await time('2026-11-28','09:00','10:00');await page.locator('#saveBtn').click();
+  await page.locator('#inspector').fill('QC01_Trần QC');await page.locator('#iqcMultiChecked').fill('10');await ngInput.fill('1');await time('2026-11-28','09:00','10:00');await page.locator('#saveBtn').click();
   await page.waitForFunction(()=>sb.tables.iqc_lan_kiem.some(x=>x.so_kiem===10));await page.waitForFunction(()=>document.querySelector('#iqcMultiProgress').textContent.includes('Đã kiểm 10')&&!document.querySelector('#saveBtn').disabled);
   await page.evaluate(()=>{const prev=sb.rpc;sb.rpc=async(name,args)=>{if(name==='iqc_tra_ke_hoach_aql')return {data:{mau_yeu_cau:10,ac:1,re:2,nguon:'Bảng thử giả lập',phien_ban:'TEST',ma_chu:'A',cap_do:'II',aql:'1.0'},error:null};if(name==='iqc_duyet_ke_hoach_aql'){sb.tables.iqc_aql_ke_hoach.push({lot_id:args.p_id,mau_yeu_cau:args.p_mau,ac:args.p_ac,re:args.p_re,nguon:args.p_nguon});return {data:null,error:null};}if(name==='iqc_phan_quyet_lot'){const l=sb.tables.iqc_lots.find(x=>x.id===args.p_id);l.iqc_ket_luan=args.p_ket_luan;return {data:null,error:null};}return prev(name,args);};});
   await page.evaluate(async()=>{showPage('stats');await IqcWorkspace.refresh();});await page.locator('#iqcMLot').fill('AQL-LOT');await page.locator('#iqcMultiTable button').filter({hasText:'Duyệt mẫu AQL'}).click();
