@@ -11,7 +11,8 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.setContent(
-      '<meta name="viewport" content="width=device-width,initial-scale=1"><div id="editor"></div><div id="entry"></div><div id="charts"></div>',
+      '<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:15px Inter,system-ui,sans-serif;color:#0f172a}</style>' +
+      '<div id="editor"></div><div id="entry"></div><div id="charts"></div>',
     );
     await page.addStyleTag({ path: path.resolve("shared/ipqc-casting.css") });
     for (const script of [
@@ -35,6 +36,8 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
       }));
       muc[1].no_hien_thi = "1-1";
       muc[1].dung_cu = "Cân trọng lượng";
+      muc[1].don_vi = "g";
+      muc[1].dung_sai_duoi = 0.2;
       const drafts = [];
       const draftItems = [];
       window.IS_PROD = false;
@@ -213,8 +216,8 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     assert.equal(await page.locator("[data-l=cvt]").count(), 0);
     assert.equal(await page.locator("#charts [data-casting-history]").count(), 0);
     assert.match(await page.locator("[data-trai]").textContent(), /2 mẫu\/lần/);
-    assert.match(await page.locator('#entry [data-it="2"] b').textContent(), /^1-1\./);
-    assert.match(await page.locator('#entry [data-it="2"] .sub').textContent(), /Cân trọng lượng/);
+    assert.equal(await page.locator('#entry [data-it="2"] td').first().textContent(), "1-1");
+    assert.match(await page.locator('#entry [data-it="2"]').textContent(), /115.7 g.*\+0.4 \/ −0.2.*Cân trọng lượng/);
     await page.evaluate(async () => {
       const editor = await IpqcBtkQc.mountEditor(document.querySelector("#editor"), { congDoan: "duc" });
       await editor.mo("PART");
@@ -246,16 +249,72 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     await editor.locator('[data-duyet="phe_duyet"]').click();
     await editor.getByText(/Đã phê duyệt — IPQC áp dụng/).waitFor();
     assert.equal(await editor.locator('[data-c=dung_cu]').first().inputValue(), 'Cân trọng lượng');
-    // Real browser mobile layout, keyboard inputs and add/delete interactions.
+    // Direct grid entry, navigation, Excel paste and restoring both draft shapes.
+    const entry = page.locator("#entry");
+    const measurement = (row, i) => entry.locator(`[data-v="${row}:${i}"]`);
+    for (const count of [3, 10, 20, 30]) {
+      await page.evaluate(async (count) => {
+        const all = dataset.muc;
+        dataset.muc = all.slice(0, count);
+        ctl = await IpqcBtkDo.mount(document.querySelector("#entry"), { ma_sp: "PART", ma_may: "M1" });
+        dataset.muc = all;
+        ctl.setEnabled(true);
+      }, count);
+      assert.equal(await entry.locator("table > tbody > tr[data-it]").count(), count);
+    }
+    assert.equal(await measurement(1, 0).inputValue(), "");
+    await entry.locator('[data-header="0"]').fill("2-1");
+    await entry.locator("[data-add]").click();
+    await entry.locator('[data-header="1"]').fill("70");
+    await measurement(1, 0).press("Tab");
+    assert.equal(await page.locator(":focus").getAttribute("data-v"), "1:1");
+    await measurement(1, 1).press("Shift+Tab");
+    assert.equal(await page.locator(":focus").getAttribute("data-v"), "1:0");
+    await measurement(1, 0).press("Enter");
+    assert.equal(await page.locator(":focus").getAttribute("data-v"), "2:0");
+    const paste = (target, text) => target.evaluate((node, value) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", value);
+      node.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+    }, text);
+    await paste(measurement(1, 0), "115,85\t116.15\r\n115.4\t115.5");
+    assert.equal(await measurement(1, 0).inputValue(), "115,85");
+    assert.equal(await measurement(1, 1).locator("xpath=../..").getAttribute("data-result"), "ng");
+    assert.equal(await measurement(2, 1).locator("xpath=../..").getAttribute("data-result"), "ok");
+    assert.notEqual(await measurement(1, 1).locator("xpath=../..").evaluate((el) => getComputedStyle(el).backgroundColor),
+      await measurement(2, 1).locator("xpath=../..").evaluate((el) => getComputedStyle(el).backgroundColor));
+    await paste(measurement(1, 0), "0\tbad");
+    assert.match(await entry.locator("[data-feedback]").textContent(), /không hợp lệ/);
+    assert.equal(await measurement(1, 0).inputValue(), "115,85");
+    await paste(measurement(1, 1), "0\t1");
+    assert.match(await entry.locator("[data-feedback]").textContent(), /vượt quá/);
+    await measurement(1, 1).fill("");
+    assert.equal(await measurement(1, 1).locator("xpath=../..").getAttribute("data-result"), "");
+    await entry.locator('[data-overrides="1"]').click();
+    await entry.locator('[data-code="2:1"]').fill("ĐL-70");
+    await entry.locator('[data-overrides="1"]').click();
+    assert.equal(await entry.locator('[data-code="2:1"]').inputValue(), "ĐL-70");
+    assert.deepEqual(await page.evaluate(() => ctl.duLieu().kq.map((k) => k.ma_cvt)), ["2-1", "2-1", "ĐL-70"]);
+    assert.deepEqual(await page.evaluate(() => {
+      const { measured, unchecked, cvt, ok, ng } = ctl.trangThai();
+      return [measured, unchecked, cvt, ok, ng];
+    }), [2, 28, 3, 2, 1]);
+    await page.evaluate(() => {
+      window.savedGrid = ctl.draft();
+      ctl.restore({ id_btk: 1, items: {
+        2: { chon: true, rows: [{ cvt: "legacy", value: "115.84" }] },
+        4: { chon: false, rows: [{ cvt: "ignored", value: "1" }] },
+      } });
+    });
+    assert.equal(await measurement(2, 0).inputValue(), "115.84");
+    assert.equal(await measurement(4, 0).inputValue(), "");
+    assert.equal(await page.evaluate(() => ctl.duLieu().kq[0].ma_cvt), "legacy");
+    await page.evaluate(() => ctl.restore(savedGrid));
+    assert.equal(await measurement(2, 1).inputValue(), "115.5");
+    await entry.locator(".btk-grid-scroll").evaluate((el) => { el.scrollLeft = 0; });
+    fs.mkdirSync(".review", { recursive: true });
+    await entry.screenshot({ path: ".review/ipqc-casting-after-desktop.png" });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator('#entry [data-select="2"]').check();
-    await page.locator('#entry [data-code="2:0"]').fill("2-1");
-    await page.locator('#entry [data-v="2:0"]').fill("115.85");
-    assert.equal(await page.evaluate(() => ctl.duLieu().kq[0].muc_no), 2);
-    await page.locator('#entry [data-add="2"]').click();
-    await page.locator('#entry [data-code="2:1"]').fill("70");
-    await page.locator('#entry [data-v="2:1"]').fill("116.15");
-    assert.equal(await page.evaluate(() => ctl.trangThai().ng), 1);
     assert.equal(
       await page.evaluate(() => {
         const el = document.querySelector("#entry");
@@ -263,10 +322,22 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
       }),
       true,
     );
-    await page.locator('#entry [data-delete="2:1"]').click();
+    const scroll = entry.locator(".btk-grid-scroll");
+    const fixed = await scroll.evaluate((el) => {
+      const selected = el.querySelector("tbody tr td");
+      const header = el.querySelector("thead th");
+      const left = selected.getBoundingClientRect().left;
+      const top = header.getBoundingClientRect().top;
+      el.scrollLeft = 9999;
+      el.scrollTop = 200;
+      const pinned = [Math.abs(selected.getBoundingClientRect().left - left), Math.abs(header.getBoundingClientRect().top - top)];
+      el.scrollTop = 0;
+      return pinned;
+    });
+    assert.deepEqual(fixed, [0, 0]);
+    await entry.screenshot({ path: ".review/ipqc-casting-after-mobile.png" });
+    await entry.locator('[data-delete="1"]').click();
     assert.equal(await page.evaluate(() => ctl.trangThai().du), true);
-    fs.mkdirSync(".review", { recursive: true });
-    await page.locator("#entry").screenshot({ path: ".review/ipqc-casting-mobile.png" });
     await page.evaluate(async () => {
       const node = document.createElement("div");
       node.id = "single";
@@ -289,7 +360,7 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     assert.match(await page.locator("#single").textContent(), /P-1001/);
     assert.deepEqual(errors, []);
     console.log(
-      "PASS Chrome: CVT series isolated by code/revision, stored OK/NG ratio, old values, complete per-item history, machine filter, 390px add/delete/entry without overflow.",
+      "PASS Chrome: grids of 3/10/20/30, shared and individual CVT, keyboard, validated Excel paste, sticky headers/columns, 390px layout, draft compatibility and historical results.",
     );
   } finally {
     await browser.close();
