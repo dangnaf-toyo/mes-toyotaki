@@ -2,14 +2,26 @@
 (() => {
   const $id = id => document.getElementById(id), form = $id('lotForm');
   const side = form.querySelector('.iqc-report-side');
+  const Time = IqcActualTime;
   const checks = document.createElement('div');
   checks.className = 'iqc-checks';
   checks.innerHTML = `
     <label class="field">LOT đang kiểm <select id="iqcMultiLot"><option value="">LOT mới</option></select></label>
-    <div class="iqc-round-times" hidden>
-      <label>Bắt đầu lần này <input id="iqcMultiStart" type="datetime-local" step="1"></label>
-      <label>Hoàn thành LOT <input id="iqcMultiEnd" type="datetime-local" step="1"></label>
-      <input id="iqcMultiDate" type="hidden">
+    <div class="iqc-round-times">
+      <strong id="iqcMultiRoundMode"></strong>
+      <p id="iqcMultiLegacyTime" class="help" hidden>Chưa có thời gian thực tế xác nhận.</p>
+      <label>Ngày kiểm <input id="iqcMultiDate" type="date"></label>
+      <label>Ngày kết thúc qua ngày <input id="iqcMultiEndDate" type="date"></label>
+      <label>Giờ bắt đầu <input id="iqcMultiStart" type="time" step="1"></label>
+      <label>Giờ kết thúc <input id="iqcMultiEnd" type="time" step="1"></label>
+      <label>Nghỉ (phút) <input id="iqcMultiPause" type="number" min="0" step="1" value="0"></label>
+      <label>Thực kiểm <output id="iqcMultiHours">—</output></label>
+      <label>Số người kiểm <input id="iqcMultiPeople" type="number" min="1" step="1" value="1"></label>
+      <label>PCS/giờ <output id="iqcMultiRate">—</output></label>
+      <label id="iqcMultiHelpersField" hidden>Người kiểm cùng
+        <input id="iqcMultiHelpers" placeholder="MãNV_Tên, ngăn cách bằng dấu ;">
+        <small id="iqcMultiLaborRate"></small>
+      </label>
     </div>
     <div class="iqc-round-quantities">
       <label class="field">SL kiểm lần này <input id="iqcMultiChecked" type="number" min="1" step="1"></label>
@@ -84,20 +96,54 @@
     if(!target.childNodes.length)target.textContent='Chưa có bản lưu lịch sử mới; kết quả hiện tại vẫn được giữ trong LOT.';
   }
   let lots = [], rounds = [], defects = [], plans = [], catalog = [], selectedLot = null, editRound = null, requestId = crypto.randomUUID(), saving = false, committedLot = null;
-  let startId=null,startPromise=null,startEpoch=0,dirtyVisual=false;
-  const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).format(new Date());
-  const displayTime = value => value ? new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(value)) : 'Chưa xác định';
-  const timeInput=value=>value?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(value)).replace(' ','T'):'';
-  function resetStart(){startEpoch++;startId=null;startPromise=null;$id('iqcMultiStart').value='';$id('iqcMultiEnd').value='';}
-  async function ensureStarted(){
-    if(editRound)return;
-    if(startPromise)return startPromise;
-    const epoch=startEpoch,id=crypto.randomUUID(),lotId=selectedLot?.id||null;startId=id;
-    startPromise=(async()=>{const r=await sb.rpc('iqc_bat_dau_lan_kiem',{p_id:id,p_lot_id:lotId});if(r.error)throw r.error;if(epoch!==startEpoch)throw Error('LOT đã thay đổi; bắt đầu lại lần kiểm.');if(!$id('iqcMultiStart').value)$id('iqcMultiStart').value=timeInput(r.data.bat_dau_luc);return id;})();
-    try{return await startPromise;}catch(e){if(epoch===startEpoch){startId=null;startPromise=null;}throw e;}
+  let dirtyVisual=false;
+  const access = MesAuth.getSession().then(async (session) => {
+    const id=session?.user?.id;
+    if(!id)return {};
+    const {data}=await sb.from('user_roles').select('role').eq('user_id',id);
+    return {id,manager:(data||[]).some(x=>['admin','qc_manager'].includes(x.role))};
+  }).catch(()=>({}));
+  let viewer={};
+  access.then(value=>{viewer=value;renderHistory();});
+  const timeFields=['iqcMultiDate','iqcMultiEndDate','iqcMultiStart','iqcMultiEnd','iqcMultiPause'];
+  const today = () => Time.day(Date.now());
+  const timeValue = id => $id(id).value;
+  function formTiming() {
+    const date=timeValue('iqcMultiDate'), endDate=timeValue('iqcMultiEndDate')||date;
+    const start=timeValue('iqcMultiStart'), end=timeValue('iqcMultiEnd');
+    return { ngay_kiem:date, bat_dau_luc:date&&start?date+'T'+start+'+07:00':'',
+      ket_thuc_luc:endDate&&end?endDate+'T'+end+'+07:00':'', phut_nghi:timeValue('iqcMultiPause'),
+      so_nguoi_kiem:Number(timeValue('iqcMultiPeople')),
+      nguoi_kiem_cung:timeValue('iqcMultiHelpers').split(';').map(x=>x.trim()).filter(Boolean) };
   }
-  form.addEventListener('focusin',e=>{if(IqcChemicalEntry.isChemical()||editRound||!e.target.matches('#iqcMultiStart,#iqcMultiChecked,#iqcMultiOk,#iqcMultiNg,#iqcMultiRows input,#iqcMultiOtherRows input'))return;ensureStarted().catch(err=>{$id('iqcMultiStatus').textContent='Không bắt đầu được lần kiểm: '+(err.message||err);});});
-  form.addEventListener('input',e=>{if(!IqcChemicalEntry.isChemical() && !['iqcMultiDefectSearch','iqcMultiLot','iqcAqlLevel','iqcAqlValue','iqcAqlMode'].includes(e.target.id))dirtyVisual=true;});
+  function refreshTime() {
+    const f=formTiming(), seconds=Time.seconds(f.bat_dau_luc,f.ket_thuc_luc,f.phut_nghi);
+    const checked=Number(timeValue('iqcMultiChecked'));
+    $id('iqcMultiHours').textContent=Time.duration(seconds);
+    $id('iqcMultiRate').textContent=checked>0?Time.format(Time.rate(checked,seconds)):'—';
+    $id('iqcMultiHelpersField').hidden=f.so_nguoi_kiem<2;
+    $id('iqcMultiLaborRate').textContent=checked>0&&seconds>0&&f.so_nguoi_kiem>0
+      ? Time.format(Time.rate(checked,seconds*f.so_nguoi_kiem))+' PCS/người/giờ':'';
+  }
+  function resetStart(round=null) {
+    const timing=round&&Time.timing(round);
+    const start=timing?Time.input(timing.start):'', end=timing?Time.input(timing.end):'';
+    $id('iqcMultiDate').value=start.slice(0,10)||(round?'':today());
+    $id('iqcMultiEndDate').value=end.slice(0,10)!==start.slice(0,10)?end.slice(0,10):'';
+    $id('iqcMultiStart').value=start.slice(11);
+    $id('iqcMultiEnd').value=end.slice(11);
+    $id('iqcMultiPause').value=timing?round.phut_nghi:0;
+    $id('iqcMultiPeople').value=timing?round.so_nguoi_kiem:1;
+    $id('iqcMultiHelpers').value=(round?.nguoi_kiem_cung||[]).join('; ');
+    for(const id of timeFields)$id(id).readOnly=!!round&&!viewer.manager;
+    $id('iqcMultiLegacyTime').hidden=!round||!!timing;
+    refreshTime();
+  }
+  form.addEventListener('input',e=>{
+    if(IqcChemicalEntry.isChemical())return;
+    if(!['iqcMultiDefectSearch','iqcMultiLot','iqcAqlLevel','iqcAqlValue','iqcAqlMode'].includes(e.target.id))dirtyVisual=true;
+    if(timeFields.includes(e.target.id)||['iqcMultiPeople','iqcMultiChecked'].includes(e.target.id))refreshTime();
+  });
   const text = (tag, value) => { const n=document.createElement(tag); n.textContent=value; return n; };
   const input = (cls, type='text') => { const n=document.createElement('input');n.className=cls;n.type=type;if(type==='number'){n.min='0';n.step='1';}return n; };
   function addOtherDefect(row={}) {
@@ -176,30 +222,97 @@
     const data=known?[{id:'legacy',checked:legacy,ok:lot.okQty,ng:lot.ngQty}]:list.map(r=>({id:r.id,checked:r.so_kiem,ok:r.so_ok,ng:r.so_ng}));
     return IqcInspectionTotals.summarize(lot.lotQty,data,{legacyUnknown:unknown,paused:lot.multiPaused});
   }
+  function lotRounds(lotId) {
+    return rounds.filter(r=>String(r.lot_id)===String(lotId)).sort((a,b)=>Number(a.id)-Number(b.id));
+  }
+  function lotTiming(lot, history=lotRounds(lot.id)) {
+    const target=lot.inspectionType==='Kiểm tra AQL'?Number(lot.multiPlan?.mau_yeu_cau):Number(lot.lotQty);
+    return Time.summarize(history,target);
+  }
   function renderHistory() {
-    const target=$id('iqcMultiHistory');target.replaceChildren();
-    if(!selectedLot){$id('iqcMultiProgress').textContent='LOT mới';$id('iqcLotStartedAt').textContent='';refreshDefectFeedback();return;}
-    const firstStart=rounds.filter(r=>String(r.lot_id)===String(selectedLot.id)&&r.bat_dau_luc).map(r=>r.bat_dau_luc).sort()[0];$id('iqcLotStartedAt').textContent=firstStart?'Bắt đầu LOT: '+displayTime(firstStart):'';
-    const t=totals(selectedLot);
-    $id('iqcMultiProgress').textContent=t.checked===null?'Số đã kiểm của LOT cũ chưa xác định. Không tự suy từ cỡ mẫu.':`Tổng ${t.total} · Đã kiểm ${t.checked} · OK ${t.ok} · NG ${t.ng} · Còn ${t.remaining} · Lỗi ${t.checked?((t.ng/t.checked)*100).toFixed(2):'0.00'}% · ${t.progress}`;
-    refreshDefectFeedback();
-    if(selectedLot.inspectionType==='Kiểm tra AQL'){const p=plans.find(x=>String(x.lot_id)===String(selectedLot.id));$id('iqcMultiProgress').textContent+=p?` · Level ${p.cap_do} / AQL ${p.aql} · Mẫu ${p.mau_yeu_cau} · Ac ${p.ac} / Re ${p.re} · ${t.checked===null?'Chưa xác định':t.checked===Number(p.mau_yeu_cau)?'Đủ mẫu':t.checked>Number(p.mau_yeu_cau)?'Vượt mẫu — cần đối soát':'Chưa đủ mẫu'}`:' · Chưa có kế hoạch lấy mẫu';}
-    target.append(text('h4','Lịch sử lần kiểm'));
-    const history=rounds.filter(x=>String(x.lot_id)===String(selectedLot.id)).sort((a,b)=>(a.ngay_kiem||'').localeCompare(b.ngay_kiem||'')||a.id-b.id);
-    if(!history.length && t.checked)target.append(text('p',`Tổng lịch sử cũ · Kiểm ${t.checked} · OK ${t.ok} · NG ${t.ng} (không có chi tiết từng lần)`));
-    const oldDefects=(dashboard.defects||[]).filter(d=>String(d.lotId)===String(selectedLot.id));
-    if(oldDefects.length){const p=text('p','Lỗi lưu theo LOT trước đây: '+oldDefects.map(d=>`${d.defectName||d.defectType} (${d.defectQty})`).join(', '));target.append(p);}
-    for(const r of history){
-      const line=document.createElement('p');line.textContent=`${r.loai==='so_du_cu'?'Tổng lịch sử cũ':displayTime(r.bat_dau_luc)+' → '+displayTime(r.ket_thuc_luc)+' · '+r.nguoi_kiem} · Kiểm ${r.so_kiem} · OK ${r.so_ok} · NG ${r.so_ng} `;
-      if(r.loai==='so_du_cu'){target.append(line);continue;}
-      const edit=text('button','Sửa');edit.type='button';edit.onclick=()=>{
-        resetStart();editRound=r;$id('iqcMultiDate').value=r.ngay_kiem;$id('inspector').value=r.nguoi_kiem;$id('iqcMultiStart').value=timeInput(r.bat_dau_luc);$id('iqcMultiEnd').value='';
-        $id('iqcMultiChecked').value=r.so_kiem;$id('iqcMultiOk').value=r.so_ok;$id('iqcMultiNg').value=r.so_ng;
-        resetDefects(defects.filter(d=>String(d.lan_kiem_id)===String(r.id)));requestId=crypto.randomUUID();$id('iqcMultiStatus').textContent='Đang sửa lần kiểm '+r.id;
-      };line.append(edit);
-      const editTime=text('button','Sửa thời gian');editTime.type='button';editTime.onclick=async()=>{try{const start=prompt('Bắt đầu thực tế (YYYY-MM-DDTHH:mm:ss, giờ Việt Nam):');if(start===null)return;const end=prompt('Hoàn thành thực tế (YYYY-MM-DDTHH:mm:ss, giờ Việt Nam):');if(end===null)return;const reason=prompt('Lý do sửa:');if(reason===null)return;if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(start)||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(end))throw Error('Nhập đúng định dạng và đủ giây.');const q=await sb.rpc('iqc_sua_thoi_gian_lan_kiem',{p_id:r.id,p_bat_dau:start+'+07:00',p_ket_thuc:end+'+07:00',p_sua_luc:r.sua_luc,p_ly_do:reason});if(q.error)throw q.error;await loadDashboard();}catch(e){alert(e.message||e);}};line.append(editTime);
-      const details=defects.filter(d=>String(d.lan_kiem_id)===String(r.id));if(details.length){const ul=document.createElement('ul');for(const d of details)ul.append(text('li',`${d.ten_loi} · ${d.chi_tiet||'—'} · ${d.so_luong}`));line.append(ul);}target.append(line);
+    const target=$id('iqcMultiHistory');
+    target.replaceChildren();
+    const history=selectedLot?lotRounds(selectedLot.id):[];
+    const number=history.filter(r=>r.loai!=='so_du_cu').length;
+    if(!editRound)$id('iqcMultiRoundMode').textContent='Thêm lần kiểm '+(number+1);
+    if(!selectedLot){
+      $id('iqcMultiProgress').textContent='LOT mới';
+      $id('iqcLotStartedAt').textContent='';
+      refreshDefectFeedback();
+      return;
     }
+    const t=totals(selectedLot), time=lotTiming(selectedLot,history);
+    $id('iqcLotStartedAt').textContent=(time.unknown?'Bắt đầu đã xác nhận ':'Bắt đầu LOT ')+Time.stamp(time.start)+
+      ' · Hoàn thành '+Time.stamp(time.completed);
+    const ratio=(value)=>t.checked?Time.format(value/t.checked*100)+'%':'—';
+    const aggregates=t.checked===null?'Chưa xác định số đã kiểm của LOT cũ.':
+      'LOT '+t.total+' · '+number+' lần · Đã kiểm '+t.checked+' · Còn '+t.remaining+
+      ' · OK '+t.ok+' ('+ratio(t.ok)+') · NG '+t.ng+' ('+ratio(t.ng)+') · '+t.progress;
+    $id('iqcMultiProgress').textContent=aggregates;
+    refreshDefectFeedback();
+    if(selectedLot.inspectionType==='Kiểm tra AQL'){
+      const p=selectedLot.multiPlan;
+      $id('iqcMultiProgress').textContent+=p?' · Mẫu '+p.mau_yeu_cau+' · Ac '+p.ac+' / Re '+p.re+
+        ' · '+(t.checked===Number(p.mau_yeu_cau)?'Đủ mẫu':t.checked>Number(p.mau_yeu_cau)?'Vượt mẫu — cần đối soát':'Chưa đủ mẫu'):
+        ' · Chưa có kế hoạch lấy mẫu';
+    }
+    target.append(text('h4','Lịch sử lần kiểm'));
+    target.append(text('p','Thực kiểm '+Time.duration(time.net)+' · Giờ công '+Time.duration(time.labor)+
+      ' · '+Time.format(time.rate)+' PCS/giờ · '+Time.format(time.laborRate)+' PCS/người/giờ'+
+      (time.unknown?' · '+time.unknown+' bản ghi chưa có thời gian thực tế xác nhận':'')));
+    if(!history.length&&t.checked)target.append(text('p','LOT cũ chỉ có số tổng hợp, chưa có chi tiết từng lần.'));
+    const oldDefects=(dashboard.defects||[]).filter(d=>String(d.lotId)===String(selectedLot.id));
+    if(oldDefects.length)target.append(text('p','Lỗi lưu theo LOT trước đây: '+oldDefects.map(d=>d.defectName+' ('+d.defectQty+')').join(', ')));
+    if(!history.length)return;
+    const wrap=document.createElement('div');
+    wrap.className='table-wrap iqc-history-table';
+    const table=document.createElement('table');
+    const head=table.createTHead().insertRow(), body=table.createTBody();
+    for(const title of ['Lần kiểm','Ngày kiểm','Người kiểm','Bắt đầu','Kết thúc','Nghỉ (phút)','Thực kiểm',
+      'SL kiểm','OK','NG','PCS/giờ','PCS/người/giờ','Lũy kế','Còn lại','Tạo báo cáo','Cập nhật','Thao tác']){
+      const th=text('th',title);th.scope='col';head.append(th);
+    }
+    let accumulated=0,roundNo=0;
+    for(const r of history){
+      const tr=body.insertRow(), tt=Time.timing(r), legacy=r.loai==='so_du_cu';
+      const label=legacy?'Số dư cũ':'Lần '+(++roundNo);
+      accumulated+=Number(r.so_kiem);
+      const values=[label,tt?.day||'—',Time.people(r).join(', ')+(tt?.people>1?' ('+tt.people+')':''),
+        Time.stamp(tt?.start),Time.stamp(tt?.end),tt?r.phut_nghi:'—',Time.duration(tt?.net),
+        r.so_kiem,r.so_ok,r.so_ng,Time.format(tt?.rate),Time.format(tt?.laborRate),accumulated,
+        Math.max(0,t.total-accumulated),legacy?'—':Time.stamp(r.tao_luc),legacy?'—':Time.stamp(r.sua_luc)];
+      values.forEach(value=>{tr.insertCell().textContent=value;});
+      const actions=tr.insertCell();
+      if(!legacy&&!selectedLot.archived&&(viewer.manager||viewer.id&&viewer.id===r.nguoi_tao)){
+        const edit=text('button','Sửa');edit.type='button';
+        edit.onclick=()=>{
+          if(dirtyVisual&&!confirm('Bỏ dữ liệu đang nhập để sửa lần kiểm?'))return;
+          editRound=r;
+          resetStart(r);
+          $id('inspector').value=r.nguoi_kiem;
+          $id('iqcMultiChecked').value=r.so_kiem;
+          $id('iqcMultiOk').value=r.so_ok;
+          $id('iqcMultiNg').value=r.so_ng;
+          resetDefects(defects.filter(d=>String(d.lan_kiem_id)===String(r.id)));
+          requestId=crypto.randomUUID();
+          dirtyVisual=false;
+          refreshTime();
+          $id('iqcMultiRoundMode').textContent='Đang sửa '+label.toLowerCase();
+          $id('iqcMultiStatus').textContent='Đang sửa '+label.toLowerCase();
+        };
+        actions.append(edit);
+      }
+      const details=defects.filter(d=>String(d.lan_kiem_id)===String(r.id));
+      const view=document.createElement('details');
+      view.append(text('summary','Chi tiết'));
+      if(!tt)view.append(text('p','Chưa có thời gian thực tế xác nhận.'));
+      const list=document.createElement('ul');
+      for(const d of details)list.append(text('li',[d.ma_loi,d.ten_loi,d.nhom_loi,d.chi_tiet,d.so_luong].filter(Boolean).join(' · ')));
+      view.append(details.length?list:text('p','Chưa có chi tiết lỗi.'));
+      actions.append(view);
+    }
+    wrap.append(table);
+    target.append(wrap);
   }
   function populateLots() {
     const current=$id('iqcMultiLot').value;
@@ -242,26 +355,49 @@
     committedLot=null;$id('iqcMultiRetry').hidden=true;$id('saveBtn').disabled=false;
   }
   $id('iqcMultiRetry').onclick=async()=>{try{await reloadSaved();}catch(e){$id('iqcMultiStatus').textContent='Đã lưu; chưa tải lại được LOT: '+(e.message||e);}};
-  form.addEventListener('reset',e=>{if(e.defaultPrevented)return;selectedLot=null;editRound=null;dirtyVisual=false;lockLot(false);resetStart();chemistryRegister.hidden=false;requestId=crypto.randomUUID();chemistryRegisterId=crypto.randomUUID();queueMicrotask(()=>{resetDefects();$id('iqcMultiDate').value=today();if(!$id('inspectionType').value){$id('inspectionType').value='Kiểm tra 100%';$id('inspectionType').dispatchEvent(new Event('change'));}renderHistory();});});
-  $id('iqcMultiDate').value=today();
+  form.addEventListener('reset',e=>{if(e.defaultPrevented)return;selectedLot=null;editRound=null;dirtyVisual=false;lockLot(false);resetStart();chemistryRegister.hidden=false;requestId=crypto.randomUUID();chemistryRegisterId=crypto.randomUUID();queueMicrotask(()=>{resetDefects();resetStart();if(!$id('inspectionType').value){$id('inspectionType').value='Kiểm tra 100%';$id('inspectionType').dispatchEvent(new Event('change'));}renderHistory();});});
+  resetStart();renderHistory();
   loadDefectCatalog().catch(e=>{$id('iqcMultiCatalogStatus').textContent='Không tải được danh mục lỗi IQC: '+(e.message||e);});
   form.addEventListener('submit',async e=>{
     if(IqcChemicalEntry.isChemical())return;
     e.preventDefault();e.stopImmediatePropagation();if(saving||committedLot)return;
+    saving=true;$id('saveBtn').disabled=true;
     try {
       const raw={checked:$id('iqcMultiChecked').value,ok:$id('iqcMultiOk').value,ng:$id('iqcMultiNg').value}, rows=readDefects();
-      const createOnly=!selectedLot&&!editRound&&!raw.checked&&!Number(raw.ok)&&!Number(raw.ng)&&!rows.length;
+      const f=formTiming();
+      const hasTime=!!(timeValue('iqcMultiStart')||timeValue('iqcMultiEnd')||timeValue('iqcMultiEndDate'));
+      const createOnly=!selectedLot&&!editRound&&!raw.checked&&!Number(raw.ok)&&!Number(raw.ng)&&!rows.length&&!hasTime;
       const amount=createOnly?null:IqcInspectionTotals.inspection(raw);
       if(rows.some(r=>!r.ten_loi||!Number.isSafeInteger(r.so_luong)||r.so_luong<1))throw Error('Nhập tên và số lượng cho từng lỗi.');
-      const date=$id('iqcMultiDate').value,inspector=$id('inspector').value.trim();if(!createOnly&&(!date||!inspector))throw Error('Nhập người kiểm.');
-      const people=inspector?await Qc02Data.employees():[];const person=people.find(p=>p.code+'_'+p.name===inspector);if(inspector&&!person)throw Error('Chọn người kiểm từ danh mục nhân sự.');
-      const start=$id('iqcMultiStart').value,end=$id('iqcMultiEnd').value;if(start&&end&&end<start)throw Error('Thời gian hoàn thành không được trước thời gian bắt đầu.');
-      let timeReason=null;if(editRound&&((start&&Date.parse(start+'+07:00')!==Date.parse(editRound.bat_dau_luc))||(end&&Date.parse(end+'+07:00')!==Date.parse(editRound.ket_thuc_luc)))){timeReason=prompt('Lý do sửa thời gian:');if(timeReason===null)return;if(!timeReason.trim())throw Error('Nhập lý do sửa thời gian.');}
-      const lan=createOnly?null:{ngay_kiem:date,nguoi_kiem:inspector,so_kiem:amount.checked,so_ok:amount.ok,so_ng:amount.ng,loi:rows,...(start?{bat_dau_luc:start+'+07:00'}:{}),...(end?{ket_thuc_luc:end+'+07:00'}:{}),...(timeReason?{ly_do_thoi_gian:timeReason}:{})};
-      if(lan&&!editRound)lan.bat_dau_id=await ensureStarted();
+      const inspector=$id('inspector').value.trim();
+      if(!createOnly&&!inspector)throw Error('Nhập người kiểm.');
+      const people=inspector?await Qc02Data.employees():[];
+      const person=people.find(p=>p.code+'_'+p.name===inspector);
+      if(inspector&&!person&&inspector!==editRound?.nguoi_kiem)throw Error('Chọn người kiểm từ danh mục nhân sự.');
+      let timing={}, reason=null;
+      const previousTime=editRound&&Time.timing(editRound);
+      if(!createOnly&&(!editRound||previousTime||hasTime)){
+        if(!f.bat_dau_luc||!f.ket_thuc_luc)throw Error('Nhập ngày kiểm, giờ bắt đầu và giờ kết thúc thực tế.');
+        if(Time.seconds(f.bat_dau_luc,f.ket_thuc_luc,f.phut_nghi)===null||Date.parse(f.ket_thuc_luc)>Date.now())
+          throw Error('Kiểm tra lại thứ tự ngày giờ và số phút nghỉ.');
+        if(!Number.isSafeInteger(f.so_nguoi_kiem)||f.so_nguoi_kiem<1||f.nguoi_kiem_cung.length>=f.so_nguoi_kiem)
+          throw Error('Kiểm tra số người và danh sách người kiểm cùng.');
+        if(f.nguoi_kiem_cung.some(name=>!people.some(p=>p.code+'_'+p.name===name)&&!(editRound?.nguoi_kiem_cung||[]).includes(name)))
+          throw Error('Nhập người kiểm cùng theo mã và tên trong danh mục (MãNV_Tên).');
+        const timeChanged=editRound&&(!previousTime||
+          Date.parse(f.bat_dau_luc)!==Date.parse(previousTime.start)||Date.parse(f.ket_thuc_luc)!==Date.parse(previousTime.end)||
+          Number(f.phut_nghi)!==Number(editRound.phut_nghi));
+        if(timeChanged){
+          if(!viewer.manager)throw Error('Chỉ quản lý QC được sửa thời gian đã lưu.');
+          reason=prompt('Lý do sửa thời gian:');
+          if(reason===null)return;
+          if(!reason.trim())throw Error('Nhập lý do sửa thời gian.');
+        }
+        timing={...f,phut_nghi:Number(f.phut_nghi),...(reason?{ly_do_thoi_gian:reason}:{})};
+      }
+      const lan=createOnly?null:{nguoi_kiem:inspector,so_kiem:amount.checked,so_ok:amount.ok,so_ng:amount.ng,loi:rows,...timing};
       let result;
-      saving=true;$id('saveBtn').disabled=true;
-      if(editRound) result=await sb.rpc('iqc_sua_lan_kiem',{p_id:editRound.id,p_lan:lan,p_sua_luc:editRound.sua_luc,p_request_id:requestId});
+      if(editRound) result=await sb.rpc('iqc_sua_lan_kiem_thuc_te',{p_id:editRound.id,p_lan:lan,p_sua_luc:editRound.sua_luc,p_request_id:requestId});
       else {
         let lot=null;
         if(!selectedLot){
@@ -269,12 +405,13 @@
           if(product.kind==='nvl'&&['nhom','kem'].includes(product.group))throw Error('NVL này cần kiểm hóa học.');
           lot={supplier:$id('supplier').value,product_code:product.code,product_name:product.name,lot_no:$id('lotNo').value,lot_qty:Number($id('lotQty').value),pham_vi:$id('iqcScope').value,doi_tuong:product.kind,ma_nvl:product.kind==='nvl'?product.code:null,inspection_type:$id('inspectionType').value||'Kiểm tra 100%',aql:$id('aql').value,sample_qty:Number($id('sampleQty').value)||null,inspector,nguoi_kiem_id:person?.code||null,nguoi_kiem_ten:person?.name||null};
         }
-        result=await sb.rpc('iqc_luu_lan_kiem',{p_lot_id:selectedLot?.id||null,p_lot:lot,p_lan:lan,p_request_id:requestId});
+        result=await sb.rpc('iqc_luu_lan_kiem_thuc_te',{p_lot_id:selectedLot?.id||null,p_lot:lot,p_lan:lan,p_request_id:requestId});
       }
+      if(result.error?.code==='PGRST202')throw Error('Cơ sở dữ liệu chưa có API thời gian thực kiểm IQC.');
       if(result.error)throw result.error;
       requestId=crypto.randomUUID();editRound=null;dirtyVisual=false;committedLot=result.data.lot_id;$id('iqcMultiStatus').textContent='Đã lưu lần kiểm.';
       try{await reloadSaved();}catch(err){$id('iqcMultiRetry').hidden=false;$id('iqcMultiStatus').textContent='Đã lưu; chưa tải lại được LOT: '+(err.message||err);}
     }catch(err){$id('iqcMultiStatus').textContent='Chưa xác nhận được lần lưu: '+(err.message||err)+'. Giữ dữ liệu và thử lại.';}finally{saving=false;$id('saveBtn').disabled=!!committedLot;}
   },true);
-  window.IqcMultiEntry={continueLot,totals,hasUnsaved:()=>!IqcChemicalEntry.isChemical()&&dirtyVisual,getData:()=>({lots,rounds,defects,plans})};
+  window.IqcMultiEntry={continueLot,totals,lotTiming,hasUnsaved:()=>!IqcChemicalEntry.isChemical()&&dirtyVisual,getData:()=>({lots,rounds,defects,plans})};
 })();

@@ -10,7 +10,11 @@
    <label>Kết quả<select id="iqcMResult"><option value="">Tất cả</option><option value="OK">PASS</option><option>NG</option><option>Chưa kết luận</option></select></label>
    <label>Trạng thái<select id="iqcMProgress"><option value="">Tất cả</option><option>Chưa kiểm</option><option>Đang kiểm</option><option>Đủ mẫu</option><option>Đã kiểm hết</option><option>PASS</option><option>NG</option><option>Chờ xử lý</option><option>Chưa xác định</option></select></label></div>
    <div id="iqcMultiCards" class="summary"></div><div class="table-wrap"><table><thead><tr><th>Mã LOT</th><th>Model / NVL</th><th>Tổng SL</th><th>Đã kiểm</th><th>OK</th><th>NG</th><th>Còn lại</th><th>Tiến độ</th><th>Chất lượng</th><th>Thao tác</th></tr></thead><tbody id="iqcMultiTable"></tbody></table></div>
-   <p class="help">Các số lượng PCS chỉ áp dụng kiểm ngoại quan. LOT hóa học và LOT cũ chưa biết số đã kiểm được hiển thị riêng.</p>`;
+   <p class="help">Các số lượng PCS trong danh sách là lũy kế LOT ngoại quan.</p>
+   <h4>Sản lượng và năng suất theo lần kiểm thực tế</h4>
+   <label>Nhóm theo <select id="iqcMGroup"><option value="day">Ngày kiểm</option><option value="person">Nhân viên</option><option value="supplier">Nhà cung cấp</option><option value="code">Mã SP / NVL</option><option value="lot">LOT</option></select></label>
+   <div class="table-wrap"><table><thead><tr><th>Nhóm</th><th>Lần kiểm</th><th>PCS</th><th>Giờ thực kiểm</th><th>Giờ công</th><th>PCS/giờ</th><th>PCS/người/giờ</th></tr></thead><tbody id="iqcMTimes"></tbody></table></div>
+   <p id="iqcMTimesHelp" class="help"></p>`;
   root.prepend(panel);
   const get=id=>document.getElementById('iqcM'+id), value=id=>get(id).value.trim(), norm=x=>String(x||'').toLocaleLowerCase('vi'), match=(v,q)=>!q||norm(v).includes(norm(q));
   const td=(row,v)=>{const c=document.createElement('td');c.textContent=String(v??'—');row.append(c);return c;};
@@ -22,19 +26,70 @@
   document.getElementById('iqcAqlForm').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{const fresh=await IqcApi.getLot(planLot),r=await sb.rpc('iqc_duyet_ke_hoach_aql',{p_id:fresh.id,p_mau:Number(document.getElementById('iqcAqlSample').value),p_ac:Number(document.getElementById('iqcAqlAc').value),p_re:Number(document.getElementById('iqcAqlRe').value),p_nguon:document.getElementById('iqcAqlSource').value,p_updated_at:fresh.updatedAt});if(r.error)throw r.error;planDialog.close();await loadDashboard();}catch(err){document.getElementById('iqcAqlError').textContent=err.message||err;}finally{button.disabled=false;}};
   document.getElementById('iqcDecisionForm').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{const fresh=await IqcApi.getLot(decisionLot),r=await sb.rpc('iqc_phan_quyet_lot',{p_id:fresh.id,p_ket_luan:document.getElementById('iqcDecisionValue').value||null,p_updated_at:fresh.updatedAt,p_ly_do:document.getElementById('iqcDecisionReason').value});if(r.error)throw r.error;decisionDialog.close();await loadDashboard();}catch(err){document.getElementById('iqcDecisionError').textContent=err.message||err;}finally{button.disabled=false;}};
   let latest=[];
+  const Time=IqcActualTime;
+  function timeStats(lots,rounds,inPeriod) {
+    const included=new Map(lots.map(lot=>[String(lot.id),lot])), groups=new Map();
+    const byPerson=value('Group')==='person';
+    let confirmed=0, unknown=0;
+    const add=(key,pcs,net,labor)=>{
+      if(!groups.has(key))groups.set(key,{count:0,pcs:0,productive:0,net:0,labor:0});
+      const group=groups.get(key);
+      group.count++;
+      group.pcs+=pcs;
+      if(net>0)group.productive+=pcs;
+      group.net+=net;
+      group.labor+=labor;
+    };
+    for(const round of rounds){
+      const lot=included.get(String(round.lot_id));
+      if(!lot)continue;
+      const time=Time.timing(round), inspectors=Time.people(round);
+      if(!time){unknown++;continue;}
+      if(!inPeriod(time.day)||!inspectors.some(person=>match(person,value('Inspector'))))continue;
+      confirmed++;
+      if(byPerson){
+        // Group output has no individual piece counts. Attribute an equal share and one full net interval per person.
+        const share=time.checked/time.people;
+        for(const person of inspectors.filter(name=>match(name,value('Inspector'))))add(person,share,time.net,time.net);
+        const missing=time.people-inspectors.length;
+        if(!value('Inspector')&&missing>0)add('Người kiểm chưa ghi tên',share*missing,time.net*missing,time.net*missing);
+      }else{
+        const key={day:time.day,supplier:lot.supplier,code:lot.productCode,lot:lot.lotNo+' · '+lot.productCode+' · '+lot.supplier}[value('Group')];
+        add(key,time.checked,time.net,time.labor);
+      }
+    }
+    const body=document.getElementById('iqcMTimes');
+    body.replaceChildren();
+    for(const [key,g] of [...groups].sort(([a],[b])=>String(a).localeCompare(String(b),'vi'))){
+      const row=body.insertRow();
+      for(const cell of [key,g.count,Time.format(g.pcs),Time.format(g.net/3600),Time.format(g.labor/3600),
+        Time.format(Time.rate(g.productive,g.net)),Time.format(Time.rate(g.productive,g.labor))])td(row,cell);
+    }
+    if(!groups.size)td(body.insertRow(),'Chưa có lần kiểm có thời gian thực tế trong bộ lọc.').colSpan=7;
+    document.getElementById('iqcMTimesHelp').textContent=confirmed+' lần có thời gian thực tế. '+
+      (unknown?unknown+' bản ghi của các LOT đang hiển thị chưa có thời gian thực tế. ':'')+
+      (byPerson?'PCS theo người được phân bổ đều theo số người cùng kiểm; mỗi người được tính đủ thời gian thực kiểm của lần đó.':'');
+  }
   function refresh(){
     const {rounds}=IqcMultiEntry.getData();
     const from=value('From'),to=value('To');
+    const inPeriod=d=>!!d&&(!from||d>=from)&&(!to||d<=to);
+    const byLot=new Map();
+    for(const r of rounds){const key=String(r.lot_id);if(!byLot.has(key))byLot.set(key,[]);byLot.get(key).push(r);}
     const rows=latest.filter(l=>{
       if(from&&to&&from>to)return false;
-      const history=rounds.filter(r=>String(r.lot_id)===String(l.id));
-      const dates=history.length?history.map(r=>r.ngay_kiem):[l.method==='hoa_hoc'?l.inspectionDate:l.registeredInput?.slice(0,10)];
-      const inPeriod=dates.some(d=>d&&(!from||d>=from)&&(!to||d<=to));
-      if((from||to)&&!inPeriod)return false;
-      const inspectors=[l.inspector,l.inspectorName,...history.filter(r=>(!from||r.ngay_kiem>=from)&&(!to||r.ngay_kiem<=to)).map(r=>r.nguoi_kiem)].join(' ');
+      const history=byLot.get(String(l.id))||[];
+      const filtered=history.filter(r=>!(from||to)||inPeriod(Time.timing(r)?.day));
+      const matched=filtered.some(r=>Time.people(r).some(person=>match(person,value('Inspector'))));
+      const legacyMatch=match([l.inspector,l.inspectorName].join(' '),value('Inspector'));
+      if(l.method==='hoa_hoc'){
+        if(((from||to)&&!inPeriod(l.inspectionDate))||!legacyMatch)return false;
+      }else if(from||to||value('Inspector')){
+        if(!matched&&((from||to)||!legacyMatch))return false;
+      }
       let t=null;if(l.method!=='hoa_hoc'){try{t=IqcMultiEntry.totals(l);}catch{}}
       const state=IqcLotStatus.describe(l,t).text;const selected=value('Progress');const statusMatch=!selected||(selected==='Đủ mẫu'?state.startsWith('ĐỦ MẪU'):['PASS','NG','Chờ xử lý'].includes(selected)?state===selected.toLocaleUpperCase('vi'):t?.progress===selected);
-      return match(l.supplier,value('Supplier'))&&match(l.productCode,value('Code'))&&match(l.productName,value('Name'))&&match(l.lotNo,value('Lot'))&&match(inspectors,value('Inspector'))&&(!value('Result')||(l.result||'Chưa kết luận')===value('Result'))&&statusMatch;
+      return match(l.supplier,value('Supplier'))&&match(l.productCode,value('Code'))&&match(l.productName,value('Name'))&&match(l.lotNo,value('Lot'))&&(!value('Result')||(l.result||'Chưa kết luận')===value('Result'))&&statusMatch;
     });
     const table=document.getElementById('iqcMultiTable');table.replaceChildren();
     let qty=0,checked=0,ok=0,ng=0,remaining=0,unknown=0,waiting=0,doing=0,done=0,pass=0,reject=0,held=0;
@@ -57,8 +112,10 @@
     }
     const cards=document.getElementById('iqcMultiCards');cards.replaceChildren();
     for(const [name,n] of [['Tổng LOT',rows.length],['Chưa kiểm',waiting],['Đang kiểm',doing],['PASS',pass],['LOT NG',reject],['Chờ xử lý',held],['Tổng SL',qty],['Đã kiểm',checked],['OK',ok],['PCS NG',ng],['Tỷ lệ NG',checked?(ng/checked*100).toFixed(2)+'%':'0%'],['Còn lại',remaining],['Chưa xác định',unknown]]){const card=document.createElement('div');card.className='card';const title=document.createElement('div');title.className='card-title';title.textContent=name;const number=document.createElement('div');number.className='card-number';number.textContent=n;card.append(title,number);cards.append(card);}
+    timeStats(rows,rounds,inPeriod);
   }
   panel.querySelector('.iqc-toolbar').addEventListener('input',refresh);
+  get('Group').addEventListener('change',refresh);
   // Text input already refreshes on input; a second refresh on blur would
   // replace a row between pointer-down and click on its action buttons.
   const previous=renderDashboard;renderDashboard=function(data){previous(data);latest=data.lots||[];refresh();};

@@ -41,7 +41,7 @@ function backend() {
       };
     },
     rpc: async (name, args = {}) => {
-      if (name === "iqc_luu_lan_kiem" && !args.p_lot_id && !args.p_lan) {
+      if (name === "iqc_luu_lan_kiem_thuc_te" && !args.p_lot_id && !args.p_lan) {
         const row = { id: 'new-' + tables.iqc_lots.length, created_at: new Date().toISOString(), status: 'Chưa lấy hàng', ...args.p_lot };
         tables.iqc_lots.push(row);
         return { data: { lot_id: row.id }, error: null };

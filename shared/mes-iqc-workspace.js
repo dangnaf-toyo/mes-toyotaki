@@ -231,7 +231,7 @@ const IqcWorkspace = (() => {
     if (p === "stats") loadDashboard();
   };
   const day = (l) => l.inspectionDate || l.receivedInput?.slice(0, 10) || "";
-  function filtered(rows, prefix, full) {
+  function filtered(rows, prefix, full, dateFor = day) {
     const from = val(prefix + "From"),
       to = val(prefix + "To"),
       product = val(prefix + "Product")
@@ -244,8 +244,8 @@ const IqcWorkspace = (() => {
         (!val(prefix+"Method") || (l.method||"ngoai_quan")===val(prefix+"Method")) &&
         (!val(prefix+"MaterialGroup") || l.materialGroup===val(prefix+"MaterialGroup")) &&
         (full || !val(prefix+"ChemicalResult") || (val(prefix+"ChemicalResult")==="pending"?!l.result:l.result===val(prefix+"ChemicalResult"))) &&
-        (!from || day(l) >= from) &&
-        (!to || day(l) <= to) &&
+        (!from || dateFor(l) >= from) &&
+        (!to || dateFor(l) <= to) &&
         (!product ||
           (l.productCode + " " + l.productName + (full ? " " + (l.scope || "") : ""))
             .toLocaleLowerCase("vi")
@@ -324,7 +324,14 @@ const IqcWorkspace = (() => {
       " LOT";
     let chemicalRates=$("iqcChemicalRates");if(!chemicalRates){chemicalRates=node("p");chemicalRates.id="iqcChemicalRates";$("iqcRates").after(chemicalRates);}
     const chemical=rows.filter(l=>l.method==="hoa_hoc");chemicalRates.textContent="Thành phần hóa học: "+chemical.length+" lô · "+chemical.filter(l=>l.result==="OK").length+" OK · "+chemical.filter(l=>l.result==="NG").length+" NG · "+chemical.filter(l=>!l.result).length+" chưa kết luận. Không quy đổi nguyên tố NG thành PCS NG.";
-    chart($("iqcChartDate"), rows, (l) => day(l).slice(0, val("iqcInterval") === "month" ? 7 : 10));
+    const confirmed = new Map();
+    for (const r of window.IqcMultiEntry?.getData().rounds || []) {
+      if (IqcActualTime.timing(r) && (!confirmed.has(String(r.lot_id)) || confirmed.get(String(r.lot_id)) < r.ngay_kiem))
+        confirmed.set(String(r.lot_id),r.ngay_kiem);
+    }
+    const inspectionDay = (lot) => lot.method === "hoa_hoc" ? lot.inspectionDate : confirmed.get(String(lot.id));
+    chart($("iqcChartDate"), filtered(source.lots, "iqcDash", false, inspectionDay).filter(inspectionDay),
+      (l) => inspectionDay(l).slice(0, val("iqcInterval") === "month" ? 7 : 10));
     chart($("iqcChartSupplier"), rows, (l) => l.supplier);
     chart($("iqcChartScope"), rows, (l) => l.scope);
   }
