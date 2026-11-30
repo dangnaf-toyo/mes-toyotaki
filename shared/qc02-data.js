@@ -21,7 +21,7 @@ const Qc02Data = (() => {
     const active = r => r.is_active !== false && r.active !== false && r.trang_thai !== 'inactive';
     for (const r of master.filter(active)) {
       const code = String(r.ma_nv || r.ten_nhan_vien || '').trim();
-      if (code) byCode.set(code.toLowerCase(), { ...r, code, name:r.ten_nhan_vien, roles:[String(r.vai_tro || '').toLowerCase()], departments:r.bo_phan ? [r.bo_phan] : [] });
+      if (code) byCode.set(code.toLowerCase(), { ...r, code, name:r.ten_nhan_vien, roles:[String(r.chuc_danh || r.vai_tro || '').toLowerCase()], departments:r.bo_phan ? [r.bo_phan] : [] });
     }
     // RLS user_roles chỉ cho admin đọc mọi tài khoản → dùng RPC chỉ đọc
     // qc_danh_sach_tai_khoan (D65: mã NV, họ tên, vai trò, bộ phận — không email)
