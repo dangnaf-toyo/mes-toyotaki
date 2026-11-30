@@ -250,6 +250,7 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     await editor.getByText(/Đã phê duyệt — IPQC áp dụng/).waitFor();
     assert.equal(await editor.locator('[data-c=dung_cu]').first().inputValue(), 'Cân trọng lượng');
     // Direct grid entry, navigation, Excel paste and restoring both draft shapes.
+    await page.locator("#editor, #charts").evaluateAll((panels) => panels.forEach((panel) => { panel.hidden = true; }));
     const entry = page.locator("#entry");
     const measurement = (row, i) => entry.locator(`[data-v="${row}:${i}"]`);
     for (const count of [3, 10, 20, 30]) {
@@ -264,11 +265,63 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     }
     const grid = entry.locator(".btk-grid-scroll");
     const headerCodes = entry.locator("[data-header]");
-    const gridFillsWidth = () => grid.evaluate((el) => {
-      const available = el.closest(".btkdo").clientWidth;
-      return Math.abs(el.offsetWidth - available) <= 1 && el.querySelector("table").offsetWidth >= el.clientWidth;
+    const gridMetrics = () => grid.evaluate((el) => {
+      const table = el.querySelector("table");
+      const parent = el.closest(".btkdo");
+      const measured = el.querySelector("[data-v]");
+      return {
+        available: parent.clientWidth,
+        left: el.getBoundingClientRect().left - parent.getBoundingClientRect().left,
+        width: table.offsetWidth,
+        columns: Array.from(table.tHead.rows[0].cells, (cell) => cell.offsetWidth),
+        headerInput: el.querySelector("[data-header]").offsetWidth,
+        input: measured.offsetWidth,
+        inputHeight: measured.offsetHeight,
+        statusGap: measured.nextElementSibling.getBoundingClientRect().left - measured.getBoundingClientRect().right,
+        overflow: el.scrollWidth > el.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      };
     });
-    assert.equal(await gridFillsWidth(), true);
+    const fixedWidths = [38, 144, 92, 92, 104];
+    let cvtColumns = 1;
+    for (const count of [1, 2, 4, 6, 8]) {
+      while (cvtColumns < count) {
+        await entry.locator("[data-add]").click();
+        cvtColumns++;
+      }
+      const box = await gridMetrics();
+      assert.equal(box.left, 0);
+      assert.deepEqual(box.columns, fixedWidths.concat(Array(count).fill(124)));
+      assert.equal(box.width, 470 + count * 124);
+      assert.equal(box.overflow, box.width > box.available - 2);
+      assert.equal(box.pageOverflow, false);
+      assert.equal(box.headerInput, 113);
+      assert.equal(box.input, 84);
+      assert.equal(box.inputHeight, 26);
+      assert.equal(box.statusGap, 4);
+    }
+    await entry.locator('[data-header="7"]').fill("CVT-08");
+    await measurement(1, 7).fill("115.75");
+    await measurement(1, 7).press("Enter");
+    assert.equal(await page.locator(":focus").getAttribute("data-v"), "2:7");
+    assert.equal(await page.evaluate(() => ctl.duLieu().kq[0].ma_cvt), "CVT-08");
+    assert.equal(await grid.evaluate((el) => el.scrollLeft > 0), true);
+    const desktopSticky = await grid.evaluate((el) => {
+      const initialScroll = el.scrollLeft;
+      el.scrollLeft = 0;
+      const cells = Array.from(el.querySelector("tbody tr").cells).slice(0, 5);
+      const before = cells.map((cell) => cell.getBoundingClientRect().left);
+      el.scrollLeft = initialScroll;
+      return cells.every((cell, i) => cell.getBoundingClientRect().left === before[i]);
+    });
+    assert.equal(desktopSticky, true);
+    fs.mkdirSync(".review", { recursive: true });
+    await entry.screenshot({ path: ".review/ipqc-casting-compact-eight-cvt.png" });
+    while (cvtColumns > 1) {
+      cvtColumns--;
+      await entry.locator(`[data-delete="${cvtColumns}"]`).click();
+    }
+    assert.deepEqual((await gridMetrics()).columns, fixedWidths.concat(124));
     assert.equal(await headerCodes.count(), 1);
     assert.equal(await headerCodes.first().getAttribute("placeholder"), "Nhập mã CVT");
     assert.equal(await entry.locator("tbody input:not([data-v])").count(), 0);
@@ -277,7 +330,6 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     await entry.locator('[data-header="0"]').fill("2-1");
     await entry.locator("[data-add]").click();
     await entry.locator('[data-header="1"]').fill("70");
-    assert.equal(await gridFillsWidth(), true);
     await measurement(1, 0).press("Tab");
     assert.equal(await page.locator(":focus").getAttribute("data-v"), "1:1");
     await measurement(1, 1).press("Shift+Tab");
@@ -340,8 +392,7 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     await page.evaluate(() => ctl.restore(savedGrid));
     assert.equal(await measurement(2, 1).inputValue(), "115.5");
     await entry.locator(".btk-grid-scroll").evaluate((el) => { el.scrollLeft = 0; });
-    fs.mkdirSync(".review", { recursive: true });
-    await entry.screenshot({ path: ".review/ipqc-casting-single-cvt-desktop.png" });
+    await entry.screenshot({ path: ".review/ipqc-casting-compact-after-desktop.png" });
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(
       await page.evaluate(() => {
@@ -363,7 +414,12 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
       return pinned;
     });
     assert.deepEqual(fixed, [0, 0]);
-    await entry.screenshot({ path: ".review/ipqc-casting-single-cvt-mobile.png" });
+    const mobile = await gridMetrics();
+    assert.deepEqual(mobile.columns, [38, 104, 92, 92, 104, 124, 124]);
+    assert.equal(mobile.inputHeight, 28);
+    assert.equal(mobile.overflow, true);
+    assert.equal(mobile.pageOverflow, false);
+    await entry.screenshot({ path: ".review/ipqc-casting-compact-after-mobile.png" });
     await entry.locator('[data-delete="1"]').click();
     assert.equal(await page.evaluate(() => ctl.trangThai().du), true);
     await page.evaluate(async () => {
@@ -388,7 +444,7 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     assert.match(await page.locator("#single").textContent(), /P-1001/);
     assert.deepEqual(errors, []);
     console.log(
-      "PASS Chrome: full-width grid, one CVT input per column, keyboard, Excel paste, mobile sticky headers, legacy draft split and historical results.",
+      "PASS Chrome: compact 1/2/4/6/8 CVT, stable widths on add/remove, local scroll, keyboard, Excel paste, mobile sticky headers, drafts and history.",
     );
   } finally {
     await browser.close();
