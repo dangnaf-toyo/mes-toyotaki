@@ -32,12 +32,12 @@
     const numeric = mucs.filter((m) => m.kieu === "so");
     const specs = new Map(numeric.map((m) => [m.muc_no, S().specMuc(m)]));
     const inputByRow = new Map();
-    let columns = [{ code: "", overrides: false }];
+    let columns = [{ code: "" }];
     let enabled = false;
     const previous = (data.lan || []).filter((l) => l.id_btk === btk.id);
-    const cell = (no, col) => items[no].rows[col] || { cvt: null, value: "" };
-    function setCell(no, col, field, value) {
-      items[no].rows[col] = { ...cell(no, col), [field]: value };
+    const cell = (no, col) => items[no].rows[col]?.value ?? "";
+    function setCell(no, col, value) {
+      items[no].rows[col] = { value };
     }
 
     function hints(r) {
@@ -84,11 +84,11 @@
         let itemNg = false;
         let incomplete = false;
         r.results = columns.map((column, i) => {
-          const row = cell(no, i);
-          const code = (row.cvt || column.code).trim();
-          const value = number(row.value);
+          const rawValue = cell(no, i);
+          const code = column.code.trim();
+          const value = number(rawValue);
           const result = { code, value, dat: null, error: "" };
-          if (!row.value.trim()) return result;
+          if (!rawValue.trim()) return result;
 
           const key = code.toLocaleLowerCase("vi");
           let error = "";
@@ -163,10 +163,8 @@
         const label = "CVT " + (i + 1);
         return '<th scope="col" class="btk-cvt-head"><div class="btk-cvt-title"><span>' + label +
           '</span><button type="button" class="btk-remove" data-delete="' + i + '" aria-label="Xóa ' + label + '">×</button></div>' +
-          '<input type="text" maxlength="80" data-header="' + i + '" aria-label="Mã chung ' + label +
-          '" placeholder="Mã chung" value="' + esc(column.code) + '">' +
-          '<button type="button" class="btk-overrides" data-overrides="' + i + '" aria-pressed="' + column.overrides +
-          '" aria-label="Mã riêng theo hạng mục cho ' + label + '">Mã riêng</button></th>';
+          '<input type="text" maxlength="80" data-header="' + i + '" aria-label="Nhập mã ' + label +
+          '" placeholder="Nhập mã CVT" value="' + esc(column.code) + '"></th>';
       }).join("");
       table.innerHTML = '<thead><tr><th scope="col">STT</th><th scope="col">Hạng mục kiểm tra</th>' +
         '<th scope="col">Kích thước<br>tiêu chuẩn</th><th scope="col">Dung sai</th>' +
@@ -175,15 +173,12 @@
           const no = m.muc_no;
           const label = m.no_hien_thi ?? no;
           const nominal = m.kieu === "so" ? [m.danh_nghia, m.don_vi].filter((v) => v != null && v !== "").join(" ") : m.tieu_chuan;
-          const results = m.kieu === "so" ? columns.map((column, i) => {
-            const row = cell(no, i);
+          const results = m.kieu === "so" ? columns.map((_, i) => {
             const key = no + ":" + i;
             const name = " hạng mục " + label + ", CVT " + (i + 1);
             return '<td class="btk-reading">' +
-              (column.overrides || row.cvt ? '<input class="btk-code" type="text" data-code="' + key + '" maxlength="80" value="' +
-                esc(row.cvt) + '" placeholder="Dùng mã chung" aria-label="Mã riêng' + esc(name) + '">' : "") +
               '<div class="btk-value"><input type="text" inputmode="decimal" data-v="' + key + '" value="' +
-              esc(row.value) + '" autocomplete="off" aria-label="Giá trị đo' + esc(name) +
+              esc(cell(no, i)) + '" autocomplete="off" aria-label="Giá trị đo' + esc(name) +
               '" aria-describedby="btk-result-' + key + '"><span id="btk-result-' + key + '" data-row-result></span></div></td>';
           }).join("") : '<td colspan="' + columns.length + '"><div class="okng"><button type="button" data-ok="' +
             no + '">OK</button> <button type="button" data-ng="' + no + '">NG</button></div></td>';
@@ -238,11 +233,11 @@
     }
     root.addEventListener("input", (e) => {
       if (!enabled) return;
-      const { header, v, code } = e.target.dataset;
+      const { header, v } = e.target.dataset;
       if (header != null) columns[header].code = e.target.value;
-      else if (v || code) {
-        const [no, col] = (v || code).split(":");
-        setCell(no, col, v ? "value" : "cvt", e.target.value || (code ? null : ""));
+      else if (v) {
+        const [no, col] = v.split(":");
+        setCell(no, col, e.target.value);
       } else return;
       update();
     });
@@ -285,7 +280,7 @@
       grid.forEach((line, i) => line.forEach((value, j) => {
         const row = numeric[index + i].muc_no;
         const column = startCol + j;
-        setCell(row, column, "value", value.trim());
+        setCell(row, column, value.trim());
         inputByRow.get(String(row)).fields[column].value = value.trim();
       }));
       update();
@@ -320,23 +315,19 @@
         return;
       }
       if (!enabled) return;
-      const { add, delete: remove, overrides, ok, ng } = b.dataset;
+      const { add, delete: remove, ok, ng } = b.dataset;
       if (add != null) {
-        columns.push({ code: "", overrides: false });
+        columns.push({ code: "" });
         paintGrid();
         table.querySelector('[data-header="' + (columns.length - 1) + '"]').focus();
       } else if (remove != null) {
-        const count = numeric.filter((m) => cell(m.muc_no, remove).value.trim()).length;
+        const count = numeric.filter((m) => cell(m.muc_no, remove).trim()).length;
         if (count > 1 && !window.confirm("Xóa cột CVT và " + count + " giá trị đo đang nhập?")) return;
         columns.splice(Number(remove), 1);
-        if (!columns.length) columns.push({ code: "", overrides: false });
+        if (!columns.length) columns.push({ code: "" });
         numeric.forEach((m) => items[m.muc_no].rows.splice(Number(remove), 1));
         paintGrid();
         table.querySelector('[data-header="' + Math.min(Number(remove), columns.length - 1) + '"]').focus();
-      } else if (overrides != null) {
-        columns[overrides].overrides = !columns[overrides].overrides;
-        paintGrid();
-        table.querySelector('[data-overrides="' + overrides + '"]').focus();
       } else if (ok || ng) {
         const row = items[ok || ng];
         const value = !!ok;
@@ -366,22 +357,36 @@
           const a = draft.items[m.muc_no];
           return a?.chon && Array.isArray(a.rows) ? a.rows.length : 0;
         }));
-        columns = Array.from({ length: count }, (_, i) => ({
-          code: String(savedColumns?.[i]?.code ?? ""),
-          overrides: savedColumns?.[i]?.overrides === true,
-        }));
+        const savedItem = (no) => {
+          const a = draft.items[no];
+          return (savedColumns || a?.chon) ? a : null;
+        };
         mucs.forEach((m) => {
-          const a = draft.items[m.muc_no];
-          items[m.muc_no] = { rows: [], dat: null };
-          if (!a || (!savedColumns && !a.chon)) return;
-          items[m.muc_no].dat = typeof a.dat === "boolean" ? a.dat : null;
-          if (m.kieu !== "so" || !Array.isArray(a.rows)) return;
-          a.rows.slice(0, count).forEach((r, i) => {
-            if (!r) return;
-            items[m.muc_no].rows[i] = { cvt: r.cvt ? String(r.cvt) : null, value: String(r.value ?? "") };
-            if (!savedColumns && r.cvt) columns[i].overrides = true;
-          });
+          const dat = savedItem(m.muc_no)?.dat;
+          items[m.muc_no] = { rows: [], dat: typeof dat === "boolean" ? dat : null };
         });
+        // Bản nháp cũ có thể lưu nhiều mã trong cùng một cột. Tách theo mã thực tế,
+        // ngay sau vị trí cũ, để mọi giá trị và mã vẫn chỉnh sửa được trên bảng mới.
+        columns = [];
+        for (let i = 0; i < count; i++) {
+          const header = String(savedColumns?.[i]?.code ?? "");
+          const groups = new Map();
+          const addColumn = (code) => {
+            groups.set(code.trim(), columns.length);
+            columns.push({ code });
+          };
+          if (header) addColumn(header);
+          for (const m of numeric) {
+            const row = savedItem(m.muc_no)?.rows?.[i];
+            const value = String(row?.value ?? "");
+            const override = String(row?.cvt ?? "");
+            if (!value && !override) continue;
+            const code = (override || header).trim();
+            if (!groups.has(code)) addColumn(code);
+            setCell(m.muc_no, groups.get(code), value);
+          }
+          if (!groups.size) addColumn("");
+        }
         paintGrid();
       },
     };

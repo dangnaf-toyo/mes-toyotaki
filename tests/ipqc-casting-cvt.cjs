@@ -34,7 +34,7 @@ function change(p, selector, value) {
   input.dispatchEvent(new p.w.Event("input", { bubbles: true }));
 }
 function value(p, no, i, code, v) {
-  change(p, `[data-code="${no}:${i}"]`, code);
+  change(p, `[data-header="${i}"]`, code);
   change(p, `[data-v="${no}:${i}"]`, v);
 }
 (async () => {
@@ -46,7 +46,6 @@ function value(p, no, i, code, v) {
   assert.equal(p.w.document.querySelector("[data-v]").disabled, true);
   assert.equal(p.run("state.btk.trangThai().dat"), null);
   await p.run("MesIpqcSession.start()");
-  p.w.document.querySelector('[data-overrides="0"]').click();
   value(p, 2, 0, "2-1", "115,85");
   for (const [i, code, v] of [
     [1, "2-2", "115.91"],
@@ -54,11 +53,9 @@ function value(p, no, i, code, v) {
     [3, "70", "115.76"],
   ]) {
     p.w.document.querySelector('[data-add]').click();
-    p.w.document.querySelector(`[data-overrides="${i}"]`).click();
     value(p, 2, i, code, v);
   }
-  change(p, '[data-header="0"]', "70");
-  for (const no of [5, 12, 20]) change(p, `[data-v="${no}:0"]`, "115.7");
+  for (const no of [5, 12, 20]) change(p, `[data-v="${no}:3"]`, "115.7");
   let d = p.run("state.btk.trangThai()");
   assert.equal(d.du, true);
   assert.equal(d.measured, 4);
@@ -72,7 +69,7 @@ function value(p, no, i, code, v) {
     Array.from(p.w.document.querySelectorAll('[data-it="2"] [data-row-result]'), (x) => x.textContent),
     ["OK", "OK", "NG", "OK"],
   );
-  value(p, 2, 3, "69", "115.76");
+  change(p, '[data-header="3"]', "69");
   assert.match(p.run("state.btk.trangThai().errors.join()"), /trùng mã CVT/i);
   await p.w.finishCastingCheck();
   assert.equal(p.db.calls.filter((c) => c.name === "duc_submit_ipqc_cvt").length, 0);
@@ -99,8 +96,9 @@ function value(p, no, i, code, v) {
   await wait();
   assert.equal(p2.run("state.btk.trangThai().cvt"), 7);
   assert.equal(p2.run("state.btk.trangThai().unchecked"), 26);
-  assert.equal(p2.w.document.querySelector('[data-code="2:2"]').value, "69");
-  assert.equal(p2.w.document.querySelector('[data-header="0"]').value, "70");
+  assert.equal(p2.w.document.querySelector('[data-header="2"]').value, "69");
+  assert.equal(p2.w.document.querySelector('[data-header="3"]').value, "70");
+  assert.equal(p2.w.document.querySelector('[data-v="5:3"]').value, "115.7");
   p2.dom.window.close();
   p.run(
     'state.checklistAnswers.forEach(a=>a.dat=true); apDungBtk(state.btk.trangThai()); state.photos=[{blob:new Blob(["photo"],{type:"image/jpeg"}),mime:"image/jpeg",dataUrl:"data:image/jpeg;base64,AA=="}]',
