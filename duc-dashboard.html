@@ -175,6 +175,9 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .mold-issue-confirm-banner button{font-size:11px;padding:1px 6px;border-radius:3px;border:1px solid #FDBA74;background:#fff;cursor:pointer;font-weight:600}
 .mold-issue-confirm-banner button.ok{color:#047857;border-color:#6EE7B7}
 .mold-issue-confirm-banner button.bad{color:#B91C1C;border-color:#FCA5A5}
+/* T405: sự cố ca trước — trưởng ca ca sau xác nhận hết / tái phát */
+.tai-phat-banner .tp-dong{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.tai-phat-banner .tp-dong span{flex:1 1 140px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row.sp-closed{opacity:.72}
 .row.sp-closed:hover{opacity:.85}
 .col-product .code{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;color:var(--text);background:var(--bg-sunken);padding:0 4px;border-radius:3px;align-self:flex-start;letter-spacing:-.01em;line-height:1.25}
@@ -335,6 +338,7 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .wallboard-mode .mold-issue-badge{cursor:default;pointer-events:none}
 .wallboard-mode .mold-issue-report-btn{display:none!important}
 .wallboard-mode .mold-issue-confirm-banner button{display:none!important}
+.wallboard-mode .tai-phat-banner button{display:none!important}
 
 /* ── Báo cáo in (kết ca / báo cáo tuần) — thay Google Docs → PDF của bản cũ ── */
 #print-root{display:none}
@@ -2040,19 +2044,22 @@ async function loadShiftState(showLoader){
 // đó) — không chỉ dòng mới nhất — để giữ lịch sử đổi SP/khuôn kép trong cùng
 // ca (trước đây lọc theo ngay/ca của header nên vô tình làm luôn việc này).
 async function fetchShiftState(){
-  const [liteRes, baoCaoRes, qMolds, qIssues, qIpqc] = await Promise.all([
+  const [liteRes, baoCaoRes, qMolds, qIssues, qIpqc, , qTaiPhat] = await Promise.all([
     sb.from('duc_ca_hien_tai').select('ma_may,ma_sp,row_seq,ngay,ca,phuong_an_ca,open_gio_phat_sinh'),
     sbTaiHet(() => sb.from('duc_bao_cao_ca').select('ngay,ca').order('id_bao_cao')),
     sb.from('duc_shot_khuon').select('*'),
     sbTaiHet(() => sb.from('duc_van_de_khuon').select('*').neq('trang_thai', 'Đã đóng').order('id_van_de')),
     sb.rpc('duc_get_ipqc_due_by_id_dong'),
     loadMoldBd(),
+    sb.rpc('duc_su_co_cho_xn_tai_phat'),   // T405
   ]);
   for (const r of [liteRes, baoCaoRes, qMolds, qIssues]) {
     if (r.error) throw new Error(r.error.message);
   }
   // Hàng đợi IPQC chỉ là badge phụ trợ — lỗi ở đây không được chặn cả dashboard.
   const ipqcDue = qIpqc.error ? [] : (qIpqc.data || []);
+  // T405: sự cố đã đóng chờ ca sau xác nhận tái phát — phụ trợ, lỗi không chặn dashboard.
+  const taiPhatCho = (!qTaiPhat || qTaiPhat.error || !Array.isArray(qTaiPhat.data)) ? [] : qTaiPhat.data;
 
   applyMoldList(qMolds.data || []);
 
@@ -2138,6 +2145,12 @@ async function fetchShiftState(){
         out.mold_issue_count = issues.length;
       }
     }
+
+    // T405: A2 B1 F1 khớp theo khuôn; A1 A3 B2 theo máy (chỉ dòng mới nhất của máy). Phải là ca KHÁC ca đóng.
+    const laDongMoiNhat = latestByMachine[r.ma_may] && latestByMachine[r.ma_may].row_seq === r.row_seq;
+    out.tai_phat_cho = taiPhatCho.filter(x =>
+      !(x.ngay === r.ngay && x.ca === r.ca) &&
+      (x.theo === 'khuon' ? (maKhuon && String(x.so_khuon || '').trim() === maKhuon) : (laDongMoiNhat && x.ma_may === r.ma_may)));
 
     const ipqc = ipqcById[r.id_dong];
     if (ipqc) {
@@ -2727,7 +2740,7 @@ function makeRowHTML(row, stateClass, isActive){
     ? '<button type="button" class="mold-issue-report-btn" title="Báo vấn đề khuôn — theo dõi đến khi lần lên khuôn kế tiếp xác nhận hết vấn đề" onclick=\'openMoldIssueReportModal(' +
       JSON.stringify(row.so_khuon) + ', ' + JSON.stringify(row.ma_may) + ', ' + JSON.stringify(row.ma_sp) + ')\'>⚠ Báo vấn đề</button>'
     : '';
-  const moldIssueConfirmBanner = _renderMoldIssueConfirmBanner(row);
+  const moldIssueConfirmBanner = _renderMoldIssueConfirmBanner(row) + _renderTaiPhatBanner(row);
 
   const productHTML = '<span class="code">' + escapeHtml(row.ma_sp) + '</span>' +
     '<span class="name">' + escapeHtml(row.ten_sp || '') + '</span>' +
@@ -4710,6 +4723,40 @@ async function submitConfirmMoldIssue(id_van_de, ketQua){
     hideOverlay();
     showToast(ketQua === 'OK' ? '✓ Đã đóng vấn đề khuôn' : '⚠ Đã ghi nhận tái phát — mở lại vấn đề');
     if (typeof state.moldIssueRefresh === 'function') state.moldIssueRefresh();
+    loadShiftState(false);
+  } catch (e) { onError(e); }
+}
+
+// T405: trưởng ca CA SAU xác nhận sự cố đã đóng (A1 A2 A3 B1 B2 F1) còn tái phát hay không.
+function _renderTaiPhatBanner(row){
+  const ds = row.tai_phat_cho || [];
+  if (!ds.length || !row.tt_ca || Number(row.tt_ca) <= 0) return '';
+  const idDong = JSON.stringify(row.id_dong);
+  return '<div class="mold-issue-confirm-banner tai-phat-banner">' +
+    '<b>↻ Sự cố ca trước còn tái phát?</b>' +
+    ds.slice(0, 3).map(x => {
+      const id = JSON.stringify(x.id_su_co);
+      const tip = x.id_su_co + ' · ' + (x.loai_su_co || '') + (x.lan_truoc ? ' · tái phát lần ' + x.lan_truoc : '') +
+        '\nVấn đề: ' + (x.van_de || '') + '\nĐã xử lý: ' + (x.noi_dung_xu_ly || '');
+      return '<div class="tp-dong"><span title="' + escapeHtml(tip) + '">' + escapeHtml(x.ma_loai + ' · ' + IpqcText.gon(x.van_de || x.id_su_co)) + '</span>' +
+        '<span class="mib-actions" style="flex:none">' +
+        '<button type="button" class="ok" onclick=\'xacNhanTaiPhat(' + id + ', "het", ' + idDong + ')\'>✓ Hết</button>' +
+        '<button type="button" class="bad" onclick=\'xacNhanTaiPhat(' + id + ', "tai_phat", ' + idDong + ')\'>✗ Tái phát</button>' +
+        '</span></div>';
+    }).join('') +
+    (ds.length > 3 ? '<small>+' + (ds.length - 3) + ' sự cố nữa</small>' : '') +
+  '</div>';
+}
+
+async function xacNhanTaiPhat(idSuCo, ketQua, idDong){
+  if (!(await ensureAuth())) return;
+  if (ketQua === 'tai_phat' && !confirm('Sự cố ' + idSuCo + ' tái phát?\nMES ghi +1 lần tái phát và mở sự cố mới cùng loại trên máy này.')) return;
+  showOverlay('Đang lưu...');
+  try {
+    const r = await rpcWrite('duc_su_co_xac_nhan_tai_phat', { p_id_su_co: idSuCo, p_ket_qua: ketQua, p_id_dong: idDong, p_user: state.user });
+    hideOverlay();
+    if (r && r.canh_bao) showToast('⚠ ' + r.canh_bao, true);
+    else showToast(ketQua === 'het' ? '✓ Đã đóng hẳn sự cố' : '⚠ Tái phát lần ' + r.lan + ' — đã mở sự cố ' + (r.id_su_co_moi || ''));
     loadShiftState(false);
   } catch (e) { onError(e); }
 }
