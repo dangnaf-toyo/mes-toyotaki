@@ -262,10 +262,22 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
       }, count);
       assert.equal(await entry.locator("table > tbody > tr[data-it]").count(), count);
     }
+    const grid = entry.locator(".btk-grid-scroll");
+    const headerCodes = entry.locator("[data-header]");
+    const gridFillsWidth = () => grid.evaluate((el) => {
+      const available = el.closest(".btkdo").clientWidth;
+      return Math.abs(el.offsetWidth - available) <= 1 && el.querySelector("table").offsetWidth >= el.clientWidth;
+    });
+    assert.equal(await gridFillsWidth(), true);
+    assert.equal(await headerCodes.count(), 1);
+    assert.equal(await headerCodes.first().getAttribute("placeholder"), "Nhập mã CVT");
+    assert.equal(await entry.locator("tbody input:not([data-v])").count(), 0);
+    assert.equal(await entry.locator("[data-overrides]").count(), 0);
     assert.equal(await measurement(1, 0).inputValue(), "");
     await entry.locator('[data-header="0"]').fill("2-1");
     await entry.locator("[data-add]").click();
     await entry.locator('[data-header="1"]').fill("70");
+    assert.equal(await gridFillsWidth(), true);
     await measurement(1, 0).press("Tab");
     assert.equal(await page.locator(":focus").getAttribute("data-v"), "1:1");
     await measurement(1, 1).press("Shift+Tab");
@@ -288,12 +300,10 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     assert.equal(await measurement(1, 0).inputValue(), "115,85");
     await paste(measurement(1, 1), "0\t1");
     assert.match(await entry.locator("[data-feedback]").textContent(), /vượt quá/);
+    await entry.locator('[data-header="1"]').fill("ĐL-70");
+    assert.deepEqual(await page.evaluate(() => ctl.duLieu().kq.map((k) => k.ma_cvt)), ["2-1", "ĐL-70", "2-1", "ĐL-70"]);
     await measurement(1, 1).fill("");
     assert.equal(await measurement(1, 1).locator("xpath=../..").getAttribute("data-result"), "");
-    await entry.locator('[data-overrides="1"]').click();
-    await entry.locator('[data-code="2:1"]').fill("ĐL-70");
-    await entry.locator('[data-overrides="1"]').click();
-    assert.equal(await entry.locator('[data-code="2:1"]').inputValue(), "ĐL-70");
     assert.deepEqual(await page.evaluate(() => ctl.duLieu().kq.map((k) => k.ma_cvt)), ["2-1", "2-1", "ĐL-70"]);
     assert.deepEqual(await page.evaluate(() => {
       const { measured, unchecked, cvt, ok, ng } = ctl.trangThai();
@@ -309,11 +319,29 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     assert.equal(await measurement(2, 0).inputValue(), "115.84");
     assert.equal(await measurement(4, 0).inputValue(), "");
     assert.equal(await page.evaluate(() => ctl.duLieu().kq[0].ma_cvt), "legacy");
+    await page.evaluate(() => ctl.restore({
+      id_btk: 1,
+      columns: [{ code: "OLD-1", overrides: true }, { code: "OLD-2" }],
+      items: {
+        1: { rows: [{ value: "115.85" }, { value: "115.75" }] },
+        2: { rows: [{ cvt: "Vị trí 2-1", value: "115.4" }] },
+        3: { rows: [{ cvt: "Vị trí 3", value: "115.7" }] },
+        4: { rows: [{ cvt: "Vị trí 2-1", value: "115.8" }] },
+      },
+    }));
+    assert.deepEqual(await headerCodes.evaluateAll((inputs) => inputs.map((input) => input.value)),
+      ["OLD-1", "Vị trí 2-1", "Vị trí 3", "OLD-2"]);
+    const draftResults = await page.evaluate(() => ctl.duLieu().kq.map(({ muc_no, ma_cvt, gia_tri }) => [muc_no, ma_cvt, gia_tri]));
+    assert.deepEqual(draftResults, [[1, "OLD-1", 115.85], [1, "OLD-2", 115.75], [2, "Vị trí 2-1", 115.4],
+      [3, "Vị trí 3", 115.7], [4, "Vị trí 2-1", 115.8]]);
+    assert.equal(await entry.locator('[data-it="2"] [data-result="ng"]').count(), 1);
+    await page.evaluate(() => ctl.restore(ctl.draft()));
+    assert.deepEqual(await page.evaluate(() => ctl.duLieu().kq.map(({ muc_no, ma_cvt, gia_tri }) => [muc_no, ma_cvt, gia_tri])), draftResults);
     await page.evaluate(() => ctl.restore(savedGrid));
     assert.equal(await measurement(2, 1).inputValue(), "115.5");
     await entry.locator(".btk-grid-scroll").evaluate((el) => { el.scrollLeft = 0; });
     fs.mkdirSync(".review", { recursive: true });
-    await entry.screenshot({ path: ".review/ipqc-casting-after-desktop.png" });
+    await entry.screenshot({ path: ".review/ipqc-casting-single-cvt-desktop.png" });
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(
       await page.evaluate(() => {
@@ -335,7 +363,7 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
       return pinned;
     });
     assert.deepEqual(fixed, [0, 0]);
-    await entry.screenshot({ path: ".review/ipqc-casting-after-mobile.png" });
+    await entry.screenshot({ path: ".review/ipqc-casting-single-cvt-mobile.png" });
     await entry.locator('[data-delete="1"]').click();
     assert.equal(await page.evaluate(() => ctl.trangThai().du), true);
     await page.evaluate(async () => {
@@ -360,7 +388,7 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     assert.match(await page.locator("#single").textContent(), /P-1001/);
     assert.deepEqual(errors, []);
     console.log(
-      "PASS Chrome: grids of 3/10/20/30, shared and individual CVT, keyboard, validated Excel paste, sticky headers/columns, 390px layout, draft compatibility and historical results.",
+      "PASS Chrome: full-width grid, one CVT input per column, keyboard, Excel paste, mobile sticky headers, legacy draft split and historical results.",
     );
   } finally {
     await browser.close();
