@@ -11,13 +11,11 @@
   function activate(which){const isList=which==='list';view.hidden=!isList;form.hidden=isList;page.classList.toggle('iqc-list-view',isList);document.getElementById('iqcListTab').setAttribute('aria-pressed',String(isList));document.getElementById('iqcNewTab').setAttribute('aria-pressed',String(!isList));}
   function cell(row,v){const d=document.createElement('td');d.textContent=v==null?'—':String(v);row.append(d);return d;}
   function progressOf(lot,t){
-    const rows=IqcMultiEntry.getData().rounds.filter(r=>String(r.lot_id)===String(lot.id)&&r.loai!=='so_du_cu');
-    const starts=rows.map(r=>r.bat_dau_luc).filter(Boolean).sort(), ends=rows.map(r=>r.ket_thuc_luc).filter(Boolean).sort();
+    const time=IqcMultiEntry.lotTiming(lot);
     const target=lot.inspectionType==='Kiểm tra AQL'?Number(lot.multiPlan?.mau_yeu_cau)||null:Number(lot.lotQty)||null;
-    const done=!!(t&&t.checked!==null&&target&&t.checked===target);let completed='';
-    if(done&&ends.length){let sum=0;for(const r of [...rows].filter(x=>x.ket_thuc_luc).sort((a,b)=>String(a.ket_thuc_luc).localeCompare(String(b.ket_thuc_luc)))){sum+=Number(r.so_kiem)||0;if(sum>=target){completed=r.ket_thuc_luc;break;}}}
+    const done=!!(t&&t.checked!==null&&target&&t.checked===target);
     const state=lot.method==='hoa_hoc'?(!lot.chemical&&!lot.inspectionDate?'Chưa kiểm':lot.result==='OK'||lot.result==='NG'?'Hoàn thành':'Đang kiểm'):!t||t.checked===null?'Chưa xác định':t.checked===0?'Chưa kiểm':lot.inspectionType==='Kiểm tra AQL'&&target&&t.checked>target?'Cần đối soát':done?'Hoàn thành':'Đang kiểm';
-    return {state,start:starts[0]||'',end:completed,starts};
+    return {state,start:time.start,end:time.completed,starts:time.starts};
   }
   function render(){
     const q=document.getElementById('iqcLotQuick').value.trim().toLocaleLowerCase('vi'),body=document.getElementById('iqcLotRows');body.replaceChildren();

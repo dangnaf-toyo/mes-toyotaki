@@ -89,7 +89,17 @@ async function run(db) {
   assert.equal(gc.result.ok, true);
   assert.deepEqual(await one("select muc_no, no_hien_thi from ipqc_btk_muc where id_btk=$1", [gc.result.id]),
     { muc_no: 2, no_hien_thi: null });
-  console.log("PASS PostgreSQL: editable NO, duplicate rejection, draft/reopen, approval, result mapping, legacy and machining.");
+  await db.exec(migration("T400", "ipqc_can_trong_luong"));
+  await db.exec(`
+    create trigger fixture_check_instrument before insert or update on ipqc_btk_muc
+    for each row execute function ipqc_kiem_tra_dung_cu();
+  `);
+  for (const [standard, no, unit] of [[id, items[1].muc_no, "g"], [gc.result.id, 2, "kg"]]) {
+    await db.query("update ipqc_btk_muc set dung_cu='Cân trọng lượng',don_vi=$3 where id_btk=$1 and muc_no=$2", [standard, no, unit]);
+    assert.deepEqual(await one("select dung_cu,don_vi from ipqc_btk_muc where id_btk=$1 and muc_no=$2", [standard, no]),
+      { dung_cu: "Cân trọng lượng", don_vi: unit });
+  }
+  console.log("PASS PostgreSQL: A/B standards, draft/reopen, approval, result mapping, legacy, and weighing in casting and machining.");
 }
 
 const db = new PGlite();

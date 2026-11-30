@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { page, wait, selected } = require("./qc-session-ui.cjs");
+const { page, wait, selected } = require("./ipqc-session-fixture.cjs");
 const { IDBFactory } = require(process.env.MES_FAKE_IDB_PATH || "fake-indexeddb");
 const fixture = {
   btk: { id: 7, ma_sp: "TTI-MOT-04", phien_ban: "A", so_mau: 3 },
@@ -25,20 +25,16 @@ function profile(p) {
     return rpc(name, args);
   };
   p.w.confirm = () => true;
+  p.run("hoiXacNhan = async () => true");
 }
 function change(p, selector, value) {
   const input = p.w.document.querySelector(selector);
   assert.ok(input, selector);
-  if (input.type === "checkbox") {
-    input.checked = value;
-    input.dispatchEvent(new p.w.Event("change", { bubbles: true }));
-  } else {
-    input.value = value;
-    input.dispatchEvent(new p.w.Event("input", { bubbles: true }));
-  }
+  input.value = value;
+  input.dispatchEvent(new p.w.Event("input", { bubbles: true }));
 }
 function value(p, no, i, code, v) {
-  change(p, `[data-code="${no}:${i}"]`, code);
+  change(p, `[data-header="${i}"]`, code);
   change(p, `[data-v="${no}:${i}"]`, v);
 }
 (async () => {
@@ -47,20 +43,19 @@ function value(p, no, i, code, v) {
   profile(p);
   await selected(p);
   await wait();
-  assert.equal(p.w.document.querySelector("[data-select]").disabled, true);
+  assert.equal(p.w.document.querySelector("[data-v]").disabled, true);
   assert.equal(p.run("state.btk.trangThai().dat"), null);
   await p.run("MesIpqcSession.start()");
-  for (const no of [2, 5, 12, 20]) change(p, `[data-select="${no}"]`, true);
   value(p, 2, 0, "2-1", "115,85");
   for (const [i, code, v] of [
     [1, "2-2", "115.91"],
     [2, "69", "116.15"],
     [3, "70", "115.76"],
   ]) {
-    p.w.document.querySelector('[data-add="2"]').click();
+    p.w.document.querySelector('[data-add]').click();
     value(p, 2, i, code, v);
   }
-  for (const no of [5, 12, 20]) value(p, no, 0, "70", "115.7");
+  for (const no of [5, 12, 20]) change(p, `[data-v="${no}:3"]`, "115.7");
   let d = p.run("state.btk.trangThai()");
   assert.equal(d.du, true);
   assert.equal(d.measured, 4);
@@ -74,8 +69,8 @@ function value(p, no, i, code, v) {
     Array.from(p.w.document.querySelectorAll('[data-it="2"] [data-row-result]'), (x) => x.textContent),
     ["OK", "OK", "NG", "OK"],
   );
-  value(p, 2, 3, "69", "115.76");
-  assert.match(p.run("state.btk.trangThai().errors.join()"), /trùng mã CVT/);
+  change(p, '[data-header="3"]', "69");
+  assert.match(p.run("state.btk.trangThai().errors.join()"), /trùng mã CVT/i);
   await p.w.finishCastingCheck();
   assert.equal(p.db.calls.filter((c) => c.name === "duc_submit_ipqc_cvt").length, 0);
   value(p, 2, 3, "70", "Infinity");
@@ -83,14 +78,16 @@ function value(p, no, i, code, v) {
   value(p, 2, 3, "70", "0x10");
   assert.equal(p.run("state.btk.trangThai().du"), false);
   value(p, 2, 3, "70", "115.76");
-  p.w.document.querySelector('[data-add="2"]').click();
+  p.w.document.querySelector('[data-add]').click();
+  assert.equal(p.run("state.btk.trangThai().du"), true);
+  change(p, '[data-v="2:4"]', "115.7");
   assert.equal(p.run("state.btk.trangThai().du"), false);
   assert.equal(p.w.document.querySelector('[data-it="2"] [data-status]').textContent, "Thiếu kết quả");
-  p.w.document.querySelector('[data-delete="2:4"]').click();
+  p.w.document.querySelector('[data-delete="4"]').click();
   assert.equal(p.run("state.btk.trangThai().du"), true);
-  change(p, '[data-select="30"]', true);
+  change(p, '[data-v="30:0"]', "x");
   assert.equal(p.run("state.btk.trangThai().du"), false);
-  change(p, '[data-select="30"]', false);
+  change(p, '[data-v="30:0"]', "");
   assert.equal(p.run("state.btk.trangThai().du"), true);
   await new Promise((r) => setTimeout(r, 180));
   const p2 = page("ipqc.html", { indexedDB: idb, tables: p.db.tables });
@@ -99,7 +96,9 @@ function value(p, no, i, code, v) {
   await wait();
   assert.equal(p2.run("state.btk.trangThai().cvt"), 7);
   assert.equal(p2.run("state.btk.trangThai().unchecked"), 26);
-  assert.equal(p2.w.document.querySelector('[data-code="2:2"]').value, "69");
+  assert.equal(p2.w.document.querySelector('[data-header="2"]').value, "69");
+  assert.equal(p2.w.document.querySelector('[data-header="3"]').value, "70");
+  assert.equal(p2.w.document.querySelector('[data-v="5:3"]').value, "115.7");
   p2.dom.window.close();
   p.run(
     'state.checklistAnswers.forEach(a=>a.dat=true); apDungBtk(state.btk.trangThai()); state.photos=[{blob:new Blob(["photo"],{type:"image/jpeg"}),mime:"image/jpeg",dataUrl:"data:image/jpeg;base64,AA=="}]',
@@ -122,8 +121,8 @@ function value(p, no, i, code, v) {
   profile(q);
   await selected(q);
   await q.run("MesIpqcSession.start()");
-  change(q, '[data-select="1"]', true);
-  value(q, 1, 0, "A<&", "115.7");
+  change(q, '[data-header="0"]', "A<&");
+  change(q, '[data-v="1:0"]', "115.7");
   assert.equal(q.run("state.btk.trangThai().du"), true);
   q.run(
     'state.checklistAnswers.forEach(a=>a.dat=true);state.photos=[{blob:new Blob(["p"],{type:"image/jpeg"}),mime:"image/jpeg"}]',
