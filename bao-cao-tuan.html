@@ -360,10 +360,10 @@ async function loadPeriod(mode, refDate){
   // T295: tem Đúc Kẽm trong kỳ (ca tính từ 06:00 VN — tem 0h–6h thuộc Ca đêm hôm trước).
   const temTu = new Date(fromISO + 'T06:00:00+07:00').toISOString();
   const temDen = new Date(fmtISO(addDays(to, 1)) + 'T06:00:00+07:00').toISOString();
-  const [bccRes, sucoRes, lssxRes, chtRes, khsxRes, actionRes, temKemRes] = await Promise.all([
+  const [bccRes, sucoRes, lssxRes, chtRes, khsxRes, actionRes, temKemRes, tpRes, tpTuRes] = await Promise.all([
     sbTaiHet(() => sb.from('duc_bao_cao_ca').select('ngay,ca,truong_ca,tong_kh_ca,tong_tt_ca,so_su_co_ca,tong_phut_dung_ca,tong_ng_ca')
       .gte('ngay', fromISO).lte('ngay', toISO).in('ca', CA_HOP_LE).order('id_bao_cao')),
-    sbTaiHet(() => sb.from('duc_su_co_log').select('ngay,ca,ma_may,ma_sp,ten_sp,loai_su_co,thoi_gian_dung_phut,phut_dung_may,phut_xu_ly,phut_xac_nhan_cl,van_de,truong_ca')
+    sbTaiHet(() => sb.from('duc_su_co_log').select('ngay,ca,ma_may,ma_sp,ten_sp,loai_su_co,thoi_gian_dung_phut,phut_dung_may,phut_xu_ly,phut_xac_nhan_cl,van_de,truong_ca,id_su_co,gio_tro_lai')
       .gte('ngay', fromISO).lte('ngay', toISO).in('ca', CA_HOP_LE).order('id_ban_ghi')),
     sbTaiHet(() => sb.from('duc_lich_su_san_xuat').select('ngay,ca,ma_may,ma_sp,ten_sp,kh_ca,tt_ca,so_luong_ng')
       .gte('ngay', fromISO).lte('ngay', toISO).in('ca', CA_HOP_LE).order('id')),
@@ -384,6 +384,9 @@ async function loadPeriod(mode, refDate){
       .or('and(ngay_gio_ghi_nhan.gte.' + temTu + ',ngay_gio_ghi_nhan.lt.' + temDen + '),' +
           'and(ngay_gio_ghi_nhan.is.null,ngay_gio_in.gte.' + temTu + ',ngay_gio_in.lt.' + temDen + ')')
       .order('tag_no')),
+    // T405: xác nhận tái phát (ca sau) — từ đầu kỳ trở đi (xác nhận luôn sau khi đóng)
+    sbTaiHet(() => sb.from('duc_su_co_tai_phat').select('*').gte('ngay_xn', fromISO).order('thoi_diem')),
+    sb.from('duc_cau_hinh').select('gia_tri').eq('khoa', 'tai_phat_su_co_tu').maybeSingle(),
   ]);
 
   if (bccRes.error || sucoRes.error || lssxRes.error || khsxRes.error) {
@@ -407,7 +410,23 @@ async function loadPeriod(mode, refDate){
     ({ bcc, lssx, cht } = apDungTemKem(bcc, lssx, cht, temKemRes.data || []));
   }
 
-  renderReport({ mode, monday, from, to, fromISO, toISO, isCurrentPeriod, todayISO, bcc, suco, lssx, cht, khsx });
+  // T405: thông tin sự cố gốc của các lượt tái phát mà sự cố gốc nằm ngoài kỳ
+  let taiPhat = null;
+  if (!tpRes.error && !tpTuRes.error && tpTuRes.data) {
+    const tpRows = tpRes.data || [];
+    const coSan = new Set(suco.map(r => r.id_su_co));
+    const thieu = Array.from(new Set(tpRows.filter(t => t.ngay_xn <= toISO && !coSan.has(t.id_su_co)).map(t => t.id_su_co)));
+    let ngoaiKy = [];
+    if (thieu.length) {
+      const q = await sb.from('duc_su_co_log').select('id_su_co,ma_may,loai_su_co,van_de').in('id_su_co', thieu);
+      if (!q.error) ngoaiKy = q.data || [];
+    }
+    taiPhat = { rows: tpRows, tu: tpTuRes.data.gia_tri, ngoaiKy };
+  } else if (tpRes.error || tpTuRes.error) {
+    console.warn('T405: không tải được xác nhận tái phát', tpRes.error || tpTuRes.error);
+  }
+
+  renderReport({ mode, monday, from, to, fromISO, toISO, isCurrentPeriod, todayISO, bcc, suco, lssx, cht, khsx, taiPhat });
 
   // Hiện khối báo cáo TRƯỚC khi dựng bảng hành động — syncRowHeight() cần đo
   // scrollHeight thật của các ô textarea, mà phần tử display:none luôn báo
@@ -761,6 +780,8 @@ function renderReport(ctx){
     html += '</div>';
   }
 
+  html += renderTaiPhat(ctx);   // T405
+
   // So sánh Ca 1 / Ca 2 (gộp cả tên "Ca ngày"/"Ca đêm" nếu tuần dùng phương án 2 ca 12h)
   const CA1_LABEL = 'Ca 1/Ngày', CA2_LABEL = 'Ca 2/Đêm';
   html += '<div class="card"><h3>So sánh hiệu suất ' + CA1_LABEL + ' và ' + CA2_LABEL + '</h3><span class="sec-note">' + c.ca1.n + ' ca ' + CA1_LABEL + ', ' + c.ca2.n + ' ca ' + CA2_LABEL + ' — chỉ ca đã kết ca</span>';
@@ -849,6 +870,54 @@ function renderReport(ctx){
 function kpi(label, val, sub, cls){
   return '<div class="kpi' + (cls?(' '+cls):'') + '"><div class="k">' + escapeHtml(label) + '</div><div class="v num">' + val + '</div><div class="s">' + escapeHtml(sub) + '</div></div>';
 }
+// T405: sự cố A·B·F đã đóng trong kỳ — ca sau xác nhận Hết / Tái phát / chưa xác nhận.
+function renderTaiPhat(ctx){
+  const tp = ctx.taiPhat;
+  if (!tp || !tp.tu) return '';
+  const LOAI_TP = ['A1', 'A2', 'A3', 'B1', 'B2', 'F1'];
+  const tuMs = new Date(tp.tu).getTime();
+  // sự cố đóng trong kỳ (mỗi mã lấy dòng có giờ trở lại muộn nhất)
+  const dong = {};
+  ctx.suco.forEach(r => {
+    if (!r.id_su_co || !r.gio_tro_lai || !LOAI_TP.includes(String(r.loai_su_co || '').slice(0, 2))) return;
+    if (new Date(r.gio_tro_lai).getTime() < tuMs) return;
+    if (!dong[r.id_su_co] || r.gio_tro_lai > dong[r.id_su_co].gio_tro_lai) dong[r.id_su_co] = r;
+  });
+  const daXn = {};
+  tp.rows.forEach(t => { daXn[t.id_su_co] = t; });
+  const idsDong = Object.keys(dong);
+  const nHet = idsDong.filter(id => daXn[id] && daXn[id].ket_qua === 'het').length;
+  const nTp = idsDong.filter(id => daXn[id] && daXn[id].ket_qua === 'tai_phat').length;
+  const chua = idsDong.filter(id => !daXn[id]);
+  // lượt tái phát được xác nhận TRONG kỳ (sự cố gốc có thể ở kỳ trước)
+  const info = {};
+  ctx.suco.forEach(r => { if (r.id_su_co) info[r.id_su_co] = r; });
+  (tp.ngoaiKy || []).forEach(r => { if (!info[r.id_su_co]) info[r.id_su_co] = r; });
+  const luotTp = tp.rows.filter(t => t.ket_qua === 'tai_phat' && t.ngay_xn <= ctx.toISO);
+  if (!idsDong.length && !luotTp.length) return '';
+
+  let h = '<div class="card"><h3>Sự cố tái phát<button type="button" class="info-btn" data-info="iTaiPhat" title="Giải thích">ⓘ</button></h3>' +
+    '<div class="info-txt" id="iTaiPhat" hidden>Sự cố A1 A2 A3 B1 B2 F1 đã đóng: trưởng ca ca sau xác nhận Hết hay Tái phát trên thẻ máy. Chưa xác nhận = khuôn/máy chưa chạy lại hoặc trưởng ca chưa bấm.</div>' +
+    '<span class="sec-note">Đóng ' + idsDong.length + ' sự cố · Hết ' + nHet + ' · Tái phát ' + nTp + ' · ' +
+    (chua.length ? '<b style="color:#B45309">Chưa xác nhận ' + chua.length + '</b>' : 'Chưa xác nhận 0') + '</span>';
+  if (luotTp.length) {
+    const rows = luotTp.map(t => {
+      const g = info[t.id_su_co] || {};
+      return '<tr><td class="rowname">' + escapeHtml(t.ma_may || g.ma_may || '') + '</td><td>' + escapeHtml(String(g.loai_su_co || '').slice(0, 2)) + '</td>' +
+        '<td>' + escapeHtml(String(g.van_de || '').slice(0, 90)) + '</td><td class="num">' + t.lan_tai_phat + '</td>' +
+        '<td>' + escapeHtml(t.id_su_co_goc) + '</td><td>' + escapeHtml(t.id_su_co_moi || '—') + '</td></tr>';
+    }).join('');
+    h += '<div class="subhead2">Lượt tái phát</div>' + tableWrap(['Máy', 'Loại', 'Vấn đề', 'Lần', 'Sự cố gốc', 'Sự cố mới'], rows);
+  }
+  if (chua.length) {
+    const theoMay = {};
+    chua.forEach(id => { const m = dong[id].ma_may || '?'; theoMay[m] = (theoMay[m] || 0) + 1; });
+    h += '<div class="subhead2">Chưa xác nhận theo máy</div><div class="sec-note">' +
+      Object.keys(theoMay).sort((a, b) => theoMay[b] - theoMay[a]).map(m => escapeHtml(m) + ' (' + theoMay[m] + ')').join(' · ') + '</div>';
+  }
+  return h + '</div>';
+}
+
 function tableWrap(headers, rowsHtml){
   return '<div class="tbl-wrap"><table><thead><tr>' + headers.map((h,i) => '<th' + (i>1?' class="num"':'') + '>' + h + '</th>').join('') +
     '</tr></thead><tbody>' + (rowsHtml || '<tr><td colspan="' + headers.length + '" class="rowsub" style="font-style:italic">Không có dữ liệu.</td></tr>') + '</tbody></table></div>';
