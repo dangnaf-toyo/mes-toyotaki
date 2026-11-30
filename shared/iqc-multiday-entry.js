@@ -25,9 +25,11 @@
     </div>
     <div class="iqc-round-quantities">
       <label class="field">SL kiểm lần này <input id="iqcMultiChecked" type="number" min="1" step="1"></label>
-      <label class="field">OK <input id="iqcMultiOk" type="number" min="0" step="1" value="0"></label>
-      <label class="field">NG <input id="iqcMultiNg" type="number" min="0" step="1" value="0"></label>
+      <label class="field">OK <input id="iqcMultiOk" type="number" readonly></label>
+      <label class="field" title="Tự cộng từ số lỗi. Nếu một PCS có nhiều lỗi, nhập số PCS NG thực tế.">NG <input id="iqcMultiNg" type="number" min="0" step="1" value="0"></label>
     </div>
+    <p class="help" id="iqcMultiNgNotice" role="status" hidden></p>
+    <button type="button" id="iqcMultiNgAuto" class="button btn-secondary btn-small" hidden>Tính lại NG từ lỗi</button>
     <dl id="iqcMultiSummary" class="iqc-round-summary" aria-label="Tổng hợp LOT">
       <div><dt>Đã kiểm</dt> <dd id="iqcTotalChecked">0</dd></div>
       <div><dt>Còn lại</dt> <dd id="iqcTotalRemaining">—</dd></div>
@@ -96,7 +98,7 @@
     if(!target.childNodes.length)target.textContent='Chưa có bản lưu lịch sử mới; kết quả hiện tại vẫn được giữ trong LOT.';
   }
   let lots = [], rounds = [], defects = [], plans = [], catalog = [], selectedLot = null, editRound = null, requestId = crypto.randomUUID(), saving = false, committedLot = null;
-  let dirtyVisual=false;
+  let dirtyVisual=false, manualNg=false;
   const access = MesAuth.getSession().then(async (session) => {
     const id=session?.user?.id;
     if(!id)return {};
@@ -170,11 +172,22 @@
     const others=[...$id('iqcMultiOtherRows').children].map(row=>({ma_loi:null,ten_loi:row.querySelector('.name').value.trim(),chi_tiet:row.querySelector('.detail').value.trim(),nhom_loi:'Lỗi khác',so_luong:Number(row.querySelector('.qty').value)})).filter(x=>x.ten_loi||x.chi_tiet||x.so_luong);
     return [...known,...others];
   }
+  const countDefects = rows => rows.reduce((sum,d)=>sum+Math.max(0,Number(d.so_luong)||0),0);
   function refreshDefectFeedback(){
     for(const row of $id('iqcMultiRows').querySelectorAll('.iqc-catalog-defect'))row.classList.toggle('has-ng',Number(row.querySelector('.qty').value)>0);
     for(const row of $id('iqcMultiOtherRows').children)row.classList.toggle('has-ng',Number(row.querySelector('.qty').value)>0);
-    const defectsTotal=readDefects().reduce((sum,d)=>sum+(Number(d.so_luong)||0),0),lotQty=Number(selectedLot?.lotQty||$id('lotQty').value)||0;
-    const thisChecked=Number($id('iqcMultiChecked').value)||0,thisOk=Number($id('iqcMultiOk').value)||0,thisNg=Number($id('iqcMultiNg').value)||0;
+    const defectsTotal=countDefects(readDefects()),lotQty=Number(selectedLot?.lotQty||$id('lotQty').value)||0;
+    const ngInput=$id('iqcMultiNg'), okInput=$id('iqcMultiOk');
+    if(!manualNg)ngInput.value=String(defectsTotal);
+    const thisChecked=Number($id('iqcMultiChecked').value)||0, thisNg=Number(ngInput.value)||0;
+    const valid=thisChecked>0&&ngInput.value!==''&&Number.isSafeInteger(thisChecked)&&Number.isSafeInteger(thisNg)&&thisNg>=0&&thisNg<=thisChecked;
+    const thisOk=valid?thisChecked-thisNg:0;
+    okInput.value=valid?String(thisOk):'';
+    const notice=$id('iqcMultiNgNotice');
+    const exceeds=thisChecked>0&&thisNg>thisChecked;
+    notice.hidden=!exceeds;
+    notice.textContent=exceeds?'Số NG vượt số đã kiểm. Nếu một PCS có nhiều lỗi, nhập số PCS NG thực tế.':'';
+    $id('iqcMultiNgAuto').hidden=!manualNg;
     let checked=thisChecked,ok=thisOk,ng=thisNg;
     if(selectedLot){
       const t=totals(selectedLot);
@@ -194,7 +207,9 @@
     $id('iqcTotalDefects').textContent = defectsTotal;
   }
   $id('iqcMultiRows').addEventListener('input',refreshDefectFeedback);$id('iqcMultiOtherRows').addEventListener('input',refreshDefectFeedback);
-  for(const id of ['iqcMultiChecked','iqcMultiOk','iqcMultiNg','lotQty'])$id(id).addEventListener('input',refreshDefectFeedback);
+  for(const id of ['iqcMultiChecked','lotQty'])$id(id).addEventListener('input',refreshDefectFeedback);
+  $id('iqcMultiNg').addEventListener('input',()=>{manualNg=true;refreshDefectFeedback();});
+  $id('iqcMultiNgAuto').onclick=()=>{manualNg=false;dirtyVisual=true;refreshDefectFeedback();};
   function resetDefects(saved=[]) {
     $id('iqcMultiRows').replaceChildren();$id('iqcMultiOtherRows').replaceChildren();
     const rest=[...saved], groups=new Map();
@@ -291,9 +306,10 @@
           resetStart(r);
           $id('inspector').value=r.nguoi_kiem;
           $id('iqcMultiChecked').value=r.so_kiem;
-          $id('iqcMultiOk').value=r.so_ok;
           $id('iqcMultiNg').value=r.so_ng;
-          resetDefects(defects.filter(d=>String(d.lan_kiem_id)===String(r.id)));
+          const saved=defects.filter(d=>String(d.lan_kiem_id)===String(r.id));
+          manualNg=Number(r.so_ng)!==countDefects(saved);
+          resetDefects(saved);
           requestId=crypto.randomUUID();
           dirtyVisual=false;
           refreshTime();
@@ -344,7 +360,7 @@
     if(!IqcChemicalEntry.isChemical())lockLot(false);
     await previousEdit(id);
     const lot=lots.find(l=>String(l.id)===String(id));
-    if(lot&&lot.method!=='hoa_hoc'){selectedLot=lot;lockLot(true);editRound=null;resetStart();requestId=crypto.randomUUID();$id('iqcMultiLot').value=String(id);resetDefects();$id('iqcMultiDate').value=today();for(const key of ['iqcMultiChecked','iqcMultiOk','iqcMultiNg'])$id(key).value='';renderHistory();}
+    if(lot&&lot.method!=='hoa_hoc'){selectedLot=lot;lockLot(true);editRound=null;manualNg=false;resetStart();requestId=crypto.randomUUID();$id('iqcMultiLot').value=String(id);$id('iqcMultiChecked').value='';resetDefects();renderHistory();}
     else {selectedLot=null;if(lot?.method==='hoa_hoc'){chemistryRegister.hidden=true;await loadChemistryHistory(id);}}
     dirtyVisual=false;return true;
   };
@@ -355,7 +371,7 @@
     committedLot=null;$id('iqcMultiRetry').hidden=true;$id('saveBtn').disabled=false;
   }
   $id('iqcMultiRetry').onclick=async()=>{try{await reloadSaved();}catch(e){$id('iqcMultiStatus').textContent='Đã lưu; chưa tải lại được LOT: '+(e.message||e);}};
-  form.addEventListener('reset',e=>{if(e.defaultPrevented)return;selectedLot=null;editRound=null;dirtyVisual=false;lockLot(false);resetStart();chemistryRegister.hidden=false;requestId=crypto.randomUUID();chemistryRegisterId=crypto.randomUUID();queueMicrotask(()=>{resetDefects();resetStart();if(!$id('inspectionType').value){$id('inspectionType').value='Kiểm tra 100%';$id('inspectionType').dispatchEvent(new Event('change'));}renderHistory();});});
+  form.addEventListener('reset',e=>{if(e.defaultPrevented)return;selectedLot=null;editRound=null;dirtyVisual=false;manualNg=false;lockLot(false);resetStart();chemistryRegister.hidden=false;requestId=crypto.randomUUID();chemistryRegisterId=crypto.randomUUID();queueMicrotask(()=>{resetDefects();resetStart();if(!$id('inspectionType').value){$id('inspectionType').value='Kiểm tra 100%';$id('inspectionType').dispatchEvent(new Event('change'));}renderHistory();});});
   resetStart();renderHistory();
   loadDefectCatalog().catch(e=>{$id('iqcMultiCatalogStatus').textContent='Không tải được danh mục lỗi IQC: '+(e.message||e);});
   form.addEventListener('submit',async e=>{
@@ -363,6 +379,7 @@
     e.preventDefault();e.stopImmediatePropagation();if(saving||committedLot)return;
     saving=true;$id('saveBtn').disabled=true;
     try {
+      refreshDefectFeedback();
       const raw={checked:$id('iqcMultiChecked').value,ok:$id('iqcMultiOk').value,ng:$id('iqcMultiNg').value}, rows=readDefects();
       const f=formTiming();
       const hasTime=!!(timeValue('iqcMultiStart')||timeValue('iqcMultiEnd')||timeValue('iqcMultiEndDate'));
