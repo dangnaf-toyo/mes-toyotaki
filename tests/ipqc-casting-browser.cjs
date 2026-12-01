@@ -197,10 +197,10 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     assert.match(await history.textContent(), /OK: 5 · NG: 1 · Tỷ lệ NG: 16.7%/);
     assert.equal(await history.locator("details").count(), 3);
     await history.locator("[data-inspection=NEW] summary").click();
-    assert.equal(await history.locator("[data-inspection=NEW] tbody tr").count(), 33);
+    assert.equal(await history.locator("[data-inspection=NEW] tbody tr").count(), 30);
     assert.match(await history.locator("[data-inspection=NEW]").textContent(), /69.*116.15.*NG/);
-    assert.match(await history.locator("[data-inspection=NEW]").textContent(), /1-1\. Đường kính 2/);
-    assert.match(await history.locator("[data-inspection=OLD-REVISION]").textContent(), /2\. Old diameter/);
+    assert.match(await history.locator("[data-inspection=NEW] [data-item='2']").textContent(), /^1-1Đường kính 2/);
+    assert.match(await history.locator("[data-inspection=OLD-REVISION] [data-item='2']").textContent(), /^2Old diameter/);
     assert.match(await history.textContent(), /Chưa có mã CVT/);
     assert.match(await history.textContent(), /999/);
     await page.locator("[data-l=cvt]").selectOption("69");
@@ -263,7 +263,7 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
       }, count);
       assert.equal(await entry.locator("table > tbody > tr[data-it]").count(), count);
     }
-    const grid = entry.locator(".btk-grid-scroll");
+    const grid = entry.getByRole("region", { name: "Bảng nhập kích thước" });
     const headerCodes = entry.locator("[data-header]");
     const gridMetrics = () => grid.evaluate((el) => {
       const table = el.querySelector("table");
@@ -391,7 +391,7 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     assert.deepEqual(await page.evaluate(() => ctl.duLieu().kq.map(({ muc_no, ma_cvt, gia_tri }) => [muc_no, ma_cvt, gia_tri])), draftResults);
     await page.evaluate(() => ctl.restore(savedGrid));
     assert.equal(await measurement(2, 1).inputValue(), "115.5");
-    await entry.locator(".btk-grid-scroll").evaluate((el) => { el.scrollLeft = 0; });
+    await grid.evaluate((el) => { el.scrollLeft = 0; });
     await entry.screenshot({ path: ".review/ipqc-casting-compact-after-desktop.png" });
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(
@@ -401,8 +401,7 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
       }),
       true,
     );
-    const scroll = entry.locator(".btk-grid-scroll");
-    const fixed = await scroll.evaluate((el) => {
+    const fixed = await grid.evaluate((el) => {
       const selected = el.querySelector("tbody tr td");
       const header = el.querySelector("thead th");
       const left = selected.getBoundingClientRect().left;
@@ -440,7 +439,8 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
       }));
       await IpqcCastingHistory.load(document.querySelector("#single"), "NEW");
     });
-    assert.equal(await page.locator("#single tbody tr").count(), 1031);
+    assert.equal(await page.locator("#single tbody tr").count(), 30);
+    assert.equal(await page.locator("#single .btk-cvt-head").count(), 1002);
     assert.match(await page.locator("#single").textContent(), /P-1001/);
     assert.deepEqual(errors, []);
     console.log(
