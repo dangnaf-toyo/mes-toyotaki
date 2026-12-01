@@ -123,7 +123,7 @@
       try {
         const s = await MesAuth.getSession();
         if (!s) return { uid: null, role: null };
-        const { data } = await sb.from('user_roles').select('role,chuc_danh').eq('user_id', s.user.id).maybeSingle();
+        const data = await MesAuth.getMyRow();
         const role = data ? data.role : null;
         const laGdsx = role === 'giam_doc_sx' || !!(data && data.chuc_danh === 'giam_doc_sx');   // T211: admin kiêm GĐSX
         const admin = role === 'admin' && typeof IS_PROD !== 'undefined' && !IS_PROD;
