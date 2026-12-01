@@ -21,7 +21,28 @@
     return Array.from(s).filter(x => x > 0).sort((a, b) => a - b);
   }
 
+  // T415: trang không cần nạp sẵn 2 thư viện (~550 KB chặn mở trang) — tải khi bấm xuất lần đầu.
+  function napScript(src){
+    return new Promise((ok, loi) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = ok; s.onerror = () => loi(new Error('Chưa tải được thư viện xuất PDF — kiểm tra mạng'));
+      document.head.appendChild(s);
+    });
+  }
+  let napThuVien = null;
+  function canThuVien(){
+    if (window.html2canvas && window.jspdf) return Promise.resolve();
+    if (!napThuVien) {
+      napThuVien = Promise.all([
+        window.html2canvas ? null : napScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),
+        window.jspdf ? null : napScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'),
+      ]).catch(e => { napThuVien = null; throw e; });
+    }
+    return napThuVien;
+  }
+
   window.xuatPdfNhieuTrang = async function(el, filename, rong){
+    await canThuVien();
     if (!window.html2canvas || !window.jspdf) throw new Error('Chưa tải được thư viện xuất PDF — tải lại trang');
     const W = rong || 780;
     const box = document.createElement('div');
