@@ -1008,9 +1008,7 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 <div id="print-root"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="shared/xuat-pdf.js?v=T397"></script>
+<script src="shared/xuat-pdf.js?v=T415"></script>
 <script src="shared/supabase-client.js?v=T413"></script>
 <script src="shared/ipqc-text.js"></script>
 <script src="shared/khuon-nam-van-de.js"></script>
@@ -1365,15 +1363,27 @@ function ensurePlanShiftNotPast(){
  * ca sau nữa — việc chuyển ca giờ gắn với hành động "Kết ca" của trưởng ca,
  * không phải với đồng hồ.
  */
-async function adjustSuggestedForOpenShift(suggested, phuongAn){
+// T415: 1 lượt lấy các ca đã kết 4 ngày gần đây → dò ca gợi ý lúc mở trang tính tại chỗ
+// (trước đây 2–4 lượt gọi DB nối tiếp). null = lỗi mạng.
+function taiKetCaGanDay(){
+  const d = new Date(); d.setDate(d.getDate() - 4);
+  return sb.from('duc_bao_cao_ca').select('ngay,ca,thoi_diem_ket_ca').gte('ngay', toDateInputValue(d))
+    .then(r => (r.error ? null : (r.data || [])), () => null);
+}
+
+// ds (tuỳ chọn) = kết quả taiKetCaGanDay() — có thì không gọi DB.
+async function adjustSuggestedForOpenShift(suggested, phuongAn, ds){
   if (!suggested) return suggested;
+  if (ds === null) return suggested;   // lỗi mạng — cứ dùng gợi ý theo giờ như cũ
   const plans = state.shiftPlans[phuongAn] || [];
   const idx = plans.findIndex(c => c.ca === suggested.ca);
   if (idx > 0) { // ca đầu ngày (hoặc không xác định) — không có ca trước để lùi về
     const prevCa = plans[idx - 1].ca;
     const ngayStr = toDateInputValue(suggested.ngay);
     try {
-      const { data, error } = await sb.from('duc_bao_cao_ca').select('ca').eq('ngay', ngayStr).eq('ca', prevCa).limit(1);
+      const { data, error } = Array.isArray(ds)
+        ? { data: ds.filter(r => r.ngay === ngayStr && r.ca === prevCa), error: null }
+        : await sb.from('duc_bao_cao_ca').select('ca').eq('ngay', ngayStr).eq('ca', prevCa).limit(1);
       if (error) return suggested; // lỗi mạng — cứ dùng gợi ý theo giờ như cũ, không chặn bootstrap
       if (!data || !data.length) {
         // Ca trước trong ngày CHƯA kết ca → vẫn hiển thị ca đó thay vì nhảy sang ca sau
@@ -1385,7 +1395,7 @@ async function adjustSuggestedForOpenShift(suggested, phuongAn){
   // tiến sang ca kế tiếp, nếu không header đứng ở ca đã kết, không còn dòng nào
   // và "Kết ca" báo "Không có bản ghi đầy đủ thông tin để lưu".
   for (let i = 0; i < 2; i++) {
-    if (!(await caDaKetLuc(toDateInputValue(suggested.ngay), suggested.ca))) break;
+    if (!(await caDaKetLuc(toDateInputValue(suggested.ngay), suggested.ca, ds))) break;
     const next = computeNextShift(toDateInputValue(suggested.ngay), suggested.ca, phuongAn);
     if (!next) break;
     suggested = { phuongAnCa: suggested.phuongAnCa, ca: next.ca, ngay: next.ngay };
@@ -1394,8 +1404,14 @@ async function adjustSuggestedForOpenShift(suggested, phuongAn){
 }
 
 /** Thời điểm đã kết ca (Date) của ngày/ca, null nếu chưa kết hoặc lỗi mạng. */
-async function caDaKetLuc(ngayStr, ca){
+async function caDaKetLuc(ngayStr, ca, ds){
   if (!ngayStr || !ca) return null;
+  if (Array.isArray(ds)) {
+    const m = ds.filter(r => r.ngay === ngayStr && r.ca === ca);
+    if (!m.length) return null;
+    if (m.some(r => !r.thoi_diem_ket_ca)) return new Date();
+    return new Date(m.map(r => r.thoi_diem_ket_ca).sort().pop());
+  }
   try {
     const { data, error } = await sb.from('duc_bao_cao_ca').select('thoi_diem_ket_ca')
       .eq('ngay', ngayStr).eq('ca', ca).order('thoi_diem_ket_ca', { ascending: false }).limit(1);
@@ -1435,7 +1451,8 @@ async function bootstrap(){
   let savedPhuongAn = null;
   try { savedPhuongAn = localStorage.getItem(LS_KEYS.PHUONG_AN_CA); } catch (e) {}
   const phuongAnBootstrap = savedPhuongAn || '2 ca 12h';
-  const suggestedReq = adjustSuggestedForOpenShift(detectCurrentShift(phuongAnBootstrap), phuongAnBootstrap);
+  const ketCaDs = taiKetCaGanDay();   // T415
+  const suggestedReq = ketCaDs.then(ds => adjustSuggestedForOpenShift(detectCurrentShift(phuongAnBootstrap), phuongAnBootstrap, ds));
   try {
     await Promise.all([initAuthStatus(), loadMasterData()]);
   } catch (e) { hideOverlay(); return onError(e); }
@@ -1445,7 +1462,7 @@ async function bootstrap(){
   // tiên hơn ca gợi ý nếu lưu trong ngày — bỏ nó đi nếu ca đó đã kết ca.
   try {
     const savedCa = localStorage.getItem(LS_KEYS.CA);
-    if (suggested && savedCa && savedCa !== suggested.ca && (await caDaKetLuc(toDateInputValue(suggested.ngay), savedCa))) {
+    if (suggested && savedCa && savedCa !== suggested.ca && (await caDaKetLuc(toDateInputValue(suggested.ngay), savedCa, await ketCaDs))) {
       localStorage.removeItem(LS_KEYS.CA);
     }
   } catch (e) {}
@@ -2021,7 +2038,7 @@ async function loadShiftState(showLoader, sanCo){
     state.rows = data.rows;
     state.incidents = data.incidents;
     state.warnings = data.warnings;
-    state.anhSuCoCount = data.anhCount || {};
+    apDungAnh_(data);   // T415
     state.giaoQc = data.giaoQc || {};
     state.canThiep = data.canThiep || {};
     state.dieuKien = data.dieuKien || {};
@@ -2060,6 +2077,7 @@ async function fetchShiftState(){
     loadMoldBd(),
     sb.rpc('duc_su_co_cho_xn_tai_phat'),   // T405
     sb.from('duc_su_co_mo_them').select('*').order('gio_phat_sinh'),   // T178
+    state.ctMoc === undefined ? taiCtMoc_().catch(() => {}) : null,   // T415: trước đây gọi nối tiếp trong taiCanThiep
   ]);
   for (const r of [liteRes, baoCaoRes, qMolds, qIssues, qMoThem]) {
     if (r.error) throw new Error(r.error.message);
@@ -2233,8 +2251,9 @@ async function fetchShiftState(){
   });
 
   // Số ảnh sự cố (T87) cho biểu tượng 📷 trên danh sách sự cố.
-  const anhCount = await SuCoAnh.count(idsMo.concat(incidents.map(i => i.id_su_co)));
-  return { rows, incidents, warnings, anhCount, giaoQc, canThiep, dieuKien, lite: liteRes.data || [], baoCao: baoCaoRes.data || [] };
+  // T415: số ảnh chỉ là biểu tượng 📷 — tải sau, không bắt bảng chờ thêm 1 lượt gọi DB.
+  const anhP = SuCoAnh.count(idsMo.concat(incidents.map(i => i.id_su_co)));
+  return { rows, incidents, warnings, anhP, giaoQc, canThiep, dieuKien, lite: liteRes.data || [], baoCao: baoCaoRes.data || [] };
 }
 
 // T307: điểm thay đổi chủ động — nút "± Thay đổi" (trưởng ca) + biểu tượng trên ô máy.
@@ -2263,7 +2282,7 @@ async function pollShiftState(){
       state.rows = data.rows;
       state.incidents = data.incidents;
       state.warnings = data.warnings;
-      state.anhSuCoCount = data.anhCount || {};
+      apDungAnh_(data);   // T415
       state.giaoQc = data.giaoQc || {};
       state.canThiep = data.canThiep || {};
       state.dieuKien = data.dieuKien || {};
@@ -2277,6 +2296,17 @@ async function pollShiftState(){
       updateLiveStatus('Mất kết nối');
     }
   } finally { state.pollDangChay = false; }
+}
+// T415: gắn số ảnh sự cố khi lượt đếm (chạy sau) xong; chỉ vẽ lại nếu có đổi.
+function apDungAnh_(data){
+  const req = state.anhReq = (state.anhReq || 0) + 1;
+  Promise.resolve(data.anhP).then(c => {
+    if (req !== state.anhReq) return;
+    c = c || {};
+    const doi = JSON.stringify(c) !== JSON.stringify(state.anhSuCoCount || {});
+    state.anhSuCoCount = c;
+    if (doi) renderTable();
+  }, () => {});
 }
 // Quay lại tab → làm mới ngay nếu lần trước đã quá 10 giây.
 document.addEventListener('visibilitychange', () => {
@@ -2539,12 +2569,13 @@ function canCt(s){
   return !!s.open_id_su_co && LOAI_CAN_CT.includes(String(s.open_loai_su_co || '').slice(0, 2))
     && !!state.ctMoc && new Date(s.open_gio_phat_sinh) >= state.ctMoc;   // không có mốc = server chưa áp dụng
 }
+async function taiCtMoc_(){
+  const { data, error } = await sb.from('duc_cau_hinh').select('gia_tri').eq('khoa', 'ct_tu_thoi_diem').maybeSingle();
+  if (!error) state.ctMoc = data && data.gia_tri ? new Date(data.gia_tri) : null;
+}
 async function taiCanThiep(ids){
   ids = Array.from(new Set(ids.filter(Boolean)));
-  if (state.ctMoc === undefined) {
-    const { data } = await sb.from('duc_cau_hinh').select('gia_tri').eq('khoa', 'ct_tu_thoi_diem').maybeSingle();
-    state.ctMoc = data && data.gia_tri ? new Date(data.gia_tri) : null;
-  }
+  if (state.ctMoc === undefined) await taiCtMoc_();
   if (!ids.length) return {};
   const { data, error } = await sb.from('duc_khuon_can_thiep').select('nguon_id,trang_thai,cap,an_toan').eq('nguon', 'xlbt').in('nguon_id', ids);
   if (error) { console.warn('duc_khuon_can_thiep:', error.message); return {}; }
