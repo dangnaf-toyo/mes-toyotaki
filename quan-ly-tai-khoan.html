@@ -76,6 +76,10 @@
   .bp-check-group{display:flex;flex-wrap:wrap;gap:10px;padding:9px 0}
   .bp-check-group label{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:500;color:var(--text);text-transform:none;letter-spacing:normal;margin:0;cursor:pointer}
   .bp-check-group input{width:auto}
+  .bp-check-group{flex-direction:column;gap:4px}
+  .bp-nhom{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+  .bp-nhom .bp-ten{font-weight:700;min-width:130px}
+  .bp-to{display:flex;flex-wrap:wrap;gap:4px 12px}
   .reset-pw-btn{padding:6px 10px;font-size:12px;background:var(--bg-header);margin-left:6px}
   .reset-pw-btn:hover{background:#334155}
   .modal-mask{display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);align-items:center;justify-content:center;z-index:100;padding:14px;overflow-y:auto}
@@ -241,13 +245,15 @@ const ROLE_LABELS = {
 };
 // T410: màn hình chọn theo BỘ PHẬN; DB vẫn lưu theo CÔNG ĐOẠN (quyền duyệt KHSX,
 // sự cố, phiếu cấp... đều so theo công đoạn) → 1 bộ phận = 1 nhóm công đoạn.
-const BO_PHAN_CD = {
-  'Đúc': ['Đúc'],
-  'Bavia - Đánh bóng': ['Bavia'],
-  'Gia công - Sơn': ['Gia Công', 'Cắt viền', 'Đánh bóng Kẽm', 'Sơn'],
-  'OQC': ['OQC'], 'Kỹ thuật': ['Kỹ thuật'], 'QC': ['QC'], 'Thiết bị': ['Thiết bị'],
+// T411: bộ phận → các TỔ [nhãn, giá trị lưu]. Bộ phận không có tổ thì ô bộ phận lưu chính tên nó.
+const BO_PHAN_TO = {
+  'Đúc': [['Đúc', 'Đúc'], ['Bảo dưỡng khuôn', 'Bảo dưỡng khuôn']],
+  'Bavia - Đánh bóng': [['Bavia', 'Bavia'], ['Đánh bóng', 'Đánh bóng']],
+  'Gia công - Sơn': [['Gia công CNC', 'Gia Công'], ['Cắt viền', 'Cắt viền'], ['Đánh bóng Kẽm', 'Đánh bóng Kẽm'], ['Sơn', 'Sơn']],
+  'QC': [['IQC', 'IQC'], ['IPQC', 'IPQC'], ['OQC', 'OQC']],
+  'Kỹ thuật': [], 'Thiết bị': [],
 };
-const BO_PHAN_LIST = Object.keys(BO_PHAN_CD);
+const BO_PHAN_LIST = Object.keys(BO_PHAN_TO);
 
 let currentSession = null;
 
@@ -295,15 +301,40 @@ function fillRoleSelect(sel, selected, khongChucDanh){
 }
 // Quản lý bộ phận có thể phụ trách NHIỀU công đoạn (VD 1 người quản lý cả
 // Gia Công và Sơn) — dùng nhóm checkbox thay vì <select> chỉ chọn 1.
+// T411: mỗi bộ phận 1 dòng — ô bộ phận (tích = chọn hết tổ) + các ô tổ.
 function fillBoPhanChecks(container, selectedArr){
   const selected = new Set(selectedArr || []);
-  container.innerHTML = BO_PHAN_LIST.map(v =>
-    `<label><input type="checkbox" value="${v}" ${BO_PHAN_CD[v].some(cd => selected.has(cd)) ? 'checked' : ''}> ${v}</label>`
-  ).join('');
+  const daBiet = new Set();
+  container.innerHTML = BO_PHAN_LIST.map(bp => {
+    const to = BO_PHAN_TO[bp];
+    if (!to.length){
+      daBiet.add(bp);
+      return `<div class="bp-nhom"><label class="bp-ten"><input type="checkbox" value="${bp}" ${selected.has(bp) ? 'checked' : ''}> ${bp}</label></div>`;
+    }
+    to.forEach(([, v]) => daBiet.add(v));
+    return `<div class="bp-nhom"><label class="bp-ten"><input type="checkbox" data-bp="${bp}"> ${bp}</label><span class="bp-to">` +
+      to.map(([l, v]) => `<label><input type="checkbox" data-to="${bp}" value="${v}" ${selected.has(v) ? 'checked' : ''}> ${l}</label>`).join('') +
+      `</span></div>`;
+  }).join('');
+  // Giá trị cũ không còn ô (nếu có) → giữ nguyên khi lưu.
+  container.dataset.giu = JSON.stringify([...selected].filter(v => !daBiet.has(v)));
+  const capNhatBp = () => container.querySelectorAll('input[data-bp]').forEach(b => {
+    const t = [...container.querySelectorAll(`input[data-to="${b.dataset.bp}"]`)];
+    const n = t.filter(x => x.checked).length;
+    b.checked = n === t.length; b.indeterminate = n > 0 && n < t.length;
+  });
+  container.onchange = e => {
+    const b = e.target.dataset && e.target.dataset.bp;
+    if (b) container.querySelectorAll(`input[data-to="${b}"]`).forEach(x => { x.checked = e.target.checked; });
+    capNhatBp();
+  };
+  capNhatBp();
 }
-// Trả về danh sách CÔNG ĐOẠN (để lưu bo_phan_phu_trach).
+// Trả về danh sách TỔ / công đoạn (để lưu bo_phan_phu_trach).
 function getBoPhanChecked(container){
-  return Array.from(container.querySelectorAll('input:checked')).flatMap(i => BO_PHAN_CD[i.value] || [i.value]);
+  let giu = [];
+  try { giu = JSON.parse(container.dataset.giu || '[]'); } catch (_) {}
+  return [...Array.from(container.querySelectorAll('input:checked:not([data-bp])')).map(i => i.value), ...giu];
 }
 
 async function loadUsers(){
