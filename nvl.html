@@ -149,9 +149,31 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
 .ov-table .am { color: var(--danger); }
 .ov-table .duong { color: var(--success); }
 .badge-none { background: var(--bg-sunken); color: var(--gray); }
-.ov-loc { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: .5rem; }
-.ov-loc input { min-height: 30px; flex: 1 1 160px; max-width: 260px; padding: 4px 10px; border: 1.5px solid var(--border); border-radius: 16px; font: inherit; font-size: 12px; background: var(--bg-panel); color: var(--text); }
+/* Thanh công cụ Tổng quan: tìm · nhóm · trạng thái · (phải) đồng bộ + làm mới — 1 dòng */
+.ov-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: .6rem; }
+.ov-bar input, .ov-bar select { min-height: 30px; padding: 4px 10px; border: 1.5px solid var(--border); border-radius: 16px; font: inherit; font-size: 12px; background: var(--bg-panel); color: var(--text); }
+.ov-bar input { flex: 0 1 180px; min-width: 120px; }
+.ov-bar select { font-weight: 600; cursor: pointer; }
+.ov-bar .ov-tong { margin: 0; }
+.ov-phai { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.ov-bar .sync-status { font-size: 11px; padding: 4px 10px; }
+.ov-reload { min-height: 30px; width: 34px; padding: 0; border-radius: 16px; font-size: 15px; line-height: 1; }
 .ov-tach { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+.pick-box { margin-top: .6rem; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--bg-panel); padding: .6rem .7rem; }
+.pick-box[hidden] { display: none; }
+.pick-box .pk-dau { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; font-weight: 700; margin-bottom: .4rem; }
+.pick-box .pk-dau span { font-size: 11px; font-weight: 600; color: var(--gray); }
+.pick-box table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pick-box th { font-size: 11px; color: var(--gray); font-weight: 600; text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--border); }
+.pick-box td { padding: 5px 4px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.pick-box .so { text-align: right; font-family: 'JetBrains Mono', monospace; white-space: nowrap; }
+.pick-box .ma { font-weight: 700; font-family: 'JetBrains Mono', monospace; color: var(--primary); }
+.pick-box .ten { display: block; font-size: 11px; color: var(--gray); font-weight: 400; font-family: inherit; }
+.pick-box tr.xong td { opacity: .5; }
+.pick-box .con { font-weight: 700; color: var(--accent); }
+.pick-box .du { color: var(--success); font-weight: 700; }
+.pick-box .thieu { color: var(--danger); font-size: 11px; display: block; }
+.o-sai { border-color: var(--danger) !important; background: var(--alarm-bg) !important; }
 .ov-table .dv { color: var(--gray); font-size: 11px; margin-left: 3px; }
 .overview-card { background: var(--bg-panel); border-radius: 8px; padding: 1.5rem; border: 1px solid var(--border); border-top: 3px solid var(--primary); box-shadow: var(--shadow-sm); cursor: pointer; }
 .overview-card:hover { box-shadow: var(--shadow-md); }
@@ -318,11 +340,15 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
 
   <!-- Tab 1: Tổng Quan -->
   <div id="overview" class="tab-content active">
-    <div class="btn-group" style="margin-bottom: 1rem; align-items: center;">
-      <button class="btn-primary" id="btnReload">Làm mới</button>
-      <span class="sync-status" id="syncStatus">⏳ Đang kết nối...</span>
+    <div class="ov-bar">
+      <input type="search" id="ovTim" autocomplete="off" placeholder="🔍 Tìm mã / tên">
+      <select id="ovNhom" title="Nhóm NVL"></select>
+      <div class="ov-tong" id="ovTT"></div>
+      <span class="ov-phai">
+        <span class="sync-status" id="syncStatus">⏳ Đang kết nối...</span>
+        <button class="btn-secondary ov-reload" id="btnReload" type="button" title="Làm mới">↻</button>
+      </span>
     </div>
-    <div class="ov-loc"><input type="search" id="ovTim" autocomplete="off" placeholder="🔍 Tìm mã / tên"><div class="ov-tong" id="ovNhom" style="margin:0"></div></div>
     <div id="overview-grid"></div>
   </div>
 
@@ -369,6 +395,8 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
           </div>
         </div>
       </div>
+
+      <div class="pick-box" id="cartPick" hidden></div>
 
       <div style="background: var(--bg-sunken); border-radius: 6px; padding: 1rem; margin-top: 0.5rem;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
@@ -433,6 +461,7 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
         <div class="form-group"><label>Khối lượng (kg)</label><input type="number" id="manSoLuong" step="0.001" min="0" placeholder="0"></div>
         <div class="form-group" style="grid-column: span 2;"><label>Ghi chú</label><input type="text" autocomplete="off" id="manGhiChu" placeholder="VD: Bù kiểm kê, hao hụt..."></div>
       </div>
+      <div class="pick-box" id="manPick" hidden></div>
       <div class="btn-group"><button class="btn-primary" id="btnManualTx">Ghi giao dịch</button></div>
     </div>
   </div>
@@ -457,7 +486,7 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
         <div class="form-group">
           <label>Số Lượng Mặc Định (áp dụng nhanh)</label>
           <div style="display: flex; gap: 0.5rem;">
-            <input type="number" id="temDefaultQty" step="0.001" min="0" placeholder="0.000">
+            <input type="text" inputmode="decimal" autocomplete="off" id="temDefaultQty" class="o-tinh" placeholder="VD 350+120">
             <button class="btn-secondary" style="white-space: nowrap;" id="btnApplyDefaultQty">Áp dụng</button>
           </div>
         </div>
@@ -672,6 +701,33 @@ let planNhapChanges = {};   // { ma: { dayIndex: kg } }
 const $ = (id) => document.getElementById(id);
 const todayISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
 function num(v) { const n = parseFloat(v); return isNaN(n) ? 0 : n; }
+// Ô số lượng biết tính: "350+120" → 470; "2*25,5" → 51 (dấu phẩy = thập phân). Chỉ nhận số + - * / ( ).
+function tinhBieuThuc(v) {
+  const s = String(v == null ? '' : v).replace(/\s+/g, '').replace(/,/g, '.');
+  if (!s) return NaN;
+  if (!/^[0-9.+\-*\/()]+$/.test(s)) return NaN;
+  let i = 0;
+  const so = () => { const m = /^\d*\.?\d+|^\d+\.?/.exec(s.slice(i)); if (!m) throw 0; i += m[0].length; return parseFloat(m[0]); };
+  const nhan = () => { if (s[i] === '(') { i++; const v = cong(); if (s[i] !== ')') throw 0; i++; return v; }
+                       if (s[i] === '-') { i++; return -nhan(); } if (s[i] === '+') { i++; return nhan(); } return so(); };
+  const tich = () => { let v = nhan(); while (s[i] === '*' || s[i] === '/') { const o = s[i++]; const b = nhan(); v = o === '*' ? v * b : v / b; } return v; };
+  const cong = () => { let v = tich(); while (s[i] === '+' || s[i] === '-') { const o = s[i++]; const b = tich(); v = o === '+' ? v + b : v - b; } return v; };
+  try { const r = cong(); return (i === s.length && isFinite(r)) ? Math.round(r * 1000) / 1000 : NaN; } catch (e) { return NaN; }
+}
+function soTinh(v) { const r = tinhBieuThuc(v); return isNaN(r) ? 0 : r; }
+// Rời ô / Enter → thay phép tính bằng kết quả (giữ nguyên nếu gõ sai để người dùng sửa).
+document.addEventListener('change', e => {
+  const o = e.target; if (!o.classList || !o.classList.contains('o-tinh')) return;
+  if (/[+\-*\/()]/.test(o.value.replace(/^\s*-/, ''))) {
+    const r = tinhBieuThuc(o.value);
+    if (!isNaN(r)) { o.value = String(r); o.dispatchEvent(new Event('input', { bubbles: true })); }
+    else o.classList.add('o-sai');
+  } else o.classList.remove('o-sai');
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('o-tinh')) e.target.blur();
+});
+document.addEventListener('input', e => { if (e.target.classList && e.target.classList.contains('o-sai')) e.target.classList.remove('o-sai'); });
 function fmtKg(v, digits) { return num(v).toLocaleString('vi-VN', { maximumFractionDigits: (digits === undefined ? 1 : digits) }); }
 function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function setSyncStatus(status, message) { const el = $('syncStatus'); el.className = 'sync-status ' + status; el.textContent = message; }
@@ -867,14 +923,14 @@ function renderOverview() {
              st: trangThaiTon(stock, mm), gd: gdCuoi[code] || '' };
   }).sort((a, b) => (THU_TU[a.st] - THU_TU[b.st]) || a.code.localeCompare(b.code));
 
-  // Lọc nhanh theo nhóm (Nhôm/Kẽm/Sơn/Linh kiện) — vẽ vào ô #ovNhom cạnh ô tìm
+  // Lọc nhanh theo nhóm (Nhôm/Kẽm/Sơn/Linh kiện) — ô chọn #ovNhom trên thanh công cụ (1 dòng)
   const demNhom = {};
   tatCa.forEach(r => { demNhom[r.nhom] = (demNhom[r.nhom] || 0) + 1; });
   if (ovNhom && !demNhom[ovNhom]) ovNhom = '';
-  const chipNhom = (k, nhan, n) => '<button type="button" class="ov-chip' + (ovNhom === k ? ' on' : '') + '" data-nhom="' + esc(k) + '">' + esc(nhan) + '<b>' + n + '</b></button>';
-  $('ovNhom').innerHTML = chipNhom('', 'Tất cả', tatCa.length) +
-    ['Nhôm', 'Kẽm', 'Sơn', 'Linh kiện', 'Khác'].filter(k => demNhom[k]).map(k => chipNhom(k, k, demNhom[k])).join('');
-  $('ovNhom').querySelectorAll('.ov-chip').forEach(b => b.onclick = () => { ovNhom = b.dataset.nhom; renderOverview(); });
+  $('ovNhom').innerHTML = '<option value="">Mọi nhóm (' + tatCa.length + ')</option>' +
+    ['Nhôm', 'Kẽm', 'Sơn', 'Linh kiện', 'Khác'].filter(k => demNhom[k])
+      .map(k => '<option value="' + esc(k) + '">' + esc(k) + ' (' + demNhom[k] + ')</option>').join('');
+  $('ovNhom').value = ovNhom;
 
   const tim = ($('ovTim').value || '').trim().toLowerCase();
   const rows = tatCa.filter(r => (!ovNhom || r.nhom === ovNhom) &&
@@ -887,10 +943,11 @@ function renderOverview() {
   const hien = rows.filter(r => !ovLoc || r.st === ovLoc);
   const oMm = v => v === null ? '—' : fmtKg(v);
 
-  let html = '<div class="ov-tong">' + chip('', 'Tất cả', rows.length) +
+  $('ovTT').innerHTML = chip('', 'Tất cả', rows.length) +
     chip('danger', '⚠ Thấp', dem.danger) + chip('warning', '⚠ Cao', dem.warning) +
-    chip('ok', '✓ Ổn', dem.ok) + chip('none', 'Chưa đặt', dem.none) + '</div>';
-  html += '<div class="table-scroll"><table class="data-table ov-table"><thead><tr>' +
+    chip('ok', '✓ Ổn', dem.ok) + chip('none', 'Chưa đặt', dem.none);
+  $('ovTT').querySelectorAll('.ov-chip').forEach(b => b.onclick = () => { ovLoc = b.dataset.loc; renderOverview(); });
+  let html = '<div class="table-scroll"><table class="data-table ov-table"><thead><tr>' +
     '<th>Mã NVL</th><th class="so">Tồn</th><th>Trạng thái</th>' +
     '<th class="so">Min</th><th class="so">Max</th><th>GD cuối</th></tr></thead><tbody>';
   if (!hien.length) html += '<tr><td colspan="6" style="text-align:center;color:var(--gray);padding:1rem">Không có mã phù hợp</td></tr>';
@@ -905,7 +962,6 @@ function renderOverview() {
   });
   html += '</tbody></table></div>';
   container.innerHTML = html;
-  container.querySelectorAll('.ov-chip').forEach(b => b.onclick = () => { ovLoc = b.dataset.loc; renderOverview(); });
   container.querySelectorAll('tbody tr[data-ma]').forEach(tr => tr.onclick = () => { currentMaterial = tr.dataset.ma; switchTab('charts'); });
 }
 
@@ -1213,6 +1269,7 @@ function renderCart() {
   $('cartTotalPcs').textContent = fmtKg(totalPcs, 0);
   updateCartPreviewTable();
   updateSubmitButtonState();
+  if ($('cartPhieu').value) veDanhSachLay('cartPhieu', 'cartPick');
 }
 
 // Bảng preview tồn dự kiến sau giao dịch. LƯU Ý: tem đơn vị "pcs" KHÔNG cộng
@@ -1348,6 +1405,7 @@ async function submitCartTransaction() {
       done += '\n\nKiểm tra tab "Tổng Quan" để xem chi tiết.';
     }
     alert(done);
+    if (phieuCap) delete PICK_CACHE[phieuCap.id];
 
     scanCart = [];
     currentPlanWarnings = [];
@@ -1391,6 +1449,7 @@ async function submitManualTransaction() {
     $('manSoLuong').value = '';
     $('manGhiChu').value = '';
     await loadAllData();
+    if (phieuCap) { delete PICK_CACHE[phieuCap.id]; veDanhSachLay('manPhieu', 'manPick'); }
     alert('✓ Đã ghi giao dịch. Tồn sau: ' + fmtKg(res.data.ton_sau_kg) + ' kg');
   } catch (e) {
     alert('Lỗi: ' + e.message);
@@ -1761,7 +1820,7 @@ function rerenderTemQtyTable() {
   let html = '<thead><tr><th class="row-num">#</th><th>Số lượng (' + esc(unit) + ')</th><th style="width:40%;">Ghi chú riêng cho tem này (tùy chọn)</th></tr></thead><tbody>';
   for (let i = 0; i < count; i++) {
     html += '<tr><td class="row-num">' + (i + 1) + '</td>' +
-      '<td><input type="number" class="tem-qty-input" data-idx="' + i + '" step="0.001" min="0" value="' + esc(oldQty[i] !== undefined ? oldQty[i] : '') + '" placeholder="0.000"></td>' +
+      '<td><input type="text" inputmode="decimal" autocomplete="off" class="tem-qty-input o-tinh" data-idx="' + i + '" title="Gõ được phép tính, VD 350+120" value="' + esc(oldQty[i] !== undefined ? oldQty[i] : '') + '" placeholder="VD 350+120"></td>' +
       '<td><input type="text" autocomplete="off" class="tem-note-input" data-idx="' + i + '" value="' + esc(oldNote[i] !== undefined ? oldNote[i] : '') + '" placeholder="(dùng ghi chú chung nếu để trống)"></td></tr>';
   }
   html += '</tbody>';
@@ -1772,7 +1831,7 @@ function rerenderTemQtyTable() {
 
 function updateTemTotalDisplay() {
   let total = 0, count = 0;
-  document.querySelectorAll('.tem-qty-input').forEach(i => { const v = num(i.value); if (v > 0) { total += v; count++; } });
+  document.querySelectorAll('.tem-qty-input').forEach(i => { const v = soTinh(i.value); if (v > 0) { total += v; count++; } });
   $('temTotalQty').textContent = fmtKg(total, 3);
   $('temTotalUnit').textContent = $('temUnit').value;
   $('temTotalCount').textContent = count;
@@ -1780,9 +1839,9 @@ function updateTemTotalDisplay() {
 }
 
 function applyDefaultQtyToAll() {
-  const val = $('temDefaultQty').value;
+  const val = String(soTinh($('temDefaultQty').value) || '');
   if (!val || num(val) <= 0) { alert('Nhập số lượng mặc định > 0 trước khi áp dụng'); return; }
-  document.querySelectorAll('.tem-qty-input').forEach(i => { if (!i.value || num(i.value) === 0) i.value = val; });
+  document.querySelectorAll('.tem-qty-input').forEach(i => { if (!i.value || soTinh(i.value) === 0) i.value = val; });
   updateTemTotalDisplay();
 }
 
@@ -1791,7 +1850,7 @@ function collectTemQtyList() {
   const noteInputs = document.querySelectorAll('.tem-note-input');
   const list = [];
   qtyInputs.forEach((inp, idx) => {
-    const qty = num(inp.value);
+    const qty = soTinh(inp.value);
     if (qty > 0) list.push({ soLuong: qty, ghiChuRieng: noteInputs[idx] ? noteInputs[idx].value.trim() : '' });
   });
   return list;
@@ -2177,6 +2236,7 @@ document.addEventListener('click', e => {
 
 $('btnReload').addEventListener('click', loadAllData);
 $('ovTim').addEventListener('input', renderOverview);
+$('ovNhom').addEventListener('change', () => { ovNhom = $('ovNhom').value; renderOverview(); });
 $('btnReloadPlan').addEventListener('click', loadAllData);
 if (BAT_KH_NHAP) $('tabBtnPlanNhap').hidden = false;
 $('btnOpenScanner').addEventListener('click', openFullscreenScanner);
@@ -2200,6 +2260,7 @@ $('manLoai').addEventListener('change', capNhatOBoPhan);
 function capNhatOBoPhan() {
   $('cartBoPhanWrap').hidden = $('cartPhieuWrap').hidden = $('cartTxType').value !== 'OUT';
   $('manBoPhanWrap').hidden = $('manPhieuWrap').hidden = $('manLoai').value !== 'OUT';
+  veDanhSachLay('cartPhieu', 'cartPick'); veDanhSachLay('manPhieu', 'manPick');
 }
 // T352: phiếu đề nghị cấp NVL đã QL bộ phận xác nhận, kho chưa đóng → chọn khi xuất.
 let PHIEU_CAP = [];
@@ -2218,9 +2279,54 @@ async function napPhieuCap() {
   });
 }
 function phieuCapChon(selId) { const v = $(selId).value; return v ? PHIEU_CAP.find(p => String(p.id) === v) || null : null; }
-[['cartPhieu', 'cartBoPhan'], ['manPhieu', 'manBoPhan']].forEach(([ph, bp]) => $(ph).addEventListener('change', () => {
+// Danh sách cần lấy của phiếu (soạn hàng): đề nghị − đã xuất theo phiếu − đang trong giỏ = còn phải lấy.
+const PICK_CACHE = {};   // id phiếu → { dong:[...], daXuat:{ma:kg} }
+async function napPick(id, ep) {
+  if (PICK_CACHE[id] && !ep) return PICK_CACHE[id];
+  const [d, g] = await Promise.all([
+    sb.from('nvl_phieu_cap_dong').select('stt,ma_nvl,sl_de_nghi,muc_dich').eq('phieu_id', id).order('stt').limit(200),
+    sb.from('nvl_giao_dich').select('ma_nvl,loai,so_luong_kg').eq('phieu_cap_id', id).limit(1000)
+  ]);
+  if (d.error) throw d.error;
+  const daXuat = {};
+  (g.data || []).forEach(t => { daXuat[t.ma_nvl] = (daXuat[t.ma_nvl] || 0) + (t.loai === 'OUT' ? num(t.so_luong_kg) : -num(t.so_luong_kg)); });
+  return (PICK_CACHE[id] = { dong: d.data || [], daXuat });
+}
+async function veDanhSachLay(selId, boxId, ep) {
+  const box = $(boxId), p = phieuCapChon(selId), laGio = selId === 'cartPhieu';
+  const laXuat = laGio ? $('cartTxType').value === 'OUT' : $('manLoai').value === 'OUT';
+  if (!p || !laXuat) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  let k;
+  try { k = await napPick(p.id, ep); } catch (e) { box.innerHTML = '<span style="color:var(--danger)">Không tải được phiếu: ' + esc(e.message || e) + '</span>'; return; }
+  if (phieuCapChon(selId) !== p) return;   // đã đổi phiếu trong lúc tải
+  const gio = {};
+  if (laGio) scanCart.forEach(x => { if ((x.validationStatus === 'ok' || x.validationStatus === 'fifo-warn') && x.donVi === 'kg') gio[x.material] = (gio[x.material] || 0) + num(x.soLuong); });
+  const tenMa = {}; DB.materials.forEach(m => { tenMa[m.ma_nvl] = m; });
+  let conMa = 0;
+  const hang = k.dong.map(r => {
+    const can = num(r.sl_de_nghi), da = num(k.daXuat[r.ma_nvl]), trongGio = num(gio[r.ma_nvl]);
+    const con = Math.max(0, Math.round((can - da - trongGio) * 1000) / 1000);
+    if (con > 0) conMa++;
+    const ton = getCurrentStock(r.ma_nvl), m = tenMa[r.ma_nvl] || {};
+    return '<tr' + (con === 0 ? ' class="xong"' : '') + '>' +
+      '<td class="ma">' + esc(r.ma_nvl) + (m.ten_nvl ? '<span class="ten">' + esc(m.ten_nvl) + '</span>' : '') + '</td>' +
+      '<td class="so">' + fmtKg(can, 3) + '</td>' +
+      '<td class="so">' + (da ? fmtKg(da, 3) : '—') + '</td>' +
+      (laGio ? '<td class="so">' + (trongGio ? fmtKg(trongGio, 3) : '—') + '</td>' : '') +
+      '<td class="so">' + (con === 0 ? '<span class="du">✓ Đủ</span>' : '<span class="con">' + fmtKg(con, 3) + '</span>' +
+        (ton < con ? '<span class="thieu">Tồn ' + fmtKg(ton, 1) + '</span>' : '')) + '</td></tr>';
+  }).join('');
+  box.innerHTML = '<div class="pk-dau">Cần lấy · ' + esc(p.so_phieu) + '<span>' + esc(p.bo_phan) + '</span>' +
+    '<span>' + (conMa ? 'Còn ' + conMa + '/' + k.dong.length + ' mã' : '✓ Đã đủ tất cả') + '</span></div>' +
+    '<div class="table-scroll"><table><thead><tr><th>Mã NVL</th><th class="so">Đề nghị</th><th class="so">Đã xuất</th>' +
+    (laGio ? '<th class="so">Trong giỏ</th>' : '') + '<th class="so">Còn lấy</th></tr></thead><tbody>' +
+    (hang || '<tr><td colspan="5" style="color:var(--gray)">Phiếu không có dòng NVL</td></tr>') + '</tbody></table></div>';
+}
+[['cartPhieu', 'cartBoPhan', 'cartPick'], ['manPhieu', 'manBoPhan', 'manPick']].forEach(([ph, bp, bx]) => $(ph).addEventListener('change', () => {
   const p = phieuCapChon(ph); const ten = p && PDC_BO_PHAN_KHO[p.bo_phan];
   if (ten && [...$(bp).options].some(o => o.value === ten)) $(bp).value = ten;
+  veDanhSachLay(ph, bx);
 }));
 async function napBoPhan() {
   const { data, error } = await sb.from('cv_bo_phan').select('ten,thu_tu').order('thu_tu');
