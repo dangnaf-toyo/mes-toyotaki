@@ -311,6 +311,7 @@
         <input type="search" class="list-search" id="ns-search" placeholder="Lọc nhanh: tên / bộ phận / line…" autocomplete="off">
         <select class="list-filter" id="ns-filt-chuc_danh"></select>
         <select class="list-filter" id="ns-filt-bo_phan"></select>
+        <select class="list-filter" id="ns-filt-to_sx"></select>
         <button type="button" class="btn-reset" id="ns-clear">Xoá lọc</button>
         <span class="list-count" id="ns-count"></span>
         <button type="button" class="btn-add" id="ns-add">＋ Thêm mới</button>
@@ -365,6 +366,10 @@
                   <option value="QLSX">
                   <option value="Thiết Bị">
                 </datalist>
+              </div>
+              <div>
+                <label for="ns-to">Tổ</label>
+                <select id="ns-to"></select>
               </div>
               <div style="grid-column:1/-1">
                 <label>Line (Máy) — nhân sự này thao tác được ở những máy / line nào (lọc theo Bộ phận đã chọn ở trên)</label>
@@ -1801,6 +1806,32 @@ document.getElementById('ns-linemay').addEventListener('change', (e) => {
 });
 document.getElementById('ns-bophan').addEventListener('input', renderNsLineMay);
 
+// T416: Tổ — theo bộ phận gộp (giống quan-ly-tai-khoan BO_PHAN_TO). Ô Bộ phận nhập tên
+// bộ phận gộp HOẶC tên tổ cũ (Bavia, Gia Công...) → đều ra đúng danh sách tổ.
+const NS_TO_THEO_BP = {
+  'Đúc': ['Đúc', 'Bảo dưỡng khuôn'],
+  'Bavia - Đánh bóng': ['Bavia', 'Đánh bóng'],
+  'Gia công - Sơn': ['Gia Công', 'Cắt viền', 'Đánh bóng Kẽm', 'Sơn'],
+  'QC': ['IQC', 'IPQC', 'OQC'],
+};
+const NS_TO_NHAN = { 'Gia Công': 'Gia công CNC' };
+function nsToList_(bp){
+  if (NS_TO_THEO_BP[bp]) return NS_TO_THEO_BP[bp];
+  for (const ds of Object.values(NS_TO_THEO_BP)) if (ds.includes(bp)) return ds;
+  return [].concat(...Object.values(NS_TO_THEO_BP));
+}
+function renderNsTo(giuGiaTri){
+  const sel = document.getElementById('ns-to');
+  const cur = giuGiaTri !== undefined ? giuGiaTri : sel.value;
+  const ds = nsToList_(document.getElementById('ns-bophan').value.trim()).slice();
+  if (cur && !ds.includes(cur)) ds.push(cur);
+  sel.innerHTML = '<option value="">—</option>' +
+    ds.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(NS_TO_NHAN[t] || t)}</option>`).join('');
+  sel.value = cur || '';
+}
+document.getElementById('ns-bophan').addEventListener('input', () => renderNsTo());
+renderNsTo('');
+
 let nsEditing = null;
 function nsResetForm(){
   nsEditing = null;
@@ -1808,6 +1839,7 @@ function nsResetForm(){
   document.getElementById('ns-form').reset();
   document.getElementById('ns-ten').disabled = false;
   setNsLineMay([]);
+  renderNsTo('');
   document.getElementById('ns-form-title').textContent = 'Thêm nhân sự';
   document.getElementById('ns-submit').textContent = 'Thêm nhân sự';
 }
@@ -1818,6 +1850,7 @@ function nsFillForm(r){
   document.getElementById('ns-ten').disabled = true;
   document.getElementById('ns-chuc-danh').value = r.chuc_danh || 'nhan_vien';
   document.getElementById('ns-bophan').value = r.bo_phan || '';
+  renderNsTo(r.to_sx || '');
   setNsLineMay(r.line_may || []);
   document.getElementById('ns-form-title').textContent = 'Sửa nhân sự: ' + r.ten_nhan_vien;
   document.getElementById('ns-submit').textContent = 'Lưu thay đổi';
@@ -1827,14 +1860,15 @@ document.getElementById('ns-form').addEventListener('submit', async (e) => {
   const ten_nhan_vien = document.getElementById('ns-ten').value.trim();
   const chuc_danh = document.getElementById('ns-chuc-danh').value;
   const bo_phan = document.getElementById('ns-bophan').value.trim() || null;
+  const to_sx = document.getElementById('ns-to').value || null;
   const lineMayArr = getNsLineMay();
   const line_may = lineMayArr.length ? lineMayArr : null;
   if (!ten_nhan_vien) return;
   let error;
   if (nsEditing){
-    ({ error } = await sb.from('master_employees').update({ chuc_danh, bo_phan, line_may }).eq('ten_nhan_vien', nsEditing));
+    ({ error } = await sb.from('master_employees').update({ chuc_danh, bo_phan, to_sx, line_may }).eq('ten_nhan_vien', nsEditing));
   } else {
-    ({ error } = await sb.from('master_employees').insert({ ten_nhan_vien, chuc_danh, bo_phan, line_may }));
+    ({ error } = await sb.from('master_employees').insert({ ten_nhan_vien, chuc_danh, bo_phan, to_sx, line_may }));
   }
   if (error) return showMsg('ns-msg', 'error', 'Lỗi: ' + error.message);
   toast(nsEditing ? 'Đã lưu ' + ten_nhan_vien : 'Đã thêm ' + ten_nhan_vien);
@@ -1844,7 +1878,7 @@ document.getElementById('ns-form').addEventListener('submit', async (e) => {
 initCatalog({
   id: 'ns',
   emptyText: 'Chưa có nhân sự nào.',
-  fetch: () => sb.from('master_employees').select('ten_nhan_vien, chuc_danh, bo_phan, line_may'),
+  fetch: () => sb.from('master_employees').select('ten_nhan_vien, chuc_danh, bo_phan, to_sx, line_may'),
   pk: r => r.ten_nhan_vien,
   resetForm: nsResetForm,
   fillForm: nsFillForm,
@@ -1852,11 +1886,13 @@ initCatalog({
   filters: [
     { k: 'chuc_danh', label: 'Chức danh', valOf: r => r.chuc_danh, fmt: v => CHUC_DANH_LABELS[v] || v },
     { k: 'bo_phan', label: 'Bộ phận', valOf: r => r.bo_phan },
+    { k: 'to_sx', label: 'Tổ', valOf: r => r.to_sx, fmt: v => NS_TO_NHAN[v] || v },
   ],
   columns: [
     { k: 'ten_nhan_vien', label: 'Tên nhân viên', sortable: true, sortVal: r => r.ten_nhan_vien, text: r => r.ten_nhan_vien, render: r => escapeHtml(r.ten_nhan_vien) },
     { k: 'chuc_danh', label: 'Chức danh', sortable: true, sortVal: r => CHUC_DANH_LABELS[r.chuc_danh] || r.chuc_danh || '', text: r => (CHUC_DANH_LABELS[r.chuc_danh] || r.chuc_danh || '') + ' ' + (r.chuc_danh || ''), render: r => escapeHtml(CHUC_DANH_LABELS[r.chuc_danh] || r.chuc_danh) || DASH },
     { k: 'bo_phan', label: 'Bộ phận', sortable: true, sortVal: r => r.bo_phan || '', text: r => r.bo_phan || '', render: r => escapeHtml(r.bo_phan) || DASH },
+    { k: 'to_sx', label: 'Tổ', sortable: true, sortVal: r => r.to_sx || '', text: r => NS_TO_NHAN[r.to_sx] || r.to_sx || '', render: r => escapeHtml(NS_TO_NHAN[r.to_sx] || r.to_sx) || DASH },
     { k: 'line_may', label: 'Line (Máy)', sortable: true, sortVal: r => (r.line_may || []).join(', '), text: r => (r.line_may || []).join(', '), render: r => (r.line_may && r.line_may.length) ? r.line_may.map(escapeHtml).join(', ') : DASH },
   ],
 });
