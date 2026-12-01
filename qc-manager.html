@@ -571,17 +571,13 @@ function startClock(){
 // =============================================================================
 // Active id_dong set — cùng logic với ipqc.html (xem comment ở đó).
 // =============================================================================
-async function getActiveIdDongSet(){
-  const [chtRes, baoCaoRes] = await Promise.all([
-    sb.from('duc_ca_hien_tai').select('id_dong,ma_may,row_seq,khuon_kep_voi,nhom_khuon,ngay,ca,open_gio_phat_sinh'),
-    sbTaiHet(() => sb.from('duc_bao_cao_ca').select('ngay,ca').order('id_bao_cao')),
-  ]);
-  if (chtRes.error) throw new Error(chtRes.error.message);
-  if (baoCaoRes.error) throw new Error(baoCaoRes.error.message);
-  const ketCaSet = new Set((baoCaoRes.data || []).map(r => r.ngay + '|' + r.ca));
+// T413b: dữ liệu lấy từ RPC duc_ipqc_hang_doi() (dòng ca hiện tại + báo cáo ca
+// KHỚP ngày/ca đang chạy) — không tải cả bảng Báo cáo ca mỗi 15 giây nữa.
+function getActiveIdDongSet(chtRows, baoCaoRows){
+  const ketCaSet = new Set((baoCaoRows || []).map(r => r.ngay + '|' + r.ca));
 
   const byMachine = {}, byId = {};
-  (chtRes.data || []).forEach(r => {
+  (chtRows || []).forEach(r => {
     if (!r.id_dong) return;
     byId[r.id_dong] = r;
     if (!byMachine[r.ma_may] || r.row_seq > byMachine[r.ma_may].row_seq) byMachine[r.ma_may] = r;
@@ -675,17 +671,29 @@ function mapIpqcDoneRow(r, giaoMap){
 // chạy đều có 1 mục định kỳ, đếm giờ từ lần kiểm hoàn thành gần nhất của máy
 // đó. Board này chỉ xem, không thao tác kiểm, nên không cần materialize dòng
 // thật — hiển thị thẳng kết quả RPC.
-async function loadBoard(){
+// T413b: không gọi chồng (lượt đang chạy thì dùng chung); tự làm mới chỉ khi
+// tab trình duyệt đang hiện VÀ đang ở tab "Giám sát real-time".
+let _boardDangTai = null;
+function loadBoard(){
+  if (!_boardDangTai) _boardDangTai = loadBoardThat().finally(() => { _boardDangTai = null; state.boardLoadedAt = Date.now(); });
+  return _boardDangTai;
+}
+function boardDangXem(){
+  return document.visibilityState === 'visible' && document.getElementById('tab-monitor').classList.contains('active');
+}
+async function loadBoardThat(){
   try {
     const cutoff = new Date(Date.now() - 24 * 3600000).toISOString();
-    const [activeSet, cpRes, dinhKyRes, scRes] = await Promise.all([
-      getActiveIdDongSet(),
+    const [hdRes, cpRes, scRes] = await Promise.all([
+      sb.rpc('duc_ipqc_hang_doi'),
       sbTaiHet(() => sb.from('duc_ipqc_checkpoint').select('*').or(`trang_thai.eq.cho_kiem,thoi_diem_kiem_thuc_te.gte.${cutoff}`).order('id_checkpoint')),
-      sb.rpc('duc_get_ipqc_periodic_due'),
       sbTaiHet(() => sb.from('duc_su_co_log').select('id_su_co,ma_may,gio_phat_sinh,gio_tro_lai,van_de,thoi_gian_dung_phut').gte('gio_phat_sinh', new Date(Date.now() - 3 * 24 * 3600000).toISOString()).order('id_ban_ghi')),
     ]);
+    if (hdRes.error) throw new Error(hdRes.error.message);
     if (cpRes.error) throw new Error(cpRes.error.message);
-    if (dinhKyRes.error) throw new Error(dinhKyRes.error.message);
+    const hd = hdRes.data || {};
+    const activeSet = getActiveIdDongSet(hd.ca_hien_tai, hd.bao_cao_ca);
+    const dinhKyRes = { data: hd.dinh_ky };
     const giaoMap = await taiMocGiaoQc((cpRes.data || []).filter(r => r.trang_thai === 'da_kiem'));
     state.suCoLog = (scRes && scRes.data) || [];
     state.suCoPhutDungMap = buildSuCoPhutDungMap(state.suCoLog);
@@ -1641,7 +1649,11 @@ function onPdfSelected(e){
 startClock();
 loadBoard();
 loadQcFilters();
-setInterval(loadBoard, 15000);
+setInterval(() => { if (boardDangXem()) loadBoard(); }, 15000);
+// T413b: quay lại tab trình duyệt / bấm tab Giám sát → làm mới ngay nếu đã quá 10 giây.
+function lamMoiBoardNeuCu(){ if (boardDangXem() && Date.now() - (state.boardLoadedAt || 0) > 10000) loadBoard(); }
+document.addEventListener('visibilitychange', lamMoiBoardNeuCu);
+document.getElementById('tab-btn-monitor').addEventListener('click', lamMoiBoardNeuCu);
 </script>
 <script>Qc02Data.attachEmployees(["ncp-nguoi-dam-nhiem","ncp-nguoi-dam-nhiem-doi-sach"]);</script>
 <script src="shared/ncp-defect-images.js?v=T228"></script>

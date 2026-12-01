@@ -1428,16 +1428,19 @@ document.addEventListener('DOMContentLoaded', bootstrap);
 async function bootstrap(){
   showOverlay('Đang kết nối máy chủ...');
   state.shiftPlans = buildShiftPlans();
-  try {
-    await initAuthStatus();
-    await loadMasterData();
-  } catch (e) { hideOverlay(); return onError(e); }
-
+  // T413b: bảng chính (độc lập ngày/ca header), tài khoản, danh mục và dò ca
+  // đang chạy tải SONG SONG (trước đây nối tiếp nhiều lượt trước khi tải bảng).
+  const caDau = fetchShiftState();
+  caDau.catch(() => {});
   let savedPhuongAn = null;
   try { savedPhuongAn = localStorage.getItem(LS_KEYS.PHUONG_AN_CA); } catch (e) {}
   const phuongAnBootstrap = savedPhuongAn || '2 ca 12h';
-  let suggested = detectCurrentShift(phuongAnBootstrap);
-  suggested = await adjustSuggestedForOpenShift(suggested, phuongAnBootstrap);
+  const suggestedReq = adjustSuggestedForOpenShift(detectCurrentShift(phuongAnBootstrap), phuongAnBootstrap);
+  try {
+    await Promise.all([initAuthStatus(), loadMasterData()]);
+  } catch (e) { hideOverlay(); return onError(e); }
+
+  let suggested = await suggestedReq;
   // Ca nhớ trong trình duyệt (chọn trưởng ca lúc sáng → lưu "Ca ngày") được ưu
   // tiên hơn ca gợi ý nếu lưu trong ngày — bỏ nó đi nếu ca đó đã kết ca.
   try {
@@ -1452,8 +1455,8 @@ async function bootstrap(){
   populateLoaiSuCo('ma-loai');
   attachEventListeners();
   startClock();
-  loadLiveMachineStatus();   // độc lập ngày/ca — không cần đợi, tự cập nhật ô "Máy đang chạy"
-  await loadShiftState(true);
+  caDau.then(d => loadLiveMachineStatus(d), () => loadLiveMachineStatus());   // độc lập ngày/ca — dùng chung lượt tải đầu (T413b)
+  await loadShiftState(true, caDau);
   loadWeeklyPlanSuggestions();
   restoreDraft();
 }
@@ -1998,7 +2001,7 @@ async function loadWeeklyPlanSuggestions(){
 // enrichRowsWithIpqcStatus_). Ở đây fetch song song các bảng tra cứu nhỏ rồi
 // join client-side: số dòng chỉ vài chục (số máy đúc), không phải vài nghìn.
 // =============================================================================
-async function loadShiftState(showLoader){
+async function loadShiftState(showLoader, sanCo){
   if (!state.ngay || !state.ca) return;
 
   // KHÔNG reset state.rows về rỗng trước khi tải — bảng chính không còn phụ
@@ -2011,8 +2014,9 @@ async function loadShiftState(showLoader){
   updateLiveStatus('Đang tải...');
 
   try {
-    const data = await fetchShiftState();
+    const data = await (sanCo || fetchShiftState());   // T413b: sanCo = lượt tải trước lúc khởi động
     if (requestId !== state.currentRequestId) return;   // response cũ đến muộn — bỏ
+    state.pollLuc = Date.now();
     hideOverlay();
     state.rows = data.rows;
     state.incidents = data.incidents;
@@ -2044,16 +2048,20 @@ async function loadShiftState(showLoader){
 // đó) — không chỉ dòng mới nhất — để giữ lịch sử đổi SP/khuôn kép trong cùng
 // ca (trước đây lọc theo ngay/ca của header nên vô tình làm luôn việc này).
 async function fetchShiftState(){
-  const [liteRes, baoCaoRes, qMolds, qIssues, qIpqc, , qTaiPhat] = await Promise.all([
-    sb.from('duc_ca_hien_tai').select('ma_may,ma_sp,row_seq,ngay,ca,phuong_an_ca,open_gio_phat_sinh'),
+  // T413b: lấy luôn ĐỦ cột duc_ca_hien_tai (bảng chỉ giữ dòng ca đang chạy, ~10 dòng)
+  // + toàn bộ sự cố phụ đang mở (dòng bị xoá khi đóng) ngay lượt đầu — trước đây
+  // là 2 lượt gọi nối tiếp riêng sau lượt này.
+  const [liteRes, baoCaoRes, qMolds, qIssues, qIpqc, , qTaiPhat, qMoThem] = await Promise.all([
+    sb.from('duc_ca_hien_tai').select('*'),
     sbTaiHet(() => sb.from('duc_bao_cao_ca').select('ngay,ca').order('id_bao_cao')),
     sb.from('duc_shot_khuon').select('*'),
     sbTaiHet(() => sb.from('duc_van_de_khuon').select('*').neq('trang_thai', 'Đã đóng').order('id_van_de')),
     sb.rpc('duc_get_ipqc_due_by_id_dong'),
     loadMoldBd(),
     sb.rpc('duc_su_co_cho_xn_tai_phat'),   // T405
+    sb.from('duc_su_co_mo_them').select('*').order('gio_phat_sinh'),   // T178
   ]);
-  for (const r of [liteRes, baoCaoRes, qMolds, qIssues]) {
+  for (const r of [liteRes, baoCaoRes, qMolds, qIssues, qMoThem]) {
     if (r.error) throw new Error(r.error.message);
   }
   // Hàng đợi IPQC chỉ là badge phụ trợ — lỗi ở đây không được chặn cả dashboard.
@@ -2077,22 +2085,14 @@ async function fetchShiftState(){
     if (conLai) activeTriples.push({ ma_may: m, ngay: r.ngay, ca: r.ca, phuong_an_ca: r.phuong_an_ca });
   });
 
-  let rawRows = [];
-  if (activeTriples.length) {
-    const orRows = activeTriples.map(t => `and(ma_may.eq.${t.ma_may},ngay.eq.${t.ngay},ca.eq.${t.ca})`).join(',');
-    const { data, error } = await sb.from('duc_ca_hien_tai').select('*').or(orRows);
-    if (error) throw new Error(error.message);
-    rawRows = data || [];
-  }
+  // Toàn bộ dòng của đúng (máy, ngày, ca) đang hoạt động — lọc từ liteRes (đã đủ cột).
+  const triKey = new Set(activeTriples.map(t => t.ma_may + '|' + t.ngay + '|' + t.ca));
+  const rawRows = (liteRes.data || []).filter(r => triKey.has(r.ma_may + '|' + r.ngay + '|' + r.ca));
 
   // T178: sự cố thứ 2, 3 đang mở của mỗi dòng (sự cố chính vẫn ở cột open_*).
   const phuByIdDong = {};
-  if (rawRows.some(r => r.open_gio_phat_sinh)) {
-    const { data, error } = await sb.from('duc_su_co_mo_them').select('*')
-      .in('id_dong', rawRows.filter(r => r.open_gio_phat_sinh).map(r => r.id_dong)).order('gio_phat_sinh');
-    if (error) throw new Error(error.message);
-    (data || []).forEach(x => { (phuByIdDong[x.id_dong] = phuByIdDong[x.id_dong] || []).push(x); });
-  }
+  const idDongMo = new Set(rawRows.filter(r => r.open_gio_phat_sinh).map(r => r.id_dong));
+  (qMoThem.data || []).forEach(x => { if (idDongMo.has(x.id_dong)) (phuByIdDong[x.id_dong] = phuByIdDong[x.id_dong] || []).push(x); });
 
   const issuesByMold = {};
   (qIssues.data || []).forEach(x => {
@@ -2176,9 +2176,17 @@ async function fetchShiftState(){
   activeTriples.forEach(t => { activeCaByMachine[t.ma_may] = t.ca; });
   let incRaw = [];
   const shiftDays = Array.from(new Set(activeTriples.map(t => t.ma_may + '|' + t.ngay)));
+  // T413b: 4 truy vấn độc lập chạy song song (trước đây nối tiếp từng lượt).
+  const idsMo = rows.map(r => r.open_id_su_co).concat(...rows.map(r => r.su_co_phu.map(x => x.id_su_co)));
+  const orInc = shiftDays.map(p => { const [ma_may, ngay] = p.split('|'); return `and(ma_may.eq.${ma_may},ngay.eq.${ngay})`; }).join(',');
+  const [incRes, giaoQc, canThiep, dieuKien] = await Promise.all([
+    shiftDays.length ? sb.from('duc_su_co_log').select('*').or(orInc) : Promise.resolve({ data: [] }),
+    taiGiaoQc(idsMo),         // T180: lần "Hoàn thành mẫu & giao QC" gần nhất của từng sự cố đang mở.
+    taiCanThiep(idsMo),       // T210: phiếu can thiệp khuôn (phân cấp phê duyệt) của sự cố A2/B1/F1 đang mở.
+    taiDieuKienDong(idsMo),   // T232: sự cố còn thiếu bước gì mới đóng được.
+  ]);
   if (shiftDays.length) {
-    const orInc = shiftDays.map(p => { const [ma_may, ngay] = p.split('|'); return `and(ma_may.eq.${ma_may},ngay.eq.${ngay})`; }).join(',');
-    const { data, error } = await sb.from('duc_su_co_log').select('*').or(orInc);
+    const { data, error } = incRes;
     if (error) throw new Error(error.message);
     incRaw = (data || []).filter(i => {
       if (!ketCaSet.has(i.ngay + '|' + i.ca)) return true;         // ca chưa kết ca — giữ nguyên (case 973336c)
@@ -2225,15 +2233,8 @@ async function fetchShiftState(){
   });
 
   // Số ảnh sự cố (T87) cho biểu tượng 📷 trên danh sách sự cố.
-  const anhCount = await SuCoAnh.count(rows.map(r => r.open_id_su_co)
-    .concat(...rows.map(r => r.su_co_phu.map(x => x.id_su_co)), incidents.map(i => i.id_su_co)));
-  // T180: lần "Hoàn thành mẫu & giao QC" gần nhất của từng sự cố đang mở.
-  const giaoQc = await taiGiaoQc(rows.map(r => r.open_id_su_co).concat(...rows.map(r => r.su_co_phu.map(x => x.id_su_co))));
-  // T210: phiếu can thiệp khuôn (phân cấp phê duyệt) của sự cố A2/B1/F1 đang mở.
-  const canThiep = await taiCanThiep(rows.map(r => r.open_id_su_co).concat(...rows.map(r => r.su_co_phu.map(x => x.id_su_co))));
-  // T232: sự cố còn thiếu bước gì mới đóng được (cùng quy tắc server duc_resolve_incident).
-  const dieuKien = await taiDieuKienDong(rows.map(r => r.open_id_su_co).concat(...rows.map(r => r.su_co_phu.map(x => x.id_su_co))));
-  return { rows, incidents, warnings, anhCount, giaoQc, canThiep, dieuKien };
+  const anhCount = await SuCoAnh.count(idsMo.concat(incidents.map(i => i.id_su_co)));
+  return { rows, incidents, warnings, anhCount, giaoQc, canThiep, dieuKien, lite: liteRes.data || [], baoCao: baoCaoRes.data || [] };
 }
 
 // T307: điểm thay đổi chủ động — nút "± Thay đổi" (trưởng ca) + biểu tượng trên ô máy.
@@ -2246,12 +2247,19 @@ function batDauThayDoi(){
 
 function startPolling(){
   if (state.pollTimer) clearInterval(state.pollTimer);
-  state.pollTimer = setInterval(async () => {
-    loadLiveMachineStatus();   // độc lập ngày/ca — poll riêng, không phụ thuộc state.ngay/ca
+  // T413b: bỏ qua khi tab đang ẩn; lượt trước chưa xong thì không gọi chồng.
+  state.pollTimer = setInterval(pollShiftState, CONFIG.POLL_MS);
+}
+async function pollShiftState(){
+  if (document.visibilityState !== 'visible' || state.pollDangChay) return;
+  state.pollDangChay = true;
+  try {
     try {
       // fetchShiftState() độc lập ngày/ca đang chọn ở header — không cần bỏ
       // qua kết quả dù người dùng có đổi header trong lúc chờ.
       const data = await fetchShiftState();
+      state.pollLuc = Date.now();
+      loadLiveMachineStatus(data);   // độc lập ngày/ca — dùng chung dữ liệu vừa tải
       state.rows = data.rows;
       state.incidents = data.incidents;
       state.warnings = data.warnings;
@@ -2268,8 +2276,12 @@ function startPolling(){
     } catch (e) {
       updateLiveStatus('Mất kết nối');
     }
-  }, CONFIG.POLL_MS);
+  } finally { state.pollDangChay = false; }
 }
+// Quay lại tab → làm mới ngay nếu lần trước đã quá 10 giây.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.pollTimer && Date.now() - (state.pollLuc || 0) > 10000) pollShiftState();
+});
 
 // Tiến độ tem chỉ thị Kanban theo máy — chỉ áp dụng cho máy master_machines.kanban=true.
 // Cửa sổ ngày: từ HÔM QUA trở đi (tem 'Chờ sản xuất' còn sót được quét bù ngày
@@ -2914,9 +2926,10 @@ function updateTimers(){
 // lâu cũng không có nghĩa là đã dừng. "Đang chạy" = còn hoạt động (chưa kết
 // ca, hoặc đang có sự cố mở) VÀ không có sự cố mở.
 // =============================================================================
-async function loadLiveMachineStatus(){
+// T413b: san = { lite, baoCao } từ fetchShiftState() → không tải lại (vòng tự làm mới).
+async function loadLiveMachineStatus(san){
   try {
-    const [chtRes, baoCaoRes] = await Promise.all([
+    const [chtRes, baoCaoRes] = san ? [{ data: san.lite }, { data: san.baoCao }] : await Promise.all([
       sb.from('duc_ca_hien_tai').select('ma_may,ma_sp,row_seq,ngay,ca,open_gio_phat_sinh'),
       sbTaiHet(() => sb.from('duc_bao_cao_ca').select('ngay,ca').order('id_bao_cao')),
     ]);

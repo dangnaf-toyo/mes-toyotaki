@@ -543,8 +543,7 @@ function showScreen(id){
 document.addEventListener('DOMContentLoaded', async () => {
   showOverlay('Đang kết nối máy chủ...');
   try {
-    await initAuthStatus();
-    await loadMasterData();
+    await Promise.all([initAuthStatus(), loadMasterData()]);   // T413b: song song
   } catch (e) { hideOverlay(); showToast('Lỗi tải dữ liệu: ' + e.message, true); return; }
 
   let savedPhuongAn = null;
@@ -921,13 +920,17 @@ function onCtxChange(){
 async function loadShiftState(){
   showOverlay('Đang tải dữ liệu ca...');
   try {
-    const [liteRes, baoCaoRes, qIpqc, , qTaiPhat] = await Promise.all([
-      sb.from('duc_ca_hien_tai').select('ma_may,ma_sp,row_seq,ngay,ca,open_gio_phat_sinh'),
+    // T413b: lấy luôn ĐỦ cột duc_ca_hien_tai (~10 dòng) + sự cố phụ đang mở ngay lượt đầu
+    // (trước đây 2 lượt nối tiếp riêng) — giống duc-dashboard.
+    const [liteRes, baoCaoRes, qIpqc, , qTaiPhat, qMoThem] = await Promise.all([
+      sb.from('duc_ca_hien_tai').select('*'),
       sbTaiHet(() => sb.from('duc_bao_cao_ca').select('ngay,ca').order('id_bao_cao')),
       sb.rpc('duc_get_ipqc_due_by_id_dong'),
       loadMoldBd(),
       sb.rpc('duc_su_co_cho_xn_tai_phat'),   // T405
+      sb.from('duc_su_co_mo_them').select('*').order('gio_phat_sinh'),   // T178
     ]);
+    if (qMoThem.error) throw new Error(qMoThem.error.message);
     // T405: sự cố đã đóng chờ ca sau xác nhận tái phát — phụ trợ, lỗi không chặn.
     const taiPhatCho = (!qTaiPhat || qTaiPhat.error || !Array.isArray(qTaiPhat.data)) ? [] : qTaiPhat.data;
     if (liteRes.error) throw new Error(liteRes.error.message);
@@ -949,22 +952,13 @@ async function loadShiftState(){
       if (conLai) activeTriples.push({ ma_may: m, ngay: r.ngay, ca: r.ca });
     });
 
-    let rawRows = [];
-    if (activeTriples.length) {
-      const orRows = activeTriples.map(t => `and(ma_may.eq.${t.ma_may},ngay.eq.${t.ngay},ca.eq.${t.ca})`).join(',');
-      const { data, error } = await sb.from('duc_ca_hien_tai').select('*').or(orRows);
-      if (error) throw new Error(error.message);
-      rawRows = data || [];
-    }
+    const triKey = new Set(activeTriples.map(t => t.ma_may + '|' + t.ngay + '|' + t.ca));
+    const rawRows = (liteRes.data || []).filter(r => triKey.has(r.ma_may + '|' + r.ngay + '|' + r.ca));
 
     // T178: sự cố thứ 2, 3 đang mở của mỗi dòng (sự cố chính vẫn ở cột open_*).
     const phuByIdDong = {};
-    if (rawRows.some(r => r.open_gio_phat_sinh)) {
-      const { data, error } = await sb.from('duc_su_co_mo_them').select('*')
-        .in('id_dong', rawRows.filter(r => r.open_gio_phat_sinh).map(r => r.id_dong)).order('gio_phat_sinh');
-      if (error) throw new Error(error.message);
-      (data || []).forEach(x => { (phuByIdDong[x.id_dong] = phuByIdDong[x.id_dong] || []).push(x); });
-    }
+    const idDongMo = new Set(rawRows.filter(r => r.open_gio_phat_sinh).map(r => r.id_dong));
+    (qMoThem.data || []).forEach(x => { if (idDongMo.has(x.id_dong)) (phuByIdDong[x.id_dong] = phuByIdDong[x.id_dong] || []).push(x); });
 
     state.rows = rawRows.map(r => {
       const out = Object.assign({}, r);
@@ -983,24 +977,21 @@ async function loadShiftState(){
 
     // Sự cố (log) lấy đúng theo (ngay, ca) THẬT của từng máy đang hoạt động —
     // không dùng ngay/ca header (có thể lệch nếu ca đang chạy overrun).
-    let incRows = [];
     const shiftPairs = Array.from(new Set(activeTriples.map(t => t.ngay + '|' + t.ca)));
-    if (shiftPairs.length) {
-      const orInc = shiftPairs.map(p => { const [ng, ca] = p.split('|'); return `and(ngay.eq.${ng},ca.eq.${ca})`; }).join(',');
-      const { data, error } = await sb.from('duc_su_co_log').select('*').or(orInc);
-      if (error) throw new Error(error.message);
-      incRows = data || [];
-    }
-    state.incidents = incRows;
-    // Số ảnh sự cố đang mở (T87) cho biểu tượng 📷.
-    state.anhSuCoCount = await SuCoAnh.count(state.rows.map(r => r.open_id_su_co)
-      .concat(...state.rows.map(r => r.su_co_phu.map(x => x.id_su_co))));
-    // T180: lần "Hoàn thành mẫu & giao QC" gần nhất của từng sự cố đang mở.
-    state.giaoQc = await taiGiaoQcM(state.rows.map(r => r.open_id_su_co)
-      .concat(...state.rows.map(r => r.su_co_phu.map(x => x.id_su_co))));
-    // T232: sự cố còn thiếu bước gì mới đóng được (cùng quy tắc server).
-    state.dieuKien = await taiDieuKienM(state.rows.map(r => r.open_id_su_co)
-      .concat(...state.rows.map(r => r.su_co_phu.map(x => x.id_su_co))));
+    const orInc = shiftPairs.map(p => { const [ng, ca] = p.split('|'); return `and(ngay.eq.${ng},ca.eq.${ca})`; }).join(',');
+    const idsMo = state.rows.map(r => r.open_id_su_co).concat(...state.rows.map(r => r.su_co_phu.map(x => x.id_su_co)));
+    // T413b: 4 truy vấn độc lập chạy song song (trước đây nối tiếp từng lượt).
+    const [incRes, anhCount, giaoQc, dieuKien] = await Promise.all([
+      shiftPairs.length ? sb.from('duc_su_co_log').select('*').or(orInc) : Promise.resolve({ data: [] }),
+      SuCoAnh.count(idsMo),   // T87: số ảnh sự cố đang mở cho biểu tượng 📷
+      taiGiaoQcM(idsMo),      // T180: lần "Hoàn thành mẫu & giao QC" gần nhất
+      taiDieuKienM(idsMo),    // T232: sự cố còn thiếu bước gì mới đóng được
+    ]);
+    if (incRes.error) throw new Error(incRes.error.message);
+    state.incidents = incRes.data || [];
+    state.anhSuCoCount = anhCount;
+    state.giaoQc = giaoQc;
+    state.dieuKien = dieuKien;
 
     hideOverlay();
     updateCtxSummaryLine();
