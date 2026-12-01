@@ -449,19 +449,15 @@ async function updateUserLabel(){
 // Active id_dong set — port _getActiveIdDongSet_ (IpqcCheckpoint.js): dòng SP
 // mới nhất mỗi máy (row_seq lớn nhất), cộng cả dòng ghép cặp khuôn kép.
 // =============================================================================
-async function getActiveIdDongSet(){
-  const [chtRes, baoCaoRes] = await Promise.all([
-    sb.from('duc_ca_hien_tai').select('id_dong,ma_may,row_seq,khuon_kep_voi,nhom_khuon,ngay,ca,open_gio_phat_sinh'),
-    sbTaiHet(() => sb.from('duc_bao_cao_ca').select('ngay,ca').order('id_bao_cao')),
-  ]);
-  if (chtRes.error) throw new Error('Không tải được Ca_hien_tai: ' + chtRes.error.message);
-  if (baoCaoRes.error) throw new Error('Không tải được Báo cáo ca: ' + baoCaoRes.error.message);
+// T412: dữ liệu lấy sẵn từ RPC duc_ipqc_hang_doi() (dòng ca hiện tại + báo cáo
+// ca khớp ngày/ca đang chạy) — không tải riêng, không tải cả bảng Báo cáo ca.
+function getActiveIdDongSet(chtRows, baoCaoRows){
   // Ngày/ca nào đã có bản ghi Báo_cáo_ca = trưởng ca đã bấm "Kết ca" cho đúng
   // ngày/ca đó.
-  const ketCaSet = new Set((baoCaoRes.data || []).map(r => r.ngay + '|' + r.ca));
+  const ketCaSet = new Set((baoCaoRows || []).map(r => r.ngay + '|' + r.ca));
 
   const byMachine = {}, byId = {};
-  (chtRes.data || []).forEach(r => {
+  (chtRows || []).forEach(r => {
     if (!r.id_dong) return;
     byId[r.id_dong] = r;
     if (!byMachine[r.ma_may] || r.row_seq > byMachine[r.ma_may].row_seq) byMachine[r.ma_may] = r;
@@ -504,12 +500,7 @@ function ipqcDueInfo(loaiKiem, phutDaTroi){
 // đó là mốc "Bắt đầu ngày làm việc" gần nhất, dùng làm sàn tối thiểu cho
 // mốc tính giờ chờ của các checkpoint thật (sau_su_co/doi_khuon) để không
 // cộng dồn khoảng tạm dừng vào thời gian chờ hiển thị.
-async function getTamDungStatus(){
-  const { data, error } = await sb.from('duc_ipqc_tam_dung')
-    .select('thoi_diem_ket_thuc,thoi_diem_bat_dau,nguoi_ket_thuc,nguoi_bat_dau')
-    .order('id', { ascending: false }).limit(1);
-  if (error) throw new Error('Không đọc được trạng thái tạm dừng: ' + error.message);
-  const row = (data || [])[0];
+function getTamDungStatus(row){
   if (!row) return { paused: false, resumeFloorMs: -Infinity };
   if (row.thoi_diem_bat_dau == null) return { paused: true, pausedAt: row.thoi_diem_ket_thuc, pausedBy: row.nguoi_ket_thuc };
   return { paused: false, resumeFloorMs: new Date(row.thoi_diem_bat_dau).getTime() };
@@ -521,20 +512,25 @@ async function getTamDungStatus(){
 // lần tải: mọi máy đang chạy đều có 1 mục định kỳ ảo (chưa có id_checkpoint
 // thật), đếm giờ từ lần kiểm hoàn thành gần nhất của máy đó. Dòng checkpoint
 // thật chỉ được tạo khi IPQC bấm vào kiểm (xem openCheck → materializeVirtual).
+// T412: cả hàng đợi lấy bằng 1 lượt gọi RPC duc_ipqc_hang_doi() (trước đây 4
+// lượt nối tiếp ~6 truy vấn — mạng xưởng mỗi lượt 0,4–1,5 giây).
+// loadQueueNen(): dùng cho tự làm mới nền (poll, báo mẫu) — lượt đang chạy thì
+// dùng chung, không gọi chồng. Sau thao tác ghi thì gọi loadQueue() (luôn lấy mới).
+let _hangDoiDangTai = null;
+function loadQueueNen(){
+  if (!_hangDoiDangTai) _hangDoiDangTai = loadQueue().finally(() => { _hangDoiDangTai = null; });
+  return _hangDoiDangTai;
+}
 async function loadQueue(){
-  const tamDung = await getTamDungStatus();
+  const { data: hd, error: hdErr } = await sb.rpc('duc_ipqc_hang_doi');
+  if (hdErr) throw new Error('Không tải được hàng đợi IPQC: ' + hdErr.message);
+  state.queueLoadedAt = Date.now();
+  const tamDung = getTamDungStatus(hd.tam_dung);
   state.tamDung = tamDung;
   if (tamDung.paused) return [];
 
-  const [activeSet, cpRes, dinhKyRes, khRes] = await Promise.all([
-    getActiveIdDongSet(),
-    sbTaiHet(() => sb.from('duc_ipqc_checkpoint').select('*').eq('trang_thai', 'cho_kiem').order('id_checkpoint')),
-    sb.rpc('duc_get_ipqc_periodic_due'),
-    sb.rpc('duc_get_ipqc_kh_due'),
-  ]);
-  if (cpRes.error) throw new Error('Không tải được hàng đợi IPQC: ' + cpRes.error.message);
-  if (dinhKyRes.error) throw new Error('Không tính được điểm định kỳ IPQC: ' + dinhKyRes.error.message);
-  if (khRes.error) throw new Error('Không tính được điểm kiểm theo KHSX: ' + khRes.error.message);
+  const activeSet = getActiveIdDongSet(hd.ca_hien_tai, hd.bao_cao_ca);
+  const cpRes = { data: hd.checkpoint }, dinhKyRes = { data: hd.dinh_ky }, khRes = { data: hd.kh };
 
   const now = Date.now();
   const PRIORITY = { sau_su_co: 0, doi_khuon: 0, sau_thay_doi: 0, dinh_ky: 1 };
@@ -577,9 +573,7 @@ async function loadQueue(){
   const coSuCo = cp => cp.loai_kiem !== 'dinh_ky' && cp.ds_su_co.length;
   const idsGoc = [...new Set(fromCheckpoints.filter(coSuCo).flatMap(cp => cp.ds_su_co))];
   if (idsGoc.length) {
-    const { data: giao, error: gErr } = await sb.from('duc_su_co_giao_qc').select('id_su_co,thoi_diem').in('id_su_co', idsGoc).order('thoi_diem');
-    if (gErr) console.warn('duc_su_co_giao_qc:', gErr.message);
-    const gMap = {}; (giao || []).forEach(g => { gMap[g.id_su_co] = g.thoi_diem; });
+    const gMap = {}; (hd.giao_qc || []).forEach(g => { gMap[g.id_su_co] = g.thoi_diem; });
     fromCheckpoints.forEach(cp => { if (coSuCo(cp)) cp.giao_ds = cp.ds_su_co.map(id => gMap[id] || null); });
   }
 
@@ -613,25 +607,35 @@ async function loadQueue(){
   return queue;
 }
 
-window.addEventListener('load', async () => {
+// T412: gọi tải hàng đợi NGAY khi chạy tới đây (song song với tải các script
+// còn lại), không đợi sự kiện 'load' (chờ cả ảnh/phông chữ).
+const _hangDoiDau = loadQueue();
+_hangDoiDau.catch(() => {});
+document.addEventListener('DOMContentLoaded', async () => {
   updateUserLabel();
   showOverlay('Đang tải hàng đợi...');
   try {
-    state.queue = await loadQueue();
+    state.queue = await _hangDoiDau;
     hideOverlay();
     renderQueue();
     startPolling();
   } catch (e) { onError(e); startPolling(); }
   // T182: sản xuất bấm "Hoàn thành mẫu & giao QC" → chuông + rung + dải cảnh báo, tải lại hàng đợi ngay.
-  IpqcBaoMau.start({ onMoi: async () => { try { state.queue = await loadQueue(); renderQueue(); } catch (e) { /* giữ hàng đợi cũ */ } } });
+  IpqcBaoMau.start({ onMoi: async () => { try { state.queue = await loadQueueNen(); renderQueue(); } catch (e) { /* giữ hàng đợi cũ */ } } });
 });
 
+// T412: tự làm mới 30 giây/lần, BỎ QUA khi tab đang ẩn (đỡ chiếm mạng wifi);
+// quay lại tab → làm mới ngay nếu lần trước đã quá 10 giây.
+async function pollQueue(){
+  try { state.queue = await loadQueueNen(); renderQueue(); hideErrorNotice(); } catch (e) { /* im lặng khi poll lỗi, giữ nguyên hàng đợi cũ */ }
+}
 function startPolling(){
   stopPolling();
-  state.pollTimer = setInterval(async () => {
-    try { state.queue = await loadQueue(); renderQueue(); hideErrorNotice(); } catch (e) { /* im lặng khi poll lỗi, giữ nguyên hàng đợi cũ */ }
-  }, 20000);
+  state.pollTimer = setInterval(() => { if (document.visibilityState === 'visible') pollQueue(); }, 30000);
 }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.pollTimer && Date.now() - (state.queueLoadedAt || 0) > 10000) pollQueue();
+});
 function stopPolling(){ if (state.pollTimer) clearInterval(state.pollTimer); state.pollTimer = null; }
 
 function levelForMinutes(m){
@@ -908,6 +912,10 @@ async function openCheck(idCheckpoint, maSpChon){
   // T133: mã có bảng tuần kiểm → nhập kết quả đo, mục "Kích thước" tự đánh giá.
   state.btk = null;
   state.btkError = null;
+  // T412: tải tiêu chuẩn Đúc song song với bảng đo (trước đây chờ bảng đo xong mới tải).
+  // T183: IPQC Đúc chỉ dùng tiêu chuẩn công đoạn Đúc (tiêu chuẩn Gia công tách riêng).
+  const tieuChuanReq = sb.from('duc_ipqc_tieuchuan').select('*').eq('ma_sp', cp.ma_sp).eq('cong_doan', 'duc').maybeSingle()
+    .then(r => r, e => ({ data: null, error: e }));   // .then để gửi ngay (truy vấn Supabase chỉ chạy khi được await/then)
   await IpqcBtkDo.mount(document.getElementById('ck-btk'), cp, {
     onChange: s => { if (state.current?.id_checkpoint === cp.id_checkpoint) apDungBtk(s); },
   }).then(ctl => {
@@ -922,8 +930,7 @@ async function openCheck(idCheckpoint, maSpChon){
   pdfBtn.textContent = 'Đang tải tiêu chuẩn...';
   state.tieuChuan = { ma_sp: cp.ma_sp, muc_kiem: IPQC_DEFAULT_CHECKLIST.slice(), file_pdf_url: '' };
   try {
-    // T183: IPQC Đúc chỉ dùng tiêu chuẩn công đoạn Đúc (tiêu chuẩn Gia công tách riêng).
-    const { data, error } = await sb.from('duc_ipqc_tieuchuan').select('*').eq('ma_sp', cp.ma_sp).eq('cong_doan', 'duc').maybeSingle();
+    const { data, error } = await tieuChuanReq;
     if (state.referenceRequest !== request || state.current?.id_checkpoint !== cp.id_checkpoint) return;
     if (error) throw new Error(error.message);
     const filePdfUrl = data?.file_pdf_url || '';
