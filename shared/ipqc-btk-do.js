@@ -127,20 +127,6 @@
       };
     }
 
-    function tolerance(m) {
-      if (m.kieu !== "so") return "—";
-      if (m.lsl != null || m.usl != null) {
-        const { lsl, usl } = specs.get(m.muc_no);
-        if (lsl == null) return "≤ " + usl;
-        if (usl == null) return "≥ " + lsl;
-        return lsl + " – " + usl;
-      }
-      const top = m.dung_sai_tren;
-      const bottom = m.dung_sai_duoi;
-      if (top != null && bottom != null && Number(top) === Number(bottom)) return "±" + top;
-      return [top == null ? "" : "+" + top, bottom == null ? "" : "−" + bottom].filter(Boolean).join(" / ") || "—";
-    }
-
     root.innerHTML = '<section class="btkdo"><div class="btk-grid-bar"><b>Kích thước · bảng tuần kiểm ' +
       esc(btk.phien_ban) + '</b><div class="btk-grid-actions">' +
       (btk.ban_ve_url ? '<button type="button" data-bv>Xem bản vẽ</button>' : "") +
@@ -184,7 +170,7 @@
             no + '">OK</button> <button type="button" data-ng="' + no + '">NG</button></div></td>';
           return '<tr data-it="' + no + '"><td>' + esc(label) + '</td><th scope="row"><span>' + esc(m.hang_muc) +
             '</span><small data-status></small><div data-hints></div></th><td>' + esc(nominal || "—") +
-            '</td><td>' + esc(tolerance(m)) + '</td><td>' + esc(m.dung_cu || "—") + '</td>' + results + '</tr>';
+            '</td><td>' + esc(IpqcCastingHistory.tolerance(m)) + '</td><td>' + esc(m.dung_cu || "—") + '</td>' + results + '</tr>';
         }).join("") + '</tbody>';
       inputByRow.clear();
       numeric.forEach((m, i) => inputByRow.set(String(m.muc_no), {
