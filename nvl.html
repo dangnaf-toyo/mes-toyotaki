@@ -149,6 +149,10 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
 .ov-table .am { color: var(--danger); }
 .ov-table .duong { color: var(--success); }
 .badge-none { background: var(--bg-sunken); color: var(--gray); }
+.ov-loc { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: .5rem; }
+.ov-loc input { min-height: 30px; flex: 1 1 160px; max-width: 260px; padding: 4px 10px; border: 1.5px solid var(--border); border-radius: 16px; font: inherit; font-size: 12px; background: var(--bg-panel); color: var(--text); }
+.ov-tach { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+.ov-table .dv { color: var(--gray); font-size: 11px; margin-left: 3px; }
 .overview-card { background: var(--bg-panel); border-radius: 8px; padding: 1.5rem; border: 1px solid var(--border); border-top: 3px solid var(--primary); box-shadow: var(--shadow-sm); cursor: pointer; }
 .overview-card:hover { box-shadow: var(--shadow-md); }
 .overview-card-header { display: flex; justify-content: space-between; align-items: start; margin-bottom: 1rem; gap: .5rem; }
@@ -291,7 +295,7 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
     <button class="tab-btn" data-tab="charts">Biểu đồ</button>
     <button class="tab-btn" data-tab="qr-input">Nhập/Xuất</button>
     <button class="tab-btn" data-tab="tem-nvl">In tem</button>
-    <button class="tab-btn" data-tab="plan-nhap">KH nhập</button>
+    <button class="tab-btn" data-tab="plan-nhap" id="tabBtnPlanNhap" hidden>KH nhập</button>
     <button class="tab-btn" data-tab="history">Lịch sử</button>
     <a class="tab-btn" href="phieu-cap-nvl.html" style="text-decoration:none">Phiếu cấp</a>
     <a class="tab-btn" href="xnt-nvl.html" style="text-decoration:none">Báo cáo</a>
@@ -299,7 +303,7 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
       <button class="tab-btn tab-more-btn" type="button" id="btnTabMore">Thiết lập ▾</button>
       <div class="tab-more-menu" id="tabMoreMenu" hidden>
         <button class="tab-btn" data-tab="opening">Tồn đầu kỳ</button>
-        <button class="tab-btn" data-tab="settings">Bề rộng Min/Max</button>
+        <button class="tab-btn" data-tab="settings">Min / Max</button>
         <button class="tab-btn" data-tab="materials">Danh mục NVL</button>
       </div>
     </div>
@@ -318,6 +322,7 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
       <button class="btn-primary" id="btnReload">Làm mới</button>
       <span class="sync-status" id="syncStatus">⏳ Đang kết nối...</span>
     </div>
+    <div class="ov-loc"><input type="search" id="ovTim" autocomplete="off" placeholder="🔍 Tìm mã / tên"><div class="ov-tong" id="ovNhom" style="margin:0"></div></div>
     <div id="overview-grid"></div>
   </div>
 
@@ -328,7 +333,7 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
       <div class="material-btns" id="materialButtonsContainer"></div>
     </div>
     <div class="card">
-      <div class="card-title">Kế Hoạch vs Thực Tế 30 Ngày - <span id="chartMaterialLabel" style="color: var(--primary);"></span></div>
+      <div class="card-title">Tồn thực tế 30 ngày so với Min / Max - <span id="chartMaterialLabel" style="color: var(--primary);"></span></div>
       <div class="alert alert-info" id="chartInfo" style="font-size: 0.85rem;"></div>
       <div class="chart-container"><canvas id="planChart"></canvas></div>
     </div>
@@ -556,11 +561,11 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
   <!-- Tab: Cài Đặt -->
   <div id="settings" class="tab-content">
     <div class="section">
-      <div class="section-title">Bề rộng quản lý Min/Max <button class="info-btn" type="button" data-info="iBeRong" title="Cách tính">ⓘ</button></div>
-      <div class="info-txt" id="iBeRong" hidden>Min = Kế hoạch − Bề rộng · Max = Kế hoạch + Bề rộng (kg)</div>
+      <div class="section-title">Tồn Min / Max từng mã <button class="info-btn" type="button" data-info="iBeRong" title="Cách tính">ⓘ</button></div>
+      <div class="info-txt" id="iBeRong" hidden>Tồn &lt; Min → <b>Thấp</b> · Tồn &gt; Max → <b>Cao</b>. Để trống = chưa đặt.</div>
       <div class="table-scroll">
         <table class="data-table">
-          <thead><tr><th>Mã NVL</th><th>Bề Rộng (kg)</th><th>Hành Động</th></tr></thead>
+          <thead><tr><th>Mã NVL</th><th>Min</th><th>Max</th><th>ĐV</th><th></th></tr></thead>
           <tbody id="settingsTable"></tbody>
         </table>
       </div>
@@ -571,7 +576,7 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
   <div id="materials" class="tab-content">
     <div class="section">
       <div class="section-title">Danh mục mã NVL <button class="info-btn" type="button" data-info="iDanhMuc" title="Lưu ý">ⓘ</button></div>
-      <div class="info-txt" id="iDanhMuc" hidden>Nguồn duy nhất của mã/tên NVL — mọi màn khác (in tem, giao dịch, tồn đầu kỳ, kế hoạch) lấy mã từ đây.<br>Thêm mã mới xong nhớ vào <b>Thiết lập → Tồn đầu kỳ</b> khai tồn, nếu không tồn hiện tại của mã đó sẽ không hiện.</div>
+      <div class="info-txt" id="iDanhMuc" hidden>Nguồn duy nhất của mã/tên NVL — mọi màn khác (in tem, giao dịch, tồn đầu kỳ, Min/Max) lấy mã từ đây.<br>Thêm mã mới xong nhớ vào <b>Thiết lập → Tồn đầu kỳ</b> khai tồn, nếu không tồn hiện tại của mã đó sẽ không hiện.</div>
       <div class="form-row">
         <div class="form-group"><label>Mã NVL</label><div class="gy-row"><input type="text" autocomplete="off" id="newMaCode" placeholder="VD: K-NHN-12-001"><button type="button" class="gy-btn" id="newMaGoiY" title="Nhập Tên NVL rồi bấm">Gợi ý</button></div><div class="gy-note" id="newMaNote" hidden></div></div>
         <div class="form-group"><label>Tên NVL</label><input type="text" autocomplete="off" id="newMaName" placeholder="VD: Nhôm ADC12 Daikin"></div>
@@ -643,6 +648,10 @@ button { padding: 0.7rem 1.4rem; border: none; border-radius: 5px; font-size: 0.
  * ========================================================================== */
 const TX_FETCH_LIMIT = 5000;   // số giao dịch mới nhất tải về (đủ cho biểu đồ 30 ngày)
 const TEM_LIST_LIMIT = 100;    // giống bản cũ: 100 tem mới nhất
+// T407: TẮT chức năng Kế hoạch nhập (tab ẩn, không tải nvl_ke_hoach_ngay — dữ liệu cũ vẫn giữ trong DB).
+// Muốn dùng lại: đổi thành true (tab "KH nhập" hiện lại). Trạng thái tồn giờ so với Min/Max cố định từng mã.
+const BAT_KH_NHAP = false;
+const NGAY_BIEU_DO = 30;
 
 // Logo TOYOTAKI nhúng sẵn (SVG base64) — dùng khi in tem, không phụ thuộc Google Drive.
 const LOGO_URI = "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODIiIGhlaWdodD0iNzciIHZpZXdCb3g9IjAgMCA4MiA3NyIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC42MTE5IDIwLjU3OTlWNTEuMTAzM0gyNS4yMTcxVjE2LjEyNDlIMFYwLjg2MDM1Mkg0NC4xMTI2VjMxLjMwMzhMNDcuNzc4NyAyNy42NDcyTDY1LjgwNjQgNTEuMTAzM0g3MS43NjkzTDUxLjE1MzYgMjQuMjgwM0w3NC42MjU0IDAuODYwMzUySDgyTDU3Ljk5NCAyNC44NDA1TDgwLjU2OSA1Ni4yOTE5SDYzLjIwMjlMNDcuMTk2MyAzNS42MjUzTDM4Ljg2MTMgNDMuOTUwMlY2LjA0ODlINS4yNTEzMlYxMC45MzY0SDMwLjQ2ODRWNTYuMjkxOUgxNS4zNjA1VjIwLjU3OTlIMjAuNjExOVoiIGZpbGw9IiNDQTY2MjciLz4KPHBhdGggZD0iTTgyIDc2LjY4MDRINzkuODAzNFY2NC4zNTk3SDgyVjc2LjY4MDRaTTcyLjA2MDUgNzEuMzYyM0w3MC42MjE4IDcyLjg0NDdWNzYuNjg2MUg2OC40MTc1VjY0LjM1OTdINzAuNjIxOFY3MC4xMzlMNzEuODQyNiA2OC42NzM3TDc1LjU1NjkgNjQuMzU5N0g3OC4yMjIxTDczLjUwODggNjkuODE2OUw3OC40OTQgNzYuNjc2Nkg3NS44NzdMNzIuMDYwNSA3MS4zNjIzWk01OS4zMzI0IDcyLjA5NEg2My4wMUw2MS4xNzk5IDY2Ljk3OTdMNTkuMzMyNCA3Mi4wOTRaTTYzLjY0MDYgNzMuODIwM0g1OC43MjFMNTcuNjkxMiA3Ni42Nzg1SDU1LjQwMDFMNjAuMTk0NCA2NC4zNTc4SDYyLjE3M0w2Ni45NzY5IDc2LjY3ODVINjQuNjc2Mkw2My42NDA2IDczLjgyMDNaTTU1LjkyNjYgNjYuMDkxOEg1MS45NTU4Vjc2LjY4MDRINDkuNzY3VjY2LjA5MThINDUuODQ0NFY2NC4zNTk3SDU1LjkxNTFMNTUuOTI2NiA2Ni4wOTE4Wk00MS45OTMyIDcwLjE5OTlDNDEuOTkzMiA2OC44MzQ0IDQxLjcyNzcgNjcuNzg4OSA0MS4xOTY3IDY3LjA2MzZDNDAuNjY2NCA2Ni4zMzU3IDM5LjkxMDQgNjUuOTcxNyAzOC45MzQ2IDY1Ljk3MTdDMzguNTAwMSA2NS45NTQ1IDM4LjA2ODIgNjYuMDQ0NiAzNy42Nzc5IDY2LjIzMzlDMzcuMjg3NiA2Ni40MjMyIDM2Ljk1MTMgNjYuNzA1OCAzNi42OTk0IDY3LjA1NTlDMzYuMTYwNyA2Ny43ODI2IDM1Ljg4NjIgNjguODA3MSAzNS44NzYgNzAuMTI5NFY3MC44NDAyQzM1Ljg3NiA3Mi4xOTU2IDM2LjE0NzkgNzMuMjQxIDM2LjY5MTcgNzMuOTc2NUMzNi45NDQ3IDc0LjMzNDIgMzcuMjg0NiA3NC42MjMyIDM3LjY4MDMgNzQuODE3QzM4LjA3NTkgNzUuMDEwOCAzOC41MTQ1IDc1LjEwMzEgMzguOTU1OCA3NS4wODU1QzM5LjkzMzUgNzUuMDg1NSA0MC42OTE0IDc0LjcyNTQgNDEuMjEwMiA3NC4wMDMyQzQxLjcyOSA3My4yODEgNDEuOTk3IDcyLjIyNzMgNDEuOTk3IDcwLjg0MDJMNDEuOTkzMiA3MC4xOTk5Wk00NC4yMDEzIDcwLjg0MDJDNDQuMjI2MSA3MS45MzcyIDQ0LjAwNjIgNzMuMDI2MiA0My41NTcyIDc0LjAyOTlDNDMuMTY2NCA3NC44OTQyIDQyLjUyMzkgNzUuNjIzOSA0MS43MTE2IDc2LjEyNTlDNDAuODc1MyA3Ni42MDYzIDM5LjkyNTEgNzYuODU5NCAzOC45NTc3IDc2Ljg1OTRDMzcuOTkwMyA3Ni44NTk0IDM3LjA0MDEgNzYuNjA2MyAzNi4yMDM4IDc2LjEyNTlDMzUuMzg1OCA3NS42MjQ1IDM0LjczNjMgNzQuODk1MyAzNC4zMzcgNzQuMDI5OUMzMy44ODEgNzMuMDUwNiAzMy42NTMgNzEuOTgyOCAzMy42Njk4IDcwLjkwNVY3MC4yMTlDMzMuNjQ3IDY5LjEyMzIgMzMuODcxNiA2OC4wMzYxIDM0LjMyNzQgNjcuMDM2OUMzNC43MjA0IDY2LjE2NjUgMzUuMzY3IDY1LjQzMTUgMzYuMTg0NSA2NC45MjU2QzM3LjAxOTYgNjQuNDQ2NyAzNy45Njc3IDY0LjE5MzYgMzguOTMzMyA2NC4xOTE5QzM5Ljg5ODkgNjQuMTkwMyA0MC44NDc4IDY0LjQ0IDQxLjY4NDYgNjQuOTE2MUM0Mi40OTc4IDY1LjQxMzQgNDMuMTQyOSA2Ni4xMzgzIDQzLjUzNzkgNjYuOTk4OEM0My45OTI3IDY3Ljk5MTggNDQuMjE5MyA2OS4wNzIgNDQuMjAxMyA3MC4xNjE4VjcwLjg0MDJaTTI3LjU4NzMgNzAuMTk5OUwzMC41MDg5IDY0LjM1OTdIMzIuOTUwNEwyOC42OTQyIDcyLjE0NTRWNzYuNjgwNEgyNi40ODAzVjcyLjE0NTRMMjIuMjE4MyA2NC4zNTk3SDI0LjY2NzVMMjcuNTg3MyA3MC4xOTk5Wk0xOS40MTIzIDcwLjE5OTlDMTkuNDEyMyA2OC44MzQ0IDE5LjE0NjIgNjcuNzg4OSAxOC42MTM5IDY3LjA2MzZDMTguMDg1NSA2Ni4zMzU3IDE3LjMyOTUgNjUuOTcxNyAxNi4zNTM3IDY1Ljk3MTdDMTUuOTE5MiA2NS45NTQzIDE1LjQ4NzMgNjYuMDQ0MyAxNS4wOTY5IDY2LjIzMzdDMTQuNzA2NiA2Ni40MjMgMTQuMzcwMyA2Ni43MDU2IDE0LjExODYgNjcuMDU1OUMxMy41Nzg2IDY3Ljc4MjYgMTMuMzAzNSA2OC44MDcxIDEzLjI5MzIgNzAuMTI5NFY3MC44NDAyQzEzLjI5MzIgNzIuMTk1NiAxMy41NjUxIDczLjI0MSAxNC4xMDg5IDczLjk3NjVDMTQuMzYyMSA3NC4zMzM1IDE0LjcwMTggNzQuNjIyMSAxNS4wOTcgNzQuODE1OEMxNS40OTIyIDc1LjAwOTYgMTUuOTMwMiA3NS4xMDIzIDE2LjM3MTEgNzUuMDg1NUMxNy4zNDY5IDc1LjA4NTUgMTguMDk3NyA3NC43MjQ3IDE4LjYyMzYgNzQuMDAzMkMxOS4xNDk0IDczLjI4MTcgMTkuNDEyMyA3Mi4yMjczIDE5LjQxMjMgNzAuODQwMlY3MC4xOTk5Wk0yMS42MjA1IDcwLjg0MDJDMjEuNjQ0NiA3MS45Mzc0IDIxLjQyNDEgNzMuMDI2NCAyMC45NzQ0IDc0LjAyOTlDMjAuNTgzNyA3NC44OTQyIDE5Ljk0MTEgNzUuNjIzOSAxOS4xMjg4IDc2LjEyNTlDMTguMjk4NCA3Ni42MjM1IDE3LjM0MjEgNzYuODc3OSAxNi4zNzExIDc2Ljg1OTVDMTUuNDAyOCA3Ni44NzUzIDE0LjQ0OTYgNzYuNjIxMSAxMy42MjEgNzYuMTI1OUMxMi44MDcxIDc1LjYyMjYgMTIuMTYxMiA3NC44OTM2IDExLjc2MzkgNzQuMDI5OUMxMS4zMDg2IDczLjA1MDUgMTEuMDgxMiA3MS45ODI2IDExLjA5ODUgNzAuOTA1VjcwLjIxOUMxMS4wNzQ4IDY5LjEyMzEgMTEuMjk5NSA2OC4wMzU5IDExLjc1NjIgNjcuMDM2OUMxMi4xNDkyIDY2LjE2NjUgMTIuNzk1OCA2NS40MzE1IDEzLjYxMzMgNjQuOTI1NkMxNC40NDEyIDY0LjQyODggMTUuMzk0OSA2NC4xNzQ0IDE2LjM2MzQgNjQuMTkyQzE3LjMzMDYgNjQuMTc0MyAxOC4yODM0IDY0LjQyNTEgMTkuMTEzNCA2NC45MTYxQzE5LjkyNjUgNjUuNDEzNCAyMC41NzE2IDY2LjEzODMgMjAuOTY2NyA2Ni45OTg4QzIxLjQyMDYgNjcuOTkyMSAyMS42NDcxIDY5LjA3MjEgMjEuNjMwMSA3MC4xNjE4TDIxLjYyMDUgNzAuODQwMlpNMTAuMDcwNiA2Ni4wOTE4SDYuMTEzMzZWNzYuNjgwNEgzLjkyMjU4VjY2LjA5MThIMFY2NC4zNTk3SDEwLjA3MDZWNjYuMDkxOFoiIGZpbGw9IiNGREI4MTMiLz4KPC9zdmc+Cg==";
@@ -652,7 +661,7 @@ let DB = {
   planDates: [],      // ['2026-08-01', ...] (union các ngày trong nvl_ke_hoach_ngay)
   plan: {},           // { ma: {nhap:[], tieuHao:[], tonDuKien:[]} } — index khớp planDates
   transactions: [],   // [{ngay, loai, ma_nvl, so_luong_kg, ghi_chu, ton_sau_kg}]
-  settings: {},       // { ma: be_rong_kg }
+  settings: {},       // { ma: { min, max } } (null = chưa đặt) — T407
   currentStock: {},   // { ma: ton_hien_tai_kg }  ← từ VIEW nvl_v_ton_hien_tai
 };
 let currentMaterial = null;
@@ -708,7 +717,7 @@ async function loadAllData() {
     const [mat, op, plan, tx, st, cur] = await Promise.all([
       sb.from('nvl_materials').select('ma_nvl,ten_nvl,ma_tem_ncc,dvt').order('ma_nvl'),
       sb.from('nvl_ton_dau_ky').select('*'),
-      sbTaiHet(() => sb.from('nvl_ke_hoach_ngay').select('*').order('ngay').order('ma_nvl')),
+      BAT_KH_NHAP ? sbTaiHet(() => sb.from('nvl_ke_hoach_ngay').select('*').order('ngay').order('ma_nvl')) : Promise.resolve({ data: [] }),
       sb.from('nvl_giao_dich').select('*').order('ngay', { ascending: false }).order('sheet_row', { ascending: false }).limit(TX_FETCH_LIMIT),
       sb.from('nvl_cai_dat').select('*'),
       sb.from('nvl_v_ton_hien_tai').select('*'),
@@ -745,7 +754,8 @@ async function loadAllData() {
     DB.transactions = (tx.data || []).slice().reverse();
 
     DB.settings = {};
-    (st.data || []).forEach(r => { DB.settings[r.ma_nvl] = num(r.be_rong_kg); });
+    const soHoacNull = v => (v === null || v === undefined || v === '') ? null : num(v);
+    (st.data || []).forEach(r => { DB.settings[r.ma_nvl] = { min: soHoacNull(r.ton_min_kg), max: soHoacNull(r.ton_max_kg) }; });
 
     DB.currentStock = {};
     (cur.data || []).forEach(r => { DB.currentStock[r.ma_nvl] = num(r.ton_hien_tai_kg); });
@@ -759,7 +769,7 @@ async function loadAllData() {
     renderOpeningTable();
     renderSettingsTable();
     renderMaterialsTable();
-    renderPlanNhapTable();
+    if (BAT_KH_NHAP) renderPlanNhapTable();
     renderTransactionHistory();
     populateMaterialSelects();
     renderCart();
@@ -816,65 +826,84 @@ function getPlanTodayForMaterial(code) {
   }
   return num(plan.tonDuKien[idx]);
 }
-function getBeRong(code) { const v = DB.settings[code]; return (v === undefined || v === null) ? 5 : num(v); }
+// T407: Min/Max cố định từng mã (null = chưa đặt)
+function getMinMax(code) { const s = DB.settings[code]; return { min: s ? s.min : null, max: s ? s.max : null }; }
+// Trạng thái tồn: 'danger' (< Min) · 'warning' (> Max) · 'ok' · 'none' (chưa đặt Min lẫn Max)
+function trangThaiTon(stock, mm) {
+  if (mm.min === null && mm.max === null) return 'none';
+  if (mm.min !== null && stock < mm.min) return 'danger';
+  if (mm.max !== null && stock > mm.max) return 'warning';
+  return 'ok';
+}
+// Nhóm NVL theo mã: K-NHN = Nhôm, K-KEN = Kẽm, S- = Sơn, C- = Linh kiện
+function nhomNvl(code) {
+  const p = String(code || '').toUpperCase().split('-');
+  if (p[0] === 'K' && p[1] === 'NHN') return 'Nhôm';
+  if (p[0] === 'K' && p[1] === 'KEN') return 'Kẽm';
+  if (p[0] === 'S') return 'Sơn';
+  if (p[0] === 'C') return 'Linh kiện';
+  return 'Khác';
+}
 
 /* ==========================================================================
  * TAB TỔNG QUAN
  * ========================================================================== */
-let ovLoc = '';
+let ovLoc = '', ovNhom = '';
 function renderOverview() {
   const container = $('overview-grid');
   if (!DB.materials.length) {
     container.innerHTML = '<div class="alert alert-warn">Chưa có mã NVL nào trong danh mục. Vào tab "Danh mục NVL" để thêm.</div>';
     return;
   }
-  const NHAN = { danger: '⚠ Thấp', warning: '⚠ Cao', ok: '✓ Ổn', none: 'Chưa có KH' };
-  const THU_TU = { danger: 0, warning: 1, none: 2, ok: 3 };
+  const NHAN = { danger: '⚠ Thấp', warning: '⚠ Cao', ok: '✓ Ổn', none: 'Chưa đặt' };
+  const THU_TU = { danger: 0, warning: 1, ok: 2, none: 3 };
   const gdCuoi = {};
   DB.transactions.forEach(t => { if (!gdCuoi[t.ma_nvl] || t.ngay > gdCuoi[t.ma_nvl]) gdCuoi[t.ma_nvl] = t.ngay; });
-  const rows = DB.materials.map(m => {
+  const tatCa = DB.materials.map(m => {
     const code = m.ma_nvl;
     const stock = getCurrentStock(code);
-    const coKH = !!DB.plan[code];
-    const planToday = getPlanTodayForMaterial(code);
-    const bw = getBeRong(code);
-    const lsl = Math.max(0, planToday - bw);
-    const usl = planToday + bw;
-    let st = 'ok';
-    if (!coKH) st = 'none';
-    else if (stock < lsl) st = 'danger';
-    else if (stock > usl) st = 'warning';
-    return { code, ten: m.ten_nvl || '', stock, coKH, planToday, lsl, usl, st, gd: gdCuoi[code] || '' };
+    const mm = getMinMax(code);
+    return { code, ten: m.ten_nvl || '', dvt: m.dvt || 'kg', nhom: nhomNvl(code), stock, min: mm.min, max: mm.max,
+             st: trangThaiTon(stock, mm), gd: gdCuoi[code] || '' };
   }).sort((a, b) => (THU_TU[a.st] - THU_TU[b.st]) || a.code.localeCompare(b.code));
+
+  // Lọc nhanh theo nhóm (Nhôm/Kẽm/Sơn/Linh kiện) — vẽ vào ô #ovNhom cạnh ô tìm
+  const demNhom = {};
+  tatCa.forEach(r => { demNhom[r.nhom] = (demNhom[r.nhom] || 0) + 1; });
+  if (ovNhom && !demNhom[ovNhom]) ovNhom = '';
+  const chipNhom = (k, nhan, n) => '<button type="button" class="ov-chip' + (ovNhom === k ? ' on' : '') + '" data-nhom="' + esc(k) + '">' + esc(nhan) + '<b>' + n + '</b></button>';
+  $('ovNhom').innerHTML = chipNhom('', 'Tất cả', tatCa.length) +
+    ['Nhôm', 'Kẽm', 'Sơn', 'Linh kiện', 'Khác'].filter(k => demNhom[k]).map(k => chipNhom(k, k, demNhom[k])).join('');
+  $('ovNhom').querySelectorAll('.ov-chip').forEach(b => b.onclick = () => { ovNhom = b.dataset.nhom; renderOverview(); });
+
+  const tim = ($('ovTim').value || '').trim().toLowerCase();
+  const rows = tatCa.filter(r => (!ovNhom || r.nhom === ovNhom) &&
+    (!tim || r.code.toLowerCase().includes(tim) || r.ten.toLowerCase().includes(tim)));
 
   const dem = { danger: 0, warning: 0, ok: 0, none: 0 };
   rows.forEach(r => dem[r.st]++);
-  if (ovLoc && !dem[ovLoc]) ovLoc = '';
   const chip = (k, nhan, n) => '<button type="button" class="ov-chip' + (ovLoc === k ? ' on' : '') + '" data-loc="' + k + '">' + nhan + '<b>' + n + '</b></button>';
   const ngayVN = d => { if (!d) return '—'; const p = String(d).slice(0, 10).split('-'); return p[2] + '/' + p[1]; };
-  const tongTon = rows.reduce((t, r) => t + r.stock, 0);
+  const hien = rows.filter(r => !ovLoc || r.st === ovLoc);
+  const oMm = v => v === null ? '—' : fmtKg(v);
 
   let html = '<div class="ov-tong">' + chip('', 'Tất cả', rows.length) +
-    (dem.danger ? chip('danger', '⚠ Thấp', dem.danger) : '') +
-    (dem.warning ? chip('warning', '⚠ Cao', dem.warning) : '') +
-    chip('ok', '✓ Ổn', dem.ok) +
-    (dem.none ? chip('none', 'Chưa có KH', dem.none) : '') + '</div>';
+    chip('danger', '⚠ Thấp', dem.danger) + chip('warning', '⚠ Cao', dem.warning) +
+    chip('ok', '✓ Ổn', dem.ok) + chip('none', 'Chưa đặt', dem.none) + '</div>';
   html += '<div class="table-scroll"><table class="data-table ov-table"><thead><tr>' +
-    '<th>Mã NVL</th><th class="so">Tồn (kg)</th><th>Trạng thái</th><th class="so">KH hôm nay</th>' +
-    '<th class="so">Chênh</th><th class="so">Min</th><th class="so">Max</th><th>GD cuối</th></tr></thead><tbody>';
-  rows.filter(r => !ovLoc || r.st === ovLoc).forEach(r => {
-    const chenh = r.stock - r.planToday;
+    '<th>Mã NVL</th><th class="so">Tồn</th><th>Trạng thái</th>' +
+    '<th class="so">Min</th><th class="so">Max</th><th>GD cuối</th></tr></thead><tbody>';
+  if (!hien.length) html += '<tr><td colspan="6" style="text-align:center;color:var(--gray);padding:1rem">Không có mã phù hợp</td></tr>';
+  hien.forEach(r => {
     html += '<tr data-ma="' + esc(r.code) + '">' +
       '<td class="ma">' + esc(r.code) + (r.ten ? '<span class="ten">' + esc(r.ten) + '</span>' : '') + '</td>' +
-      '<td class="so"><b>' + fmtKg(r.stock) + '</b></td>' +
+      '<td class="so"><b>' + fmtKg(r.stock) + '</b><span class="dv">' + esc(r.dvt) + '</span></td>' +
       '<td><span class="badge badge-' + r.st + '">' + NHAN[r.st] + '</span></td>' +
-      '<td class="so">' + (r.coKH ? fmtKg(r.planToday) : '—') + '</td>' +
-      '<td class="so ' + (!r.coKH ? '' : chenh < 0 ? 'am' : chenh > 0 ? 'duong' : '') + '">' + (r.coKH ? (chenh > 0 ? '+' : '') + fmtKg(chenh) : '—') + '</td>' +
-      '<td class="so">' + (r.coKH ? fmtKg(r.lsl) : '—') + '</td>' +
-      '<td class="so">' + (r.coKH ? fmtKg(r.usl) : '—') + '</td>' +
+      '<td class="so">' + oMm(r.min) + '</td>' +
+      '<td class="so">' + oMm(r.max) + '</td>' +
       '<td>' + ngayVN(r.gd) + '</td></tr>';
   });
-  html += '</tbody><tfoot><tr><td><b>Tổng</b></td><td class="so"><b>' + fmtKg(tongTon) + '</b></td><td colspan="6"></td></tr></tfoot></table></div>';
+  html += '</tbody></table></div>';
   container.innerHTML = html;
   container.querySelectorAll('.ov-chip').forEach(b => b.onclick = () => { ovLoc = b.dataset.loc; renderOverview(); });
   container.querySelectorAll('tbody tr[data-ma]').forEach(tr => tr.onclick = () => { currentMaterial = tr.dataset.ma; switchTab('charts'); });
@@ -898,40 +927,42 @@ function renderMaterialButtons() {
 
 function updatePlanChart() {
   if (!currentMaterial) return;
-  const plan = DB.plan[currentMaterial];
   $('chartMaterialLabel').textContent = currentMaterial;
   const infoBox = $('chartInfo');
 
-  if (!plan || !DB.planDates.length) {
-    infoBox.innerHTML = '⚠️ Chưa có dữ liệu kế hoạch cho ' + esc(currentMaterial) + '.';
-    if (planChart) { planChart.destroy(); planChart = null; }
-    return;
+  // T407: 30 ngày gần nhất (đến hôm nay) — tồn thực tế so với Min/Max cố định của mã
+  const dates = [];
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  for (let i = NGAY_BIEU_DO - 1; i >= 0; i--) {
+    const d = new Date(d0); d.setDate(d0.getDate() - i);
+    dates.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'));
   }
-
-  const planStock = plan.tonDuKien.slice();
-  const bw = getBeRong(currentMaterial);
-  const lslData = planStock.map(v => Math.max(0, v - bw));
-  const uslData = planStock.map(v => v + bw);
-  const actualStock = calculateActualStockByDate(currentMaterial, DB.planDates);
+  const mm = getMinMax(currentMaterial);
+  const minData = dates.map(() => mm.min);
+  const maxData = dates.map(() => mm.max);
+  const actualStock = calculateActualStockByDate(currentMaterial, dates);
 
   const op = DB.opening[currentMaterial];
+  let info = '';
   if (op && op.ngay_dau_ky) {
     const txCount = DB.transactions.filter(t => t.ma_nvl === currentMaterial && t.ngay >= op.ngay_dau_ky).length;
-    infoBox.innerHTML = 'Tồn đầu kỳ: <b>' + fmtKg(op.ton_dau_ky_kg) + ' kg</b> vào ngày <b>' + esc(op.ngay_dau_ky) + '</b> | ' + txCount + ' giao dịch từ đầu kỳ';
+    info = 'Đầu kỳ <b>' + fmtKg(op.ton_dau_ky_kg) + '</b> ngày <b>' + esc(op.ngay_dau_ky) + '</b> · ' + txCount + ' giao dịch';
   } else {
-    infoBox.innerHTML = '⚠️ Chưa có tồn đầu kỳ cho ' + esc(currentMaterial) + '. Vào Thiết lập → Tồn đầu kỳ để nhập.';
+    info = '⚠️ Chưa có tồn đầu kỳ — vào Thiết lập → Tồn đầu kỳ.';
   }
+  if (mm.min === null && mm.max === null) info += '<br>⚠️ Chưa đặt Min/Max — vào Thiết lập → Min / Max.';
+  else info += ' · Min <b>' + (mm.min === null ? '—' : fmtKg(mm.min)) + '</b> · Max <b>' + (mm.max === null ? '—' : fmtKg(mm.max)) + '</b>';
+  infoBox.innerHTML = info;
 
-  const labels = DB.planDates.map(d => { const dt = new Date(d); return (dt.getMonth() + 1) + '/' + dt.getDate(); });
+  const labels = dates.map(d => { const p = d.split('-'); return +p[2] + '/' + +p[1]; });
   if (planChart) planChart.destroy();
   planChart = new Chart($('planChart'), {
     type: 'line',
     data: {
       labels: labels,
       datasets: [
-        { label: 'Tồn Kế Hoạch', data: planStock, borderColor: '#999999', borderWidth: 1.5, borderDash: [3,3], tension: 0, pointRadius: 0 },
-        { label: 'Min', data: lslData, borderColor: '#E07B39', borderWidth: 1.5, borderDash: [5,5], tension: 0, pointRadius: 0 },
-        { label: 'Max', data: uslData, borderColor: '#E07B39', borderWidth: 1.5, borderDash: [5,5], tension: 0, pointRadius: 0 },
+        { label: 'Min', data: minData, borderColor: '#C62828', borderWidth: 1.5, borderDash: [5,5], tension: 0, pointRadius: 0 },
+        { label: 'Max', data: maxData, borderColor: '#E07B39', borderWidth: 1.5, borderDash: [5,5], tension: 0, pointRadius: 0 },
         { label: 'Tồn Thực Tế', data: actualStock, borderColor: '#1F4E78', backgroundColor: 'rgba(31,78,120,0.1)',
           borderWidth: 2.5, tension: 0.2, pointRadius: 4, pointBackgroundColor: '#1F4E78', pointBorderColor: 'white', pointBorderWidth: 2, spanGaps: false },
       ]
@@ -940,10 +971,10 @@ function updatePlanChart() {
       responsive: true, maintainAspectRatio: false,
       plugins: {
         legend: { display: true, position: 'bottom' },
-        tooltip: { callbacks: { label: (c) => (c.raw === null ? null : c.dataset.label + ': ' + fmtKg(c.raw) + ' kg') } }
+        tooltip: { callbacks: { label: (c) => (c.raw === null ? null : c.dataset.label + ': ' + fmtKg(c.raw)) } }
       },
       scales: {
-        y: { beginAtZero: false, title: { display: true, text: 'Tồn Kho (kg)' } },
+        y: { beginAtZero: true, title: { display: true, text: 'Tồn kho' } },
         x: { title: { display: true, text: 'Ngày' } }
       }
     }
@@ -1207,17 +1238,17 @@ function updateCartPreviewTable() {
     const current = getCurrentStock(mat);
     const delta = txType === 'IN' ? byMat[mat] : -byMat[mat];
     const after = Math.max(0, current + delta);
-    const planToday = getPlanTodayForMaterial(mat);
-    const bw = getBeRong(mat);
-    const lsl = Math.max(0, planToday - bw);
-    const usl = planToday + bw;
+    const mm = getMinMax(mat);
+    const lsl = mm.min, usl = mm.max;
+    const stTon = trangThaiTon(after, mm);
 
-    let rowBg = '', statusLabel = '<span style="color:var(--success);font-weight:700;">✓ Bình thường</span>';
-    if (after > usl) {
+    let rowBg = '', statusLabel = stTon === 'none' ? '<span style="color:var(--gray);">Chưa đặt Min/Max</span>'
+      : '<span style="color:var(--success);font-weight:700;">✓ Bình thường</span>';
+    if (stTon === 'warning') {
       rowBg = 'background:#fff3e0;';
       statusLabel = '<span style="color:#E65100;font-weight:700;">⚠ Tồn kho cao</span>';
       warnings.push({ material: mat, after: after, lsl: lsl, usl: usl, status: 'high', delta: after - usl });
-    } else if (after < lsl) {
+    } else if (stTon === 'danger') {
       rowBg = 'background:#ffebee;';
       statusLabel = '<span style="color:var(--danger);font-weight:700;">⚠ Tồn kho thấp</span>';
       warnings.push({ material: mat, after: after, lsl: lsl, usl: usl, status: 'low', delta: lsl - after });
@@ -1228,8 +1259,8 @@ function updateCartPreviewTable() {
       '<td>' + fmtKg(current) + '</td>' +
       '<td style="color:' + deltaColor + ';font-weight:700;">' + (delta > 0 ? '+' : '') + fmtKg(delta) + '</td>' +
       '<td style="color:var(--primary);font-weight:700;">' + fmtKg(after) + '</td>' +
-      '<td style="font-size:.85rem;color:var(--gray);">' + fmtKg(lsl) + '</td>' +
-      '<td style="font-size:.85rem;color:var(--gray);">' + fmtKg(usl) + '</td>' +
+      '<td style="font-size:.85rem;color:var(--gray);">' + (lsl === null ? '—' : fmtKg(lsl)) + '</td>' +
+      '<td style="font-size:.85rem;color:var(--gray);">' + (usl === null ? '—' : fmtKg(usl)) + '</td>' +
       '<td>' + statusLabel + '</td></tr>';
   });
   tbody.innerHTML = html;
@@ -1258,7 +1289,7 @@ async function submitCartTransaction() {
   let msg = 'Sẽ ' + typeText + ' kho ' + validItems.length + ' pallet.';
   if (fifoWarns) msg += '\n\n⚠️ FIFO: có ' + fifoWarns + ' pallet còn pallet cũ hơn chưa xuất.';
   if (currentPlanWarnings.length) {
-    msg += '\n\n⚠️ CẢNH BÁO KẾ HOẠCH: ' + currentPlanWarnings.length + ' mã sẽ VƯỢT NGOÀI kế hoạch sau giao dịch:';
+    msg += '\n\n⚠️ CẢNH BÁO: ' + currentPlanWarnings.length + ' mã sẽ NGOÀI Min/Max sau giao dịch:';
     currentPlanWarnings.forEach(w => {
       msg += w.status === 'high'
         ? ('\n  • ' + w.material + ': Tồn dự kiến ' + fmtKg(w.after) + ' kg > Max ' + fmtKg(w.usl) + ' kg (vượt +' + fmtKg(w.delta) + ')')
@@ -1299,17 +1330,16 @@ async function submitCartTransaction() {
     const post = [];
     affected.forEach(mat => {
       const cur = getCurrentStock(mat);
-      const planToday = getPlanTodayForMaterial(mat);
-      const bw = getBeRong(mat);
-      const lsl = Math.max(0, planToday - bw), usl = planToday + bw;
-      if (cur > usl) post.push({ material: mat, current: cur, usl: usl, lsl: lsl, status: 'high', delta: cur - usl });
-      else if (cur < lsl) post.push({ material: mat, current: cur, usl: usl, lsl: lsl, status: 'low', delta: lsl - cur });
+      const mm = getMinMax(mat);
+      const lsl = mm.min, usl = mm.max, stTon = trangThaiTon(cur, mm);
+      if (stTon === 'warning') post.push({ material: mat, current: cur, usl: usl, lsl: lsl, status: 'high', delta: cur - usl });
+      else if (stTon === 'danger') post.push({ material: mat, current: cur, usl: usl, lsl: lsl, status: 'low', delta: lsl - cur });
     });
 
     let done = '✓ Ghi nhận ' + result.processedCount + ' giao dịch ' + typeText + ' thành công!';
     if (result.errors && result.errors.length) done += '\n\n⚠️ Một số pallet có lỗi:\n' + result.errors.join('\n');
     if (post.length) {
-      done += '\n\n⚠️ CẢNH BÁO: ' + post.length + ' mã đang lệch kế hoạch:';
+      done += '\n\n⚠️ CẢNH BÁO: ' + post.length + ' mã đang ngoài Min/Max:';
       post.forEach(w => {
         done += w.status === 'high'
           ? ('\n  • ' + w.material + ': Tồn ' + fmtKg(w.current) + ' kg > Max ' + fmtKg(w.usl) + ' kg (vượt +' + fmtKg(w.delta) + ')')
@@ -1567,35 +1597,42 @@ async function saveOpening(code) {
 /* ==========================================================================
  * TAB CÀI ĐẶT (RPC nvl_update_settings)
  * ========================================================================== */
+// T407: mỗi mã 2 số Min / Max (RPC nvl_update_min_max). Để trống = chưa đặt.
 function renderSettingsTable() {
   const tbody = $('settingsTable');
   tbody.innerHTML = '';
+  const oNhap = (id, v) => '<input type="number" id="' + id + '" value="' + (v === null ? '' : v) + '" step="any" min="0" inputmode="decimal" style="width:110px;padding:.4rem;border:1px solid var(--border);border-radius:4px;">';
   DB.materials.forEach(m => {
     const code = m.ma_nvl;
+    const mm = getMinMax(code);
     const row = document.createElement('tr');
     row.innerHTML =
-      '<td><strong>' + esc(code) + '</strong></td>' +
-      '<td><input type="number" id="setting-' + esc(code) + '" value="' + getBeRong(code) + '" step="1" min="0" style="width:140px;padding:.4rem;border:1px solid var(--border);border-radius:4px;"></td>' +
+      '<td><strong>' + esc(code) + '</strong>' + (m.ten_nvl ? '<div style="font-size:11px;color:var(--gray)">' + esc(m.ten_nvl) + '</div>' : '') + '</td>' +
+      '<td>' + oNhap('setMin-' + esc(code), mm.min) + '</td>' +
+      '<td>' + oNhap('setMax-' + esc(code), mm.max) + '</td>' +
+      '<td style="color:var(--gray)">' + esc(m.dvt || 'kg') + '</td>' +
       '<td><button class="btn-primary" style="padding:.4rem .8rem;font-size:.85rem;" onclick="saveOneSetting(\'' + esc(code) + '\')">Lưu</button></td>';
     tbody.appendChild(row);
   });
 }
 
 async function saveOneSetting(code) {
-  const width = parseFloat($('setting-' + code).value);
-  if (isNaN(width) || width <= 0) { alert('Bề rộng phải > 0'); return; }
+  const doc = id => { const s = $(id).value.trim(); return s === '' ? null : parseFloat(s); };
+  const vMin = doc('setMin-' + code), vMax = doc('setMax-' + code);
+  if ((vMin !== null && (isNaN(vMin) || vMin < 0)) || (vMax !== null && (isNaN(vMax) || vMax < 0))) { alert('Min/Max phải là số ≥ 0'); return; }
+  if (vMin !== null && vMax !== null && vMin > vMax) { alert('Min phải ≤ Max'); return; }
   const user = await requireLoginOrRedirect();
   if (user === null) return;
   showLoading(true);
   try {
-    const res = await sb.rpc('nvl_update_settings', { p_ma_nvl: code, p_be_rong_kg: width, p_user: user });
+    const res = await sb.rpc('nvl_update_min_max', { p_ma_nvl: code, p_min_kg: vMin, p_max_kg: vMax, p_user: user });
     const err = rpcError(res);
     if (err) throw new Error(err);
-    DB.settings[code] = width;
+    DB.settings[code] = { min: vMin, max: vMax };
     renderOverview();
     if (planChart) updatePlanChart();
     setSyncStatus('ok', '✓ ' + new Date().toLocaleTimeString('vi-VN', { hour12: false }));
-    alert('✓ Đã lưu bề rộng ' + code + ' = ' + fmtKg(width) + ' kg');
+    showToast('✓ Đã lưu ' + code);
   } catch (e) { alert('Lỗi: ' + e.message); }
   finally { showLoading(false); }
 }
@@ -2139,7 +2176,9 @@ document.addEventListener('click', e => {
 });
 
 $('btnReload').addEventListener('click', loadAllData);
+$('ovTim').addEventListener('input', renderOverview);
 $('btnReloadPlan').addEventListener('click', loadAllData);
+if (BAT_KH_NHAP) $('tabBtnPlanNhap').hidden = false;
 $('btnOpenScanner').addEventListener('click', openFullscreenScanner);
 $('btnCloseScanner').addEventListener('click', closeFullscreenScanner);
 $('btnFlipCamera').addEventListener('click', fsFlipCamera);
