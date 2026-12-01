@@ -683,9 +683,8 @@ body{padding-top:var(--navbar-h)}
     try {
       email = await MesAuth.getCurrentUserEmail();
       if (email) {
-        identity = await MesAuth.getCurrentUserIdentity();
-        const session = await MesAuth.getSession();
-        const { data: myRow } = await sb.from('user_roles').select('role').eq('user_id', session.user.id).maybeSingle();
+        const [idt, myRow] = await Promise.all([MesAuth.getCurrentUserIdentity(), MesAuth.getMyRow()]);
+        identity = idt;
         if (myRow) {
           if (myRow.role === 'admin') {
             document.getElementById('mnbGroups').innerHTML = groupsHtml(MENU.concat([ADMIN_MENU]), cur) + '<div class="mnb-auth-mobile" id="mnbAuthMobile"></div>';

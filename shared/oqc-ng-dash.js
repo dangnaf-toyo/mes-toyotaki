@@ -150,7 +150,7 @@
       try {
         const s = await MesAuth.getSession();
         if (!s) return;
-        const { data } = await sb.from('user_roles').select('role').eq('user_id', s.user.id).maybeSingle();
+        const data = await MesAuth.getMyRow();
         st.canEdit = !!data && ['admin', 'qc_manager'].includes(data.role);
       } catch (e) { st.canEdit = false; }
     }

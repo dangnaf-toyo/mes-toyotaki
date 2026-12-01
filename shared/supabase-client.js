@@ -4,7 +4,7 @@
  * (Giai đoạn "bỏ Google" — thay Apps Script làm giao diện).
  *
  * Cách dùng: nhúng supabase-js từ CDN TRƯỚC file này, rồi nhúng file này:
- *   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+ *   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
  *   <script src="../shared/supabase-client.js"></script>
  *
  * Sau đó dùng biến toàn cục `sb` (client) và các hàm `MesAuth.*` bên dưới.
@@ -193,11 +193,34 @@ const MesAuth = {
    * nếu tài khoản chưa khai đủ 2 trường. Cache theo user_id trong phiên
    * trang để khỏi query lại mỗi lần gọi.
    */
+  /**
+   * Dòng user_roles của người đang đăng nhập (role, username, full_name, email,
+   * bo_phan_phu_trach, chuc_danh) — tra 1 LẦN mỗi trang: cache bằng Promise
+   * nên navbar + trang gọi đồng thời cũng chỉ 1 lượt mạng (T413). Trả null nếu
+   * chưa đăng nhập / chưa có dòng / lỗi (lỗi thì bỏ cache để lần sau thử lại).
+   */
+  async getMyRow() {
+    const session = await this.getSession();
+    if (!session) return null;
+    const uid = session.user.id;
+    if (!this._rowCache || this._rowCache.userId !== uid) {
+      const p = sb.from('user_roles')
+        .select('user_id,email,full_name,role,username,bo_phan_phu_trach,chuc_danh')
+        .eq('user_id', uid).maybeSingle()
+        .then(({ data, error }) => {
+          if (error) { if (this._rowCache && this._rowCache.p === p) this._rowCache = null; return null; }
+          return data || null;
+        });
+      this._rowCache = { userId: uid, p };
+    }
+    return this._rowCache.p;
+  },
+
   async getCurrentUserIdentity() {
     const session = await this.getSession();
     if (!session) return null;
     if (this._identityCache && this._identityCache.userId === session.user.id) return this._identityCache.text;
-    const { data } = await sb.from('user_roles').select('username,full_name,email').eq('user_id', session.user.id).maybeSingle();
+    const data = await this.getMyRow();
     const username = data && data.username ? data.username.trim() : '';
     const fullName = data && data.full_name ? data.full_name.trim() : '';
     const text = (username && fullName) ? (username + '_' + fullName)
