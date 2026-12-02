@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { PGlite } = require(process.env.MES_PGLITE_PATH || "@electric-sql/pglite");
 const schema = fs.readFileSync("supabase/migration_phase_ncp_multi_issue_staging.sql","utf8");
+const catalogMigration = fs.readFileSync("supabase/migration_phase_ncp_entry_catalogs.sql","utf8");
 const ids = {
   qc:"10000000-0000-0000-0000-000000000001", named:"10000000-0000-0000-0000-000000000002",
   handling:"10000000-0000-0000-0000-000000000003", outsider:"10000000-0000-0000-0000-000000000004",
@@ -18,6 +19,22 @@ const ids = {
       grant usage on schema auth to authenticated;
       create table user_roles(user_id uuid primary key, username text, full_name text, role text);
       create table master_employees(user_id uuid, ma_nv text, ten_nhan_vien text);
+      create table master_products(ma_sp text primary key, ten_sp text, ma_sp_khach_hang text, ma_khach_hang text, ten_khach_hang text);
+      insert into master_products values ('QA-A1','Thân máy A1','MODEL-A1','KH-A','Khách A'),
+        ('QA-A2','Thân máy A2','MODEL-A2','KH-A','Khách A'),
+        ('QA-B1','Thân máy B1','MODEL-B1','KH-B','Khách B'),
+        ('QA-NONE','Sản phẩm chưa có khách','MODEL-NONE',null,null);
+      create table quality_defect_catalog(code text primary key, ma_loi text, label text, processes text[], is_active boolean, sort_order int);
+      insert into quality_defect_catalog values ('b03','B03','B03 Sứt mẻ',array['IQC','OQC'],true,1),
+        ('z99','Z99','Z99 Khác',array['IQC','OQC'],true,999), ('hidden','X01','Lỗi cũ',array['OQC'],false,2);
+      grant select on master_products,quality_defect_catalog to authenticated;
+      create function nvl_pdc_ds_bo_phan() returns text[] language sql as
+        $$ select array['Đúc','Bavia - Đánh bóng','Gia công - Sơn','Kỹ thuật','QC','Thiết bị'] $$;
+      create function bp_cong_doan(unit text) returns text[] language sql as $$
+        select case unit when 'Đúc' then array['Đúc','Bảo dưỡng khuôn']
+         when 'Bavia - Đánh bóng' then array['Bavia','Đánh bóng']
+         when 'Gia công - Sơn' then array['Gia Công','Cắt viền','Đánh bóng Kẽm','Sơn']
+         when 'QC' then array['QC','IQC','IPQC','OQC'] else array[unit] end $$;
       create table duc_ncp(id_ncp text primary key,trang_thai text);
       create function has_role(variadic names text[]) returns boolean language sql stable as
         $$ select exists(select 1 from user_roles where user_id=auth.uid() and role=any(names)) $$;
@@ -47,7 +64,9 @@ const ids = {
         ('${ids.outsider}','EMP003','Người khác','cong_nhan');
     `);
     await db.exec(schema);
-    await db.exec(schema); // T431: migration chạy lại được
+    await db.exec(schema); // Bản đã phát hành chạy lại được.
+    await db.exec(catalogMigration);
+    await db.exec(catalogMigration);
     assert.equal((await db.query("select count(*)::int n from cron.jobs where name='ncp_m_nhac_han'")).rows[0].n,1);
     const run = async (sql,params=[]) => (await db.query(sql,params)).rows;
     const be = async uid => {
@@ -127,6 +146,29 @@ const ids = {
     assert.equal(await action(9,"submit",answer),10);
     await be("");
     assert.equal((await run("select ncp_m_remind() n"))[0].n,0);
+    await be(ids.qc);
+    const departments = (await run("select ncp_m_departments() as names"))[0].names;
+    for (const name of ["Kỹ thuật","Cắt viền","Bảo dưỡng khuôn","Đánh bóng Kẽm","Đóng gói"]) assert.ok(departments.includes(name));
+    const external = { source:"Khách hàng" };
+    const established = (code,model) => ({ title:"Lỗi thử",products:[{code,model}],departments:["Cắt viền"] });
+    const request = () => require("node:crypto").randomUUID();
+    const makeCase = (issues,payload = external) => run("select ncp_m_create($1,$2,$3) as id",[request(),payload,JSON.stringify(issues)]);
+    await assert.rejects(() => makeCase([established("QA-A1"),established("QA-B1")]),/cùng một khách hàng/);
+    await assert.rejects(() => makeCase([established("QA-A1")],{ ...external,customer:"Khách B" }),/không khớp/);
+    const [{id:linked}] = await makeCase([established("MODEL-A1"),established("QA-A2")]);
+    const linkedCase = (await run("select customer,version from ncp_m_case where id=$1",[linked]))[0];
+    assert.equal(linkedCase.customer,"Khách A");
+    await assert.rejects(() => run("select ncp_m_update_case($1,$2)",[linked,{ ...external,customer:"Khách B",version:linkedCase.version }]),/không khớp/);
+    await assert.rejects(() => run("select ncp_m_write_issue($1,null,$2)",[linked,established("QA-B1")]),/cùng một khách hàng/);
+    const [{id:manual}] = await makeCase([established("FREE-NOT-IN-MES"),established("QA-NONE")],{...external,customer:"Khách nhập tay"});
+    assert.equal((await run("select customer from ncp_m_case where id=$1",[manual]))[0].customer,"Khách nhập tay");
+    await makeCase([{title:"Không model"}],{...external,customer:"Khách không model"});
+    await makeCase([established("QA-A1"),established("QA-B1")],{source:"Nội bộ"});
+    assert.equal((await run("select count(*)::int as n from master_products"))[0].n,4);
+    await be("");
+    const count = (await run("select count(*)::int as n from ncp_m_issue"))[0].n;
+    await db.exec(catalogMigration);
+    assert.equal((await run("select count(*)::int as n from ncp_m_issue"))[0].n,count);
     console.log("PASS NCP PostgreSQL: transaction and retry, assignments, RLS and photo scope, optional quantities, approvals, history, cron and reminder deduplication.");
   } finally {
     await db.close();
