@@ -5,7 +5,7 @@ const ids = {
   qc:"10000000-0000-0000-0000-000000000001", named:"10000000-0000-0000-0000-000000000002",
   handling:"10000000-0000-0000-0000-000000000003", outsider:"10000000-0000-0000-0000-000000000004",
 };
-const tables = new Set(["ncp_m_case","ncp_m_issue","ncp_m_event","ncp_m_settings","user_roles","cv_thong_bao"]);
+const tables = new Set(["ncp_m_case","ncp_m_issue","ncp_m_event","ncp_m_settings","user_roles","cv_thong_bao","duc_ncp_theo_doi"]);
 const procedures = new Set(["ncp_m_manager","ncp_m_open_role","ncp_m_people","ncp_m_create","ncp_m_update_case","ncp_m_write_issue","ncp_m_work","ncp_m_save_settings"]);
 const ident = key => {
   if (typeof key !== "string" || !/^[a-z_][a-z0-9_]*$/.test(key)) throw new Error("Invalid fixture field.");
@@ -18,6 +18,17 @@ async function fixture() {
   await db.exec(fs.readFileSync("supabase/migration_phase_ncp_multi_issue_staging.sql","utf8"));
   await db.exec("alter table cv_thong_bao add column created_at timestamptz default now(); grant select on user_roles,cv_thong_bao to authenticated;");
   await db.exec("alter table cv_thong_bao enable row level security; create policy mine on cv_thong_bao for select to authenticated using (nguoi_nhan=auth.uid());");
+  await db.exec(`
+    create view duc_ncp_theo_doi as
+    select 'NCP-OLD-' || lpad(i::text,3,'0') as id_ncp, 'dong'::text as trang_thai,
+      'da_duyet'::text as rc_trang_thai_duyet, 'hoan_thanh'::text as trang_thai_han,
+      date '2026-08-05' as ngay_tao, 'Khách lịch sử'::text as source_customer_name,
+      'customer'::text as source_type, 'Bavia'::text as source_department,
+      'LEG-' || i as ma_sp, 'Sản phẩm cũ'::text as ten_sp,
+      case when i=25 then 'Mép hàn rộng' else 'Lỗi đã đóng' end as mo_ta_loi
+    from generate_series(1,25) i;
+    grant select on duc_ncp_theo_doi to authenticated;
+  `);
   const files = new Map();
   let queue = Promise.resolve();
   const bridge = async (uid,request) => {
