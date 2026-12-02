@@ -9,7 +9,7 @@ const offline = !profilePath;
 const origin = offline ? "https://mes.test" : "https://mes-toyotaki.dangnaf.workers.dev";
 const stageRef = "jcjbleugnclzsghfpmvk";
 const appUrl = origin + "/qc-manager?tab=ncp";
-const screenshots = ".review/ncp-quality";
+const screenshots = ".review/ncp-quality-compact";
 let db, accounts;
 
 async function choose(root,group,uid) {
@@ -48,7 +48,7 @@ async function browserPage(browser,account,mobile = false) {
   });
   await page.goto(appUrl,{ waitUntil:"domcontentloaded" });
   await page.getByRole("button",{ name:"Danh sách phiếu",exact:true }).waitFor();
-  await page.locator("#ncp-quality [data-filter]").waitFor({timeout:35000});
+  await page.locator("#ncp-quality [data-search]").waitFor({timeout:35000});
   return page;
 }
 const capture = (page,file) => page.screenshot({path:screenshots + "/" + file + ".png",fullPage:true});
@@ -66,16 +66,23 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     const qc = await browserPage(browser,accounts.qc);
     await qc.getByRole("button",{name:"Mở phiếu mới",exact:true}).click();
     const form = qc.locator("form[data-create]");
-    await form.locator('[name="customer"]').fill("Khách hàng kiểm thử NCP");
+    assert.equal(await form.locator('[name="customer"]').isVisible(),false);
     await form.locator('[name="source"]').selectOption("Khách hàng");
-    await form.locator('[name="reference"]').fill(accounts.reference);
+    await form.locator('[name="customer"]').fill("Khách hàng kiểm thử NCP");
+    const supplements = form.locator("[data-case-supplement]");
+    assert.equal(await supplements.getAttribute("open"),null);
+    await supplements.locator(":scope > summary").click();
+    await supplements.locator('[name="reference"]').fill(accounts.reference);
     await choose(form,"caseHandlers",accounts.handler.uid);
     const first = form.locator("[data-new-issue]").first();
+    const firstExtra = form.locator("[data-extra-for]").first();
     await first.locator('[name="title"]').fill("Bao bì thiếu nhãn");
     await choose(first,"departments","QC");
     await choose(first,"departments","Đóng gói");
-    await choose(first,"related_departments","Thiết bị");
-    await choose(first,"responders",accounts.responder.uid);
+    await firstExtra.locator(":scope > summary").click();
+    await choose(firstExtra,"related_departments","Thiết bị");
+    await firstExtra.locator("[data-assignment] > summary").click();
+    await choose(firstExtra,"responders",accounts.responder.uid);
     const image = await qc.evaluate(() => {
       const c = document.createElement("canvas");
       c.width=110;c.height=70;
@@ -86,16 +93,37 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     await first.locator("[data-files]").setInputFiles({name:"qa.png",mimeType:"image/png",buffer:Buffer.from(image,"base64")});
     await form.getByRole("button",{name:"+ Thêm vấn đề",exact:true}).click();
     const second = form.locator("[data-new-issue]").last();
+    const secondExtra = form.locator("[data-extra-for]").last();
     await second.locator('[name="title"]').fill("Bavia tại mặt A");
     await second.locator('[name="code"]').fill("QA-FREE-002");
+    assert.equal(await second.locator("[data-product]").count(),1);
+    await second.getByRole("button",{name:"+ Sản phẩm/model",exact:true}).click();
+    assert.equal(await second.locator("[data-product]").count(),2);
+    await second.locator("[data-product]").last().getByRole("button",{name:"Bỏ sản phẩm",exact:true}).click();
+    await second.locator("[data-product-extra] > summary").click();
     await second.locator('[name="name"]').fill("Sản phẩm không tạo trong danh mục");
     await second.locator('[name="model"]').fill("QA-MOD-002");
-    await second.locator('[name="suspect_qty"]').fill("0");
-    await second.locator('[name="reference_ng_qty"]').fill("0");
+    await secondExtra.locator(":scope > summary").click();
+    await secondExtra.locator('[name="suspect_qty"]').fill("0");
+    await secondExtra.locator('[name="reference_ng_qty"]').fill("0");
     await second.locator('[name="due_on"]').fill(m.addDays(m.date(new Date()),3));
     await choose(second,"departments","Đúc");
     await choose(second,"departments","Bavia");
-    await choose(second,"responders",accounts.qc.uid);
+    await secondExtra.locator("[data-assignment] > summary").click();
+    await choose(secondExtra,"responders",accounts.qc.uid);
+    await second.getByRole("button",{name:"Sao chép",exact:true}).click();
+    assert.equal(await form.locator("[data-new-issue]").count(),3);
+    assert.equal(await form.locator("[data-extra-for]").last().locator('[name="suspect_qty"]').inputValue(),"0");
+    await form.locator("[data-new-issue]").last().getByRole("button",{name:"Xóa dòng",exact:true}).click();
+    await second.locator("[data-product-extra] > summary").click();
+    await supplements.locator(":scope > summary").click();
+    assert.match(await supplements.locator(":scope > summary").textContent(),/2 vấn đề có bổ sung/);
+    if (offline) {
+      await qc.setViewportSize({width:390,height:844});
+      assert.ok(await form.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      await capture(qc,"01-mo-phieu-mobile");
+      await qc.setViewportSize({width:1440,height:1000});
+    }
     await capture(qc,"01-mo-phieu");
     await form.getByRole("button",{name:"Lưu phiếu",exact:true}).click();
     const dialog = qc.locator("#ncp-quality-dialog[open]");
@@ -157,16 +185,61 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     await pendingIssue(handler).locator("summary").first().getByText("Chưa trả lời",{exact:true}).waitFor();
     await qc.goto(appUrl);
     await qc.getByRole("button",{name:"Danh sách phiếu",exact:true}).click();
-    const filter = qc.locator("#ncp-quality [data-filter]");
-    await filter.locator('[name="q"]').fill(ticket.number);
-    await filter.getByRole("button",{name:"Áp dụng"}).click();
+    const filters = qc.locator("#ncp-quality [data-filter]");
+    const query = qc.getByRole("searchbox",{name:"Tìm phiếu NCP",exact:true});
+    const results = qc.locator("#ncp-quality [data-results]");
+    assert.equal(await filters.isVisible(),false);
+    assert.equal(await query.getAttribute("placeholder"),"Tìm số phiếu, model, ngày, tên lỗi...");
+    if (offline) {
+      assert.equal(await results.getByRole("row").count(),21);
+      assert.equal(await results.getByRole("link",{name:"NCP-OLD-025",exact:true}).count(),0);
+      await query.fill("Mep HAN rong 05/08/2026");
+      await results.getByRole("link",{name:"NCP-OLD-025",exact:true}).waitFor();
+      assert.equal(await results.getByRole("row").count(),2);
+    }
+    await query.fill("qa-mod BAVIA " + m.date(new Date()));
+    await query.press("Enter");
+    await results.getByRole("button",{name:ticket.number,exact:true}).waitFor();
+    assert.equal(await query.evaluate(input=>document.activeElement===input),true);
+    await qc.getByRole("button",{name:"Bộ lọc",exact:true}).click();
+    await filters.locator('[name="source"]').selectOption("Khách hàng");
+    await filters.locator('[name="department"]').selectOption("Đúc");
+    await filters.getByRole("button",{name:"Áp dụng"}).click();
+    assert.equal(await filters.isVisible(),false);
+    assert.equal(await qc.locator("[data-active-filters] button").count(),2);
+    await qc.getByRole("button",{name:"Xóa lọc Bộ phận: Đúc",exact:true}).click();
+    assert.equal(await qc.locator("[data-active-filters] button").count(),1);
+    await qc.getByRole("button",{name:"Xóa nội dung tìm kiếm",exact:true}).click();
+    assert.equal(await query.inputValue(),"");
+    await query.fill(ticket.number);
+    await query.press("Enter");
     assert.equal(await qc.locator("#ncp-quality tbody tr").count(),1);
     assert.match(await qc.locator("#ncp-quality tbody").textContent(),/1\/2/);
     await capture(qc,"03-danh-sach-tim-kiem");
     await qc.getByRole("button",{name:"Dashboard NCP",exact:true}).click();
-    await qc.locator("#ncp-quality .nqm-metric").first().waitFor();
+    const kpis = qc.locator("#ncp-quality .nqm-metric:visible");
+    assert.deepEqual(await kpis.locator("span").allTextContents(),
+      ["Tổng phiếu","Tổng vấn đề","Chưa trả lời","Đang xử lý","Hoàn thành","Quá hạn"]);
+    assert.deepEqual(await kpis.locator("b").allTextContents(),["1","2","1","0","1","0"]);
+    assert.equal(await qc.locator(".nqm-department-item").count(),7);
+    assert.equal(await qc.locator(".nqm-month-item").count(),6);
+    assert.equal(await qc.locator("[data-dashboard-more]").getAttribute("open"),null);
     await capture(qc,"04-dashboard-thang");
-    await qc.locator("#ncp-quality .nqm-metric").filter({hasText:"Vấn đề phát sinh"}).click();
+    if (offline) {
+      await qc.setViewportSize({width:390,height:844});
+      assert.ok(await qc.locator(".nqm-dashboard-charts").evaluate(el=>el.scrollWidth<=el.clientWidth));
+      await capture(qc,"04-dashboard-mobile");
+      await qc.setViewportSize({width:1440,height:1000});
+      const month = qc.locator("[data-report-month]");
+      const originalMonth = await month.inputValue();
+      await month.fill("2020-01");
+      assert.equal(await qc.locator(".nqm-empty",{hasText:"Chưa có dữ liệu"}).count(),2);
+      await month.fill(originalMonth);
+    }
+    await qc.locator("[data-dashboard-more] > summary").click();
+    await qc.getByRole("button",{name:/Tỷ lệ hoàn thành/}).waitFor();
+    await qc.locator("[data-dashboard-more] > summary").click();
+    await kpis.filter({hasText:"Tổng vấn đề"}).click();
     await qc.getByRole("button",{name:ticket.number,exact:true}).waitFor();
     await responder.goto(origin + "/thong-bao.html");
     await responder.getByText(/Bạn được phân công trả lời nguyên nhân và đối sách/).first().waitFor({timeout:35000});
