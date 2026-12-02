@@ -1489,8 +1489,8 @@ async function loadMasterData(){
     sb.from('master_machines').select('ma_may,kanban').or('bo_phan.eq.Đúc,bo_phan.is.null'),
     sb.from('master_products').select('ma_sp,ten_sp,cavity,cycle_time_s,so_khuon'),
     sb.from('master_employees').select('ten_nhan_vien,chuc_danh,bo_phan'),
-    sb.from('duc_shot_khuon').select('*'),
-    loadMoldBd(),
+    dungChung_('khuon', () => Promise.resolve(sb.from('duc_shot_khuon').select('*'))),   // T417
+    dungChung_('moldBd', loadMoldBd),
   ]);
   for (const r of [mMachines, mProducts, mEmployees, mMolds]) {
     if (r.error) throw new Error('Không tải được danh mục: ' + r.error.message);
@@ -2071,10 +2071,10 @@ async function fetchShiftState(){
   const [liteRes, baoCaoRes, qMolds, qIssues, qIpqc, , qTaiPhat, qMoThem] = await Promise.all([
     sb.from('duc_ca_hien_tai').select('*'),
     sbTaiHet(() => sb.from('duc_bao_cao_ca').select('ngay,ca').order('id_bao_cao')),
-    sb.from('duc_shot_khuon').select('*'),
+    dungChung_('khuon', () => Promise.resolve(sb.from('duc_shot_khuon').select('*'))),   // T417
     sbTaiHet(() => sb.from('duc_van_de_khuon').select('*').neq('trang_thai', 'Đã đóng').order('id_van_de')),
     sb.rpc('duc_get_ipqc_due_by_id_dong'),
-    loadMoldBd(),
+    dungChung_('moldBd', loadMoldBd),
     sb.rpc('duc_su_co_cho_xn_tai_phat'),   // T405
     sb.from('duc_su_co_mo_them').select('*').order('gio_phat_sinh'),   // T178
     state.ctMoc === undefined ? taiCtMoc_().catch(() => {}) : null,   // T415: trước đây gọi nối tiếp trong taiCanThiep
@@ -3134,6 +3134,15 @@ function moldNgungSx(maKhuon){
 // T100: chỉ khuôn bảo dưỡng ĐẠT mới lên máy được (trigger duc_ca_hien_tai chặn ở
 // server). Khuôn chạy tiếp trên cùng máy (đang có dòng ca / có tem, sự cố cùng
 // máy trong 1 ngày gần nhất) không bị chặn; QLBP Đúc / admin "Cho phép chạy tạm".
+// T417: loadMasterData + fetchShiftState chạy song song lúc mở trang cùng đọc
+// duc_shot_khuon + trạng thái BD khuôn → dùng chung 1 lượt gọi (trong 3 giây).
+const _dungChung = {};
+function dungChung_(k, fn){
+  const c = _dungChung[k];
+  if (c && Date.now() - c.t < 3000) return c.p;
+  const p = fn(); _dungChung[k] = { t: Date.now(), p };
+  return p;
+}
 async function loadMoldBd(){
   const { data, error } = await sb.rpc('duc_khuon_ds_trang_thai_bd');
   if (!error && data) state.moldBd = { bat: !!data.bat, khuon: data.khuon || {} };
