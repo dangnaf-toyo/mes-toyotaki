@@ -1,6 +1,6 @@
 /* Multiple countermeasures per NCP. All identity and timestamps are assigned by the server. */
 const NcpDoiSachBoard = (() => {
-  const host = document.getElementById("tab-ncp") || document.querySelector(".app");
+  const host = document.getElementById("ncp-legacy") || document.getElementById("tab-ncp") || document.querySelector(".app");
   if (!host) return;
   const current = new URLSearchParams(location.search).get("id");
   const E = (value) =>
