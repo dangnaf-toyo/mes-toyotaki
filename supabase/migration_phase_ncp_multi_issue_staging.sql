@@ -1,3 +1,4 @@
+-- Đã chạy STAGING (đồng đội) + PROD 02/12/2026 (T430, chia 5 lượt, không kèm begin/commit). CHƯA chạy lại được (create không if not exists).
 -- Additive. Existing duc_ncp, its storage, RPCs and reminder job are unchanged.
 begin;
 
