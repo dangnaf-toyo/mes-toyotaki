@@ -120,7 +120,7 @@
           <label for="thang" style="margin:0">Tháng</label><select id="thang"></select>
           <span class="tip" title="Dự báo × quy trình từng mã. SL qua bước = dự báo ÷ (1 − NG%) của bước đó và các bước sau. Bước có máy: giờ máy = SL × CT ÷ 3600, chia đều cho các máy được chạy; máy cần = giờ máy ÷ giờ 1 máy/tháng; người/ca = máy cần × người/máy. Bước tay: người/ca = giờ công ÷ giờ 1 người/tháng. Giờ 1 máy/tháng = số ca × giờ/ca × ngày × hiệu suất.">ⓘ</span>
           <a id="lnk-fc" href="forecast-san-luong.html">Dự báo →</a>
-          <a href="quan-ly-danh-muc.html?tab=qt">Quy trình SP →</a>
+          <a href="quan-ly-danh-muc.html?tab=qt">CT công đoạn →</a>
         </div>
         <div class="msg" id="kq-msg" style="margin-top:12px"></div>
       </div>
@@ -172,10 +172,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script src="shared/supabase-client.js?v=T413"></script>
 <script src="shared/navbar.js?v=T428"></script>
-<script src="shared/nang-luc.js?v=T428"></script>
+<script src="shared/nang-luc.js?v=T433"></script>
 <script>
 // T428: Năng lực sản xuất toàn xưởng (thay "Năng lực máy CNC").
-// Nguồn: master_sp_quy_trinh + master_products + master_machines + forecast_san_luong + cnc_capacity_config.
+// Nguồn: master_products (đường đi, CT Đúc) + master_sp_quy_trinh (CT công đoạn) + master_machines + forecast_san_luong + cnc_capacity_config.
 // Công thức: shared/nang-luc.js
 const CD_THU_TU = ['Đúc', 'Dập gate & cắt gate', 'Bavia', 'Gia Công', 'Cắt viền', 'Đánh bóng Kẽm', 'Sơn', 'OQC'];
 const NHOM_TEN = { duc: 'Đúc', dap: 'Dập · cắt gate', gia_cong: 'Gia công', khac: 'Khác' };
@@ -205,12 +205,13 @@ async function taiHet(q){   // PostgREST tối đa 1000 dòng/lần
 
 const D = { routing: [], products: [], machines: [], fc: [], cfg: null };
 async function taiNen(){
-  const [routing, products, machines, cfgR] = await Promise.all([
-    taiHet(() => sb.from('master_sp_quy_trinh').select('ma_sp, thu_tu, cong_doan, buoc, loai_may, may_duoc_chay, ct_s, nguoi_moi_may, ty_le_ng').order('id')),
-    taiHet(() => sb.from('master_products').select('ma_sp, ten_sp, cycle_time_s').order('ma_sp')),
-    taiHet(() => sb.from('master_machines').select('ma_may, nhom_may, loai_may, so_truc').order('ma_may')),
+  const [thongSo, products, machines, cfgR] = await Promise.all([
+    taiHet(() => sb.from('master_sp_quy_trinh').select('ma_sp, cong_doan, buoc, may_duoc_chay, ct_s, nguoi_moi_may, ty_le_ng').order('id')),
+    taiHet(() => sb.from('master_products').select('ma_sp, ten_sp, cycle_time_s, quy_trinh_cong_doan').order('ma_sp')),
+    taiHet(() => sb.from('master_machines').select('ma_may, nhom_may, loai_may, so_truc, ma_sp_dung').order('ma_may')),
     sb.from('cnc_capacity_config').select('*').eq('id', 1).maybeSingle(),
   ]);
+  const routing = NangLuc.ghepBuoc(products, thongSo, machines);   // T433
   Object.assign(D, { routing, products, machines });
   D.cfg = cfgR.data || { so_ca_ngay: 2, gio_ca: 8, ngay_lam_thang: 24, hieu_suat: 0.85 };
   veCauHinh();
@@ -277,7 +278,7 @@ function veThang(){
   const thieuCt = [...new Set(kq.canhBao.filter(c => c.loai === 'thieu_ct').map(c => c.ma + ' (' + c.cd + (c.buoc ? ' ' + c.buoc : '') + ')'))];
   const khongMay = [...new Set(kq.canhBao.filter(c => c.loai === 'khong_may').map(c => c.ma + ' (' + c.cd + ')'))];
   const cb = [];
-  if (chuaQt.length) cb.push(`<div><b>${chuaQt.length} mã có dự báo nhưng chưa có quy trình</b> — không được tính: ${escapeHtml(chuaQt.sort(cmpVi).join(', '))}</div>`);
+  if (chuaQt.length) cb.push(`<div><b>${chuaQt.length} mã có dự báo nhưng chưa khai đường đi công đoạn</b> — không được tính: ${escapeHtml(chuaQt.sort(cmpVi).join(', '))}</div>`);
   if (thieuCt.length) cb.push(`<div><b>${thieuCt.length} bước thiếu CT</b>: ${escapeHtml(thieuCt.sort(cmpVi).join(', '))}</div>`);
   if (khongMay.length) cb.push(`<div><b>${khongMay.length} bước không tìm thấy máy</b> (người vẫn tính): ${escapeHtml(khongMay.sort(cmpVi).join(', '))}</div>`);
   if (!D.fc.length) cb.push('<div><b>Chưa có dự báo năm ' + nam + '</b> — nhập ở trang Dự báo.</div>');
@@ -315,7 +316,7 @@ async function tinhLai(taiFc){
   try {
     if (taiFc) await taiDuBao();
     clearMsg('kq-msg');
-    if (!D.routing.length) showMsg('kq-msg', 'info', 'Chưa có quy trình sản phẩm — khai ở Danh mục › Quy trình SP.');
+    if (!D.routing.length) showMsg('kq-msg', 'info', 'Chưa có đường đi công đoạn — khai ở Danh mục › Sản phẩm.');
     veThang(); veNam();
   } catch (e) { showMsg('kq-msg', 'error', 'Lỗi tải dữ liệu: ' + e.message); }
 }

@@ -1,9 +1,10 @@
-// T428: Năng lực sản xuất — công thức dùng chung (quan-ly-danh-muc tab Quy trình SP + nang-luc-cnc.html)
+// T428: Năng lực sản xuất — công thức dùng chung (quan-ly-danh-muc tab CT công đoạn + nang-luc-cnc.html)
 //
-// Nguồn:
-//   master_sp_quy_trinh  — mỗi mã đi qua công đoạn nào, CT từng bước, máy được chạy, người/máy, NG %
-//   master_products.cycle_time_s — CT Đúc (giây/sp, đã tính cavity) — bước Đúc luôn lấy ở đây
-//   master_machines      — số máy hiện có (nhom_may, loai_may, so_truc)
+// Nguồn (T433 — mỗi thông tin chỉ khai 1 nơi):
+//   master_products.quy_trinh_cong_doan — mã đi qua công đoạn nào, thứ tự
+//   master_products.cycle_time_s        — CT Đúc (giây/sp, đã tính cavity)
+//   master_sp_quy_trinh  — CT công đoạn: (mã, công đoạn, bước OP) → CT, người/máy, NG %, máy riêng của OP
+//   master_machines      — số máy hiện có (nhom_may, loai_may, so_truc) + ma_sp_dung (máy chạy mã nào)
 //   forecast_san_luong   — sản lượng dự báo theo mã/tháng
 //   cnc_capacity_config  — số ca/ngày, giờ/ca, ngày làm/tháng, hiệu suất, so_ca_cd {công đoạn: số ca}
 //
@@ -19,16 +20,39 @@ window.NangLuc = (function () {
   const CD_NHOM = { 'Đúc': 'duc', 'Dập gate & cắt gate': 'dap', 'Gia Công': 'gia_cong' };
   const nhomCuaCd = cd => CD_NHOM[cd] || 'khac';
   const kieuMay = m => (m.loai_may === 'Phay CNC' && m.so_truc) ? 'Phay CNC ' + m.so_truc + ' trục' : (m.loai_may || m.ma_may);
-  const laBuocMay = st => (st.may_duoc_chay || []).length > 0 || !!st.loai_may || nhomCuaCd(st.cong_doan) !== 'khac';
+  const laBuocMay = st => nhomCuaCd(st.cong_doan) !== 'khac';
+  const cmpOp = (a, b) => String(a || '').localeCompare(String(b || ''), 'vi', { numeric: true });
+  const cdCua = p => String((p && p.quy_trinh_cong_doan) || '').split(',').map(x => x.trim()).filter(x => x && !CD_BO_QUA.includes(x));
+  // Máy chạy mã (theo Danh mục máy › Dùng cho mã SP) trong nhóm của công đoạn
+  const mayCuaMa = (ma, cd, machines) => { const n = nhomCuaCd(cd);
+    return n === 'khac' ? [] : (machines || []).filter(m => m.nhom_may === n && (m.ma_sp_dung || []).includes(ma)).map(m => m.ma_may); };
+
+  /** T433: ghép các bước của từng mã = đường đi (master_products) × CT công đoạn (master_sp_quy_trinh).
+   *  Công đoạn chưa có CT vẫn sinh 1 bước (ct_s null) để báo "thiếu CT". */
+  function ghepBuoc(products, thongSo, machines) {
+    const ts = {};
+    (thongSo || []).forEach(r => { const k = r.ma_sp + '|' + r.cong_doan; (ts[k] = ts[k] || []).push(r); });
+    const out = [];
+    (products || []).forEach(p => {
+      let tt = 0;
+      cdCua(p).forEach(cd => {
+        const mayMa = mayCuaMa(p.ma_sp, cd, machines);
+        const ds = cd === 'Đúc' ? [{}] : (ts[p.ma_sp + '|' + cd] || [{}]).slice().sort((a, b) => cmpOp(a.buoc, b.buoc));
+        ds.forEach(r => out.push({ ma_sp: p.ma_sp, thu_tu: ++tt, cong_doan: cd, buoc: r.buoc || '',
+          may_duoc_chay: (r.may_duoc_chay || []).length ? r.may_duoc_chay : mayMa,
+          ct_s: r.ct_s ?? null, nguoi_moi_may: r.nguoi_moi_may ?? null, ty_le_ng: r.ty_le_ng ?? null }));
+      });
+    });
+    return out;
+  }
   const ctCua = (st, sp) => st.cong_doan === 'Đúc' ? (Number(sp && sp.cycle_time_s) || 0) : (Number(st.ct_s) || 0);
 
-  // Máy có thể chạy bước: danh sách chỉ định → theo loại máy → toàn bộ nhóm của công đoạn.
+  // Máy có thể chạy bước: danh sách chỉ định (OP / Dùng cho mã SP) → toàn bộ nhóm của công đoạn.
   function poolMay(st, machines) {
     const ds = st.may_duoc_chay || [];
     if (ds.length) return machines.filter(m => ds.includes(m.ma_may));
     const n = nhomCuaCd(st.cong_doan);
     const cung = machines.filter(m => n === 'khac' || m.nhom_may === n);   // máy cắt gate (Dập) không lẫn sang Gia công
-    if (st.loai_may) return cung.filter(m => kieuMay(m) === st.loai_may || m.loai_may === st.loai_may);
     return n === 'khac' ? [] : cung;
   }
 
@@ -40,7 +64,7 @@ window.NangLuc = (function () {
   const gioThang = (cfg, cd) => soCa(cfg, cd) * (Number(cfg.gio_ca) || 0) * (Number(cfg.ngay_lam_thang) || 0) * (Number(cfg.hieu_suat) || 0);
 
   /**
-   * @param o.routing   [{ma_sp, thu_tu, cong_doan, buoc, loai_may, may_duoc_chay, ct_s, nguoi_moi_may, ty_le_ng}]
+   * @param o.routing   ghepBuoc(...) → [{ma_sp, thu_tu, cong_doan, buoc, may_duoc_chay, ct_s, nguoi_moi_may, ty_le_ng}]
    * @param o.products  [{ma_sp, cycle_time_s}]
    * @param o.machines  [{ma_may, nhom_may, loai_may, so_truc}]
    * @param o.sl        {ma_sp: SL dự báo}
@@ -109,5 +133,5 @@ window.NangLuc = (function () {
     return { congDoan: cd, nhomMay: nhom, taiMay: taiPct, gioMay: tai, canhBao };
   }
 
-  return { CD_BO_QUA, nhomCuaCd, kieuMay, laBuocMay, poolMay, ctCua, soCa, gioThang, tinh };
+  return { CD_BO_QUA, nhomCuaCd, kieuMay, laBuocMay, cmpOp, cdCua, mayCuaMa, ghepBuoc, poolMay, ctCua, soCa, gioThang, tinh };
 })();
