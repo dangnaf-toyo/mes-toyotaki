@@ -81,6 +81,15 @@
   .pane-toolbar .btn-add{margin-left:auto;flex:0 0 auto;}
   .pane-toolbar .btn-reset{background:transparent;color:var(--text-muted);border:1px solid var(--border);padding:8px 12px;}
   .pane-toolbar .btn-reset:hover{background:var(--bg-sunken);color:var(--text);}
+  .nhom-seg{display:flex;gap:4px;flex-wrap:wrap;}
+  .nhom-seg button{padding:6px 12px;font-size:12px;background:#fff;color:var(--text-muted);border:1px solid var(--border);}
+  .nhom-seg button.on{background:var(--accent);color:#fff;border-color:var(--accent);}
+  .nhom-seg button:hover:not(.on){background:var(--bg-sunken);color:var(--text);}
+  #may-form [data-nhom][hidden]{display:none;}
+  .qt-may{display:flex;flex-wrap:wrap;gap:4px 10px;max-height:160px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px;}
+  .qt-may label{font-weight:400;color:var(--text);display:flex;align-items:center;gap:4px;margin:0;font-size:12.5px;}
+  .qt-may input{width:auto;}
+  .qt-cd{display:inline-block;padding:1px 7px;border-radius:10px;background:var(--bg-sunken);border:1px solid var(--border);font-size:12px;white-space:nowrap;}
   /* Modal thêm / sửa */
   .modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:900;overflow-y:auto;}
   .modal-overlay.open{display:flex;}
@@ -148,6 +157,7 @@
     <div class="tabs" id="adminTabs" style="display:none">
       <button class="tab-btn active" data-tab="may">Máy-Line</button>
       <button class="tab-btn" data-tab="sp">Sản phẩm</button>
+      <button class="tab-btn" data-tab="qt">Quy trình SP</button>
       <button class="tab-btn" data-tab="ns">Nhân sự</button>
       <button class="tab-btn" data-tab="khuon">Khuôn</button>
       <button class="tab-btn" data-tab="nvl">Nguyên vật liệu</button>
@@ -174,6 +184,12 @@
     <!-- ── Tab Máy-Line ────────────────────────────────────────────────── -->
     <section id="tab-may" class="tab-pane">
       <div class="pane-toolbar">
+        <div class="nhom-seg" id="may-nhom">
+          <button type="button" data-nhom="duc" class="on">Đúc</button>
+          <button type="button" data-nhom="dap">Dập · cắt gate</button>
+          <button type="button" data-nhom="gia_cong">Gia công</button>
+          <button type="button" data-nhom="khac">Khác</button>
+        </div>
         <input type="search" class="list-search" id="may-search" placeholder="Lọc nhanh trong bảng…" autocomplete="off">
         <select class="list-filter" id="may-filt-bo_phan"></select>
         <select class="list-filter" id="may-filt-loai_may"></select>
@@ -200,6 +216,13 @@
             <div class="form-grid">
               <div><label for="may-ma">Mã máy / line</label><input type="text" autocomplete="off" id="may-ma" required></div>
               <div>
+                <label for="may-nhomsel">Nhóm máy</label>
+                <select id="may-nhomsel">
+                  <option value="duc">Đúc</option><option value="dap">Dập · cắt gate</option>
+                  <option value="gia_cong">Gia công</option><option value="khac">Khác</option>
+                </select>
+              </div>
+              <div>
                 <label for="may-bophan">Bộ phận</label>
                 <input type="text" autocomplete="off" id="may-bophan" list="may-bophan-list" placeholder="vd: Đúc">
                 <datalist id="may-bophan-list">
@@ -217,24 +240,31 @@
               </div>
               <div>
                 <label for="may-loai">Loại máy</label>
-                <input type="text" autocomplete="off" id="may-loai" list="may-loai-list" placeholder="vd: Phay CNC (bỏ trống nếu không cần)">
-                <datalist id="may-loai-list">
-                  <option value="Phay CNC">
-                  <option value="Tiện CNC">
-                  <option value="Chuốt">
-                </datalist>
+                <input type="text" autocomplete="off" id="may-loai" list="may-loai-list" placeholder="vd: Phay CNC">
+                <datalist id="may-loai-list"></datalist>
               </div>
-              <div><label for="may-sotruc">Số trục</label><input type="number" min="1" step="1" id="may-sotruc" placeholder="vd: 3"></div>
+              <div data-nhom="duc dap"><label for="may-luc" id="may-luc-lbl">Lực kẹp (tấn)</label><input type="number" min="0" step="any" id="may-luc"></div>
+              <div data-nhom="duc">
+                <label for="may-kimloai">Kim loại</label>
+                <select id="may-kimloai"><option value="">—</option><option>Nhôm</option><option>Kẽm</option></select>
+              </div>
+              <div data-nhom="duc"><label for="may-piston">Piston (mm)</label><input type="number" min="0" step="any" id="may-piston"></div>
+              <div data-nhom="duc"><label for="may-luongrot">Lượng rót tối đa (kg)</label><input type="number" min="0" step="any" id="may-luongrot"></div>
+              <div data-nhom="duc">
+                <label for="may-vanhanh">Vận hành</label>
+                <select id="may-vanhanh"><option value="">—</option><option>Robot</option><option>Thủ công</option></select>
+              </div>
+              <div data-nhom="gia_cong"><label for="may-sotruc">Số trục</label><input type="number" min="1" step="1" id="may-sotruc" placeholder="vd: 3"></div>
               <div><label for="may-hang">Hãng máy</label><input type="text" autocomplete="off" id="may-hang" placeholder="vd: Fanuc"></div>
               <div><label for="may-model">Model</label><input type="text" autocomplete="off" id="may-model" placeholder="vd: Robodrill D21M-IB"></div>
-              <div><label for="may-hanhtrinh">Hành trình tối đa</label><input type="text" autocomplete="off" id="may-hanhtrinh" placeholder="vd: X500-Y400-Z330"></div>
-              <div><label for="may-sodao">Số dao tối đa</label><input type="number" min="1" step="1" id="may-sodao" placeholder="vd: 21"></div>
-              <div>
+              <div data-nhom="gia_cong"><label for="may-hanhtrinh">Hành trình tối đa</label><input type="text" autocomplete="off" id="may-hanhtrinh" placeholder="vd: X500-Y400-Z330"></div>
+              <div data-nhom="gia_cong"><label for="may-sodao">Số dao tối đa</label><input type="number" min="1" step="1" id="may-sodao" placeholder="vd: 21"></div>
+              <div data-nhom="gia_cong">
                 <label for="may-daidao">Kiểu đài dao (tiện)</label>
                 <input type="text" autocomplete="off" id="may-daidao" list="may-daidao-list">
                 <datalist id="may-daidao-list"><option value="Mâm Xoay"><option value="Lắp liền bàn"></datalist>
               </div>
-              <div><label for="may-lucchuot">Lực chuốt (tấn)</label><input type="number" min="0" step="any" id="may-lucchuot"></div>
+              <div data-nhom="gia_cong"><label for="may-lucchuot">Lực chuốt (tấn)</label><input type="number" min="0" step="any" id="may-lucchuot"></div>
               <div style="grid-column:1/-1">
                 <label for="may-masp">Dùng cho mã sản phẩm</label>
                 <textarea id="may-masp" rows="3" placeholder="Các mã cách nhau bởi dấu phẩy, vd: EXE-CEN-01, EXE-OUT-01"></textarea>
@@ -310,6 +340,55 @@
               </div>
             </div>
             <div class="form-actions"><button type="submit" id="sp-submit">Thêm sản phẩm</button></div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── T428: Tab Quy trình SP (master_sp_quy_trinh) ───────────────────── -->
+    <section id="tab-qt" class="tab-pane" style="display:none">
+      <div class="pane-toolbar">
+        <input type="search" class="list-search" id="qt-search" placeholder="Lọc nhanh: mã / công đoạn / máy…" autocomplete="off">
+        <select class="list-filter" id="qt-filt-cong_doan"></select>
+        <select class="list-filter" id="qt-filt-tinh_trang"></select>
+        <button type="button" class="btn-reset" id="qt-clear">Xoá lọc</button>
+        <span class="list-count" id="qt-count"></span>
+        <span class="muted" style="cursor:help" title="Mỗi dòng = 1 bước. Gia công nhiều máy: thêm nhiều bước (OP10, OP20…), mỗi bước CT riêng; tick các máy được chạy (1 máy = chỉ chạy máy đó). Bước có máy: CT = giây máy/sp, Người/máy: 1 người đứng 2 máy = 0,5. Bước tay (Bavia, OQC…): CT = giây công/sp. CT Đúc lấy ở tab Sản phẩm. Dùng để tính người, máy ở trang Năng lực sản xuất.">ⓘ</span>
+        <button type="button" class="btn-reset" id="qt-mau">Mẫu Excel</button>
+        <button type="button" class="btn-reset" id="qt-nhap">Nhập Excel</button>
+        <input type="file" id="qt-file" accept=".xlsx,.xls" hidden>
+        <a class="btn-reset" href="nang-luc-cnc.html" style="text-decoration:none;font-size:13px">Năng lực →</a>
+        <button type="button" class="btn-add" id="qt-add">＋ Thêm mới</button>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table id="qt-table" style="display:none">
+            <thead id="qt-thead"></thead>
+            <tbody id="qt-tbody"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="qt-empty" style="display:none">Chưa có quy trình. Bấm Mẫu Excel để tải mẫu điền sẵn mã.</div>
+      </div>
+
+      <div class="modal-overlay" id="qt-modal">
+        <div class="modal">
+          <button type="button" class="modal-close" data-close-modal aria-label="Đóng">✕</button>
+          <h2 id="qt-form-title">Thêm bước</h2>
+          <div class="msg" id="qt-msg"></div>
+          <form id="qt-form">
+            <div class="form-grid">
+              <div><label for="qt-ma">Mã SP</label><input type="text" autocomplete="off" id="qt-ma" list="qt-sp-list" required><datalist id="qt-sp-list"></datalist></div>
+              <div><label for="qt-thutu">Thứ tự</label><input type="number" min="1" step="1" id="qt-thutu" required></div>
+              <div><label for="qt-cd">Công đoạn</label><select id="qt-cd" required></select></div>
+              <div><label for="qt-buoc">Bước</label><input type="text" autocomplete="off" id="qt-buoc" placeholder="vd: OP10"></div>
+              <div><label for="qt-loai">Loại máy</label><input type="text" autocomplete="off" id="qt-loai" list="qt-loai-list" placeholder="trống = theo máy tick"><datalist id="qt-loai-list"></datalist></div>
+              <div><label for="qt-ct" id="qt-ct-lbl">CT (giây/sp)</label><input type="number" min="0" step="any" id="qt-ct"></div>
+              <div><label for="qt-nguoi">Người/máy</label><input type="number" min="0" step="any" id="qt-nguoi" placeholder="1"></div>
+              <div><label for="qt-ng">NG %</label><input type="number" min="0" max="99" step="any" id="qt-ng"></div>
+              <div style="grid-column:1/-1"><label>Máy được chạy <span class="muted" id="qt-may-dem"></span></label><div class="qt-may" id="qt-may"></div></div>
+              <div style="grid-column:1/-1"><label for="qt-ghichu">Ghi chú</label><input type="text" autocomplete="off" id="qt-ghichu"></div>
+            </div>
+            <div class="form-actions"><button type="submit" id="qt-submit">Thêm</button></div>
           </form>
         </div>
       </div>
@@ -792,6 +871,7 @@
 <script src="shared/navbar.js?v=T413"></script>
 <script src="shared/goi-y-ma.js?v=T258"></script>
 <script src="shared/khuon-ds.js?v=T391"></script>
+<script src="shared/nang-luc.js?v=T428"></script>
 <script>
 function escapeHtml(s){
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -845,6 +925,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     pane.style.display = 'block';
     // T238: tab NVL / BOM nạp iframe khi mở lần đầu (tránh tải 2 trang BOM ngay khi vào Danh mục)
     pane.querySelectorAll('iframe[data-src]').forEach(f => { if (!f.src) f.src = f.dataset.src; });
+    if (btn.dataset.tab === 'qt' && catalogs.qt) catalogs.qt.render();   // T428: CT Đúc/SP có thể vừa sửa
   });
 });
 { const t = new URLSearchParams(location.search).get('tab');   // ?tab=khuon (link từ quan-ly-khuon.html)
@@ -871,10 +952,12 @@ function initCatalog(cfg){
     filt: {},
   };
 
-  // thead
-  el('-thead').innerHTML = '<tr>' + cfg.columns.map(c =>
-    `<th${c.sortable ? ` class="sortable" data-k="${c.k}"` : ''}>${escapeHtml(c.label)}</th>`
-  ).join('') + '<th class="col-actions"></th></tr>';
+  // thead (T428: cột có thể đổi theo nhóm — cfg.visibleCols)
+  const visCols = () => cfg.visibleCols ? cfg.visibleCols(cfg.columns) : cfg.columns;
+  const veThead = () => { el('-thead').innerHTML = '<tr>' + visCols().map(c =>
+    `<th${c.sortable ? ` class="sortable" data-k="${c.k}"` : ''}>${escapeHtml(typeof c.label === 'function' ? c.label() : c.label)}</th>`
+  ).join('') + '<th class="col-actions"></th></tr>'; };
+  veThead();
   el('-thead').addEventListener('click', e => {
     const th = e.target.closest('th[data-k]'); if (!th) return;
     const k = th.dataset.k;
@@ -904,14 +987,17 @@ function initCatalog(cfg){
     (cfg.filters || []).forEach(f => {
       const sel = el('-filt-' + f.k);
       const cur = sel.value;
-      const vals = [...new Set(state.rows.map(r => f.valOf(r)).filter(v => v != null && v !== ''))].sort(cmp);
+      const vals = [...new Set(state.rows.filter(r => !cfg.preFilter || cfg.preFilter(r)).map(r => f.valOf(r)).filter(v => v != null && v !== ''))].sort(cmp);
       sel.innerHTML = `<option value="">${escapeHtml(f.label)}: tất cả</option>` +
         vals.map(v => `<option value="${escapeHtml(String(v))}"${String(v) === cur ? ' selected' : ''}>${escapeHtml(f.fmt ? f.fmt(v) : String(v))}</option>`).join('');
     });
   }
 
   function render(){
-    let rows = state.rows.slice();
+    let rows = cfg.preFilter ? state.rows.filter(cfg.preFilter) : state.rows.slice();
+    const tong = rows.length;
+    if (cfg.visibleCols) veThead();
+    const cols = visCols();
     if (state.q) rows = rows.filter(r => cfg.columns.some(c => String(c.text ? c.text(r) : '').toLowerCase().includes(state.q)));
     (cfg.filters || []).forEach(f => {
       const v = state.filt[f.k];
@@ -924,19 +1010,19 @@ function initCatalog(cfg){
     el('-thead').querySelectorAll('th[data-k]').forEach(th =>
       th.setAttribute('data-dir', th.dataset.k === state.sortK ? (state.sortDir === 1 ? 'asc' : 'desc') : ''));
 
-    el('-count').textContent = state.rows.length
-      ? (rows.length === state.rows.length ? `${rows.length} mục` : `${rows.length} / ${state.rows.length} mục`)
+    el('-count').textContent = tong
+      ? (rows.length === tong ? `${rows.length} mục` : `${rows.length} / ${tong} mục`)
       : '';
 
     const table = el('-table'), tbody = el('-tbody'), empty = el('-empty');
     if (!rows.length){
       table.style.display = 'none'; empty.style.display = 'block';
-      empty.textContent = state.rows.length ? 'Không có mục nào khớp bộ lọc.' : cfg.emptyText;
+      empty.textContent = tong ? 'Không có mục nào khớp bộ lọc.' : cfg.emptyText;
       return;
     }
     table.style.display = 'table'; empty.style.display = 'none';
     tbody.innerHTML = rows.map(r =>
-      '<tr>' + cfg.columns.map(c => `<td>${c.render(r)}</td>`).join('') +
+      '<tr>' + cols.map(c => `<td>${c.render(r)}</td>`).join('') +
       '<td class="row-actions"><button type="button" class="edit">Sửa</button>' +
       (cfg.canDelete && !cfg.canDelete() ? '' : '<button type="button" class="del">Xoá</button>') + '</td></tr>'
     ).join('');
@@ -964,6 +1050,7 @@ function initCatalog(cfg){
     },
     close: () => ov._close(),
     rows: () => state.rows,
+    render: () => { buildFilterOptions(); render(); },
   };
   catalogs[cfg.id] = cat;
   return cat;
@@ -971,10 +1058,32 @@ function initCatalog(cfg){
 
 // ══ Tab Máy-Line ═══════════════════════════════════════════════════════════
 let mayEditing = null;
+// T428: tách nhóm máy — mỗi nhóm có thông số riêng (cột + ô nhập có data-nhom)
+const MAY_NHOM_TEN = { duc: 'Đúc', dap: 'Dập · cắt gate', gia_cong: 'Gia công', khac: 'Khác' };
+const MAY_LOAI_GOI_Y = { duc: ['Toshiba DC350J', 'UBE 850E', 'Đúc kẽm'], dap: ['Dập 50Ton', 'Dập 20Ton', 'Phay CNC'], gia_cong: ['Phay CNC', 'Tiện CNC', 'Chuốt'], khac: ['Phun bi', 'Máy mài', 'Sơn'] };
+let mayNhom = 'duc';
+function mayFormNhom(n){
+  document.querySelectorAll('#may-form [data-nhom]').forEach(d => { d.hidden = !d.dataset.nhom.split(' ').includes(n); });
+  document.getElementById('may-luc-lbl').textContent = n === 'dap' ? 'Lực dập (tấn)' : 'Lực kẹp (tấn)';
+  document.getElementById('may-loai-list').innerHTML = (MAY_LOAI_GOI_Y[n] || []).map(v => `<option value="${v}">`).join('');
+}
+document.getElementById('may-nhomsel').addEventListener('change', e => mayFormNhom(e.target.value));
+document.getElementById('may-nhom').addEventListener('click', e => {
+  const b = e.target.closest('button[data-nhom]'); if (!b) return;
+  mayNhom = b.dataset.nhom;
+  document.querySelectorAll('#may-nhom button').forEach(x => x.classList.toggle('on', x === b));
+  catalogs.may.render();
+});
+function mayDemNhom(){
+  const dem = {}; catalogs.may.rows().forEach(r => { dem[r.nhom_may] = (dem[r.nhom_may] || 0) + 1; });
+  document.querySelectorAll('#may-nhom button').forEach(b => { b.textContent = MAY_NHOM_TEN[b.dataset.nhom] + ' (' + (dem[b.dataset.nhom] || 0) + ')'; });
+}
 function mayResetForm(){
   mayEditing = null;
   clearMsg('may-msg');
   document.getElementById('may-form').reset();
+  document.getElementById('may-nhomsel').value = mayNhom;
+  mayFormNhom(mayNhom);
   document.getElementById('may-ma').disabled = false;
   document.getElementById('may-form-title').textContent = 'Thêm máy-line';
   document.getElementById('may-submit').textContent = 'Thêm máy-line';
@@ -995,6 +1104,13 @@ function mayFillForm(r){
   document.getElementById('may-sodao').value = r.so_dao_toi_da ?? '';
   document.getElementById('may-daidao').value = r.kieu_dai_dao || '';
   document.getElementById('may-lucchuot').value = r.luc_chuot_tan ?? '';
+  document.getElementById('may-nhomsel').value = r.nhom_may || 'khac';
+  document.getElementById('may-luc').value = r.luc_tan ?? '';
+  document.getElementById('may-kimloai').value = r.kim_loai || '';
+  document.getElementById('may-piston').value = r.piston_mm ?? '';
+  document.getElementById('may-luongrot').value = r.luong_rot_kg ?? '';
+  document.getElementById('may-vanhanh').value = r.van_hanh || '';
+  mayFormNhom(r.nhom_may || 'khac');
   document.getElementById('may-form-title').textContent = 'Sửa máy-line: ' + r.ma_may;
   document.getElementById('may-submit').textContent = 'Lưu thay đổi';
 }
@@ -1013,7 +1129,15 @@ document.getElementById('may-form').addEventListener('submit', async (e) => {
   const num = id => { const v = document.getElementById(id).value.trim(); return v === '' ? null : Number(v); };
   const payload = { kanban, bo_phan, loai_may, so_truc, ma_sp_dung,
     hang_may: txt('may-hang'), model: txt('may-model'), hanh_trinh: txt('may-hanhtrinh'),
-    so_dao_toi_da: num('may-sodao'), kieu_dai_dao: txt('may-daidao'), luc_chuot_tan: num('may-lucchuot') };
+    so_dao_toi_da: num('may-sodao'), kieu_dai_dao: txt('may-daidao'), luc_chuot_tan: num('may-lucchuot'),
+    nhom_may: document.getElementById('may-nhomsel').value, luc_tan: num('may-luc'), kim_loai: txt('may-kimloai'),
+    piston_mm: num('may-piston'), luong_rot_kg: num('may-luongrot'), van_hanh: txt('may-vanhanh') };
+  // Ô bị ẩn theo nhóm → không lưu giá trị cũ còn sót
+  const MAY_O_COT = { 'may-luc': 'luc_tan', 'may-kimloai': 'kim_loai', 'may-piston': 'piston_mm', 'may-luongrot': 'luong_rot_kg', 'may-vanhanh': 'van_hanh',
+    'may-sotruc': 'so_truc', 'may-hanhtrinh': 'hanh_trinh', 'may-sodao': 'so_dao_toi_da', 'may-daidao': 'kieu_dai_dao', 'may-lucchuot': 'luc_chuot_tan' };
+  document.querySelectorAll('#may-form [data-nhom][hidden] input, #may-form [data-nhom][hidden] select').forEach(inp => {
+    if (MAY_O_COT[inp.id]) payload[MAY_O_COT[inp.id]] = null;
+  });
   let error;
   if (mayEditing){
     ({ error } = await sb.from('master_machines').update(payload).eq('ma_may', mayEditing));
@@ -1028,7 +1152,10 @@ document.getElementById('may-form').addEventListener('submit', async (e) => {
 initCatalog({
   id: 'may',
   emptyText: 'Chưa có máy-line nào.',
-  fetch: () => sb.from('master_machines').select('ma_may, kanban, bo_phan, loai_may, so_truc, ma_sp_dung, hang_may, model, hanh_trinh, kieu_dai_dao, so_dao_toi_da, luc_chuot_tan'),
+  fetch: async () => { const kq = await sb.from('master_machines').select('ma_may, nhom_may, kanban, bo_phan, loai_may, so_truc, ma_sp_dung, hang_may, model, hanh_trinh, kieu_dai_dao, so_dao_toi_da, luc_chuot_tan, luc_tan, kim_loai, piston_mm, luong_rot_kg, van_hanh');
+    setTimeout(mayDemNhom, 0); return kq; },
+  preFilter: r => r.nhom_may === mayNhom,
+  visibleCols: cols => cols.filter(c => !c.nhom || c.nhom.includes(mayNhom)),
   pk: r => r.ma_may,
   resetForm: mayResetForm,
   fillForm: mayFillForm,
@@ -1038,11 +1165,16 @@ initCatalog({
     { k: 'ma_may', label: 'Mã máy / line', sortable: true, sortVal: r => r.ma_may, text: r => r.ma_may, render: r => escapeHtml(r.ma_may) },
     { k: 'bo_phan', label: 'Bộ phận', sortable: true, sortVal: r => r.bo_phan || '', text: r => r.bo_phan || '', render: r => escapeHtml(r.bo_phan) || DASH },
     { k: 'loai_may', label: 'Loại máy', sortable: true, sortVal: r => r.loai_may || '', text: r => r.loai_may || '', render: r => escapeHtml(r.loai_may) || DASH },
-    { k: 'so_truc', label: 'Số trục', sortable: true, sortVal: r => r.so_truc ?? -1, text: r => r.so_truc != null ? String(r.so_truc) : '', render: r => r.so_truc != null ? r.so_truc + ' trục' : DASH },
+    { k: 'luc_tan', nhom: ['duc', 'dap'], label: () => mayNhom === 'dap' ? 'Lực dập' : 'Lực kẹp', sortable: true, sortVal: r => r.luc_tan ?? -1, text: r => r.luc_tan != null ? r.luc_tan + ' tấn' : '', render: r => r.luc_tan != null ? r.luc_tan + ' tấn' : DASH },
+    { k: 'kim_loai', nhom: ['duc'], label: 'Kim loại', sortable: true, sortVal: r => r.kim_loai || '', text: r => r.kim_loai || '', render: r => escapeHtml(r.kim_loai) || DASH },
+    { k: 'piston_mm', nhom: ['duc'], label: 'Piston', sortable: true, sortVal: r => r.piston_mm ?? -1, text: r => r.piston_mm != null ? 'Φ' + r.piston_mm : '', render: r => r.piston_mm != null ? 'Φ' + r.piston_mm : DASH },
+    { k: 'luong_rot_kg', nhom: ['duc'], label: 'Rót tối đa', sortable: true, sortVal: r => r.luong_rot_kg ?? -1, text: r => r.luong_rot_kg != null ? r.luong_rot_kg + ' kg' : '', render: r => r.luong_rot_kg != null ? r.luong_rot_kg + ' kg' : DASH },
+    { k: 'van_hanh', nhom: ['duc'], label: 'Vận hành', sortable: true, sortVal: r => r.van_hanh || '', text: r => r.van_hanh || '', render: r => escapeHtml(r.van_hanh) || DASH },
+    { k: 'so_truc', nhom: ['gia_cong'], label: 'Số trục', sortable: true, sortVal: r => r.so_truc ?? -1, text: r => r.so_truc != null ? String(r.so_truc) : '', render: r => r.so_truc != null ? r.so_truc + ' trục' : DASH },
     { k: 'model', label: 'Hãng · Model', sortable: true, sortVal: r => (r.hang_may || '') + ' ' + (r.model || ''), text: r => [r.hang_may, r.model].filter(Boolean).join(' '),
       render: r => (r.hang_may || r.model) ? '<span style="font-size:12px">' + escapeHtml([r.hang_may, r.model].filter(Boolean).join(' · ')) + '</span>' : DASH },
-    { k: 'hanh_trinh', label: 'Hành trình', text: r => r.hanh_trinh || '', render: r => r.hanh_trinh ? '<span style="font-size:12px">' + escapeHtml(r.hanh_trinh) + '</span>' : DASH },
-    { k: 'so_dao_toi_da', label: 'Số dao', sortable: true, sortVal: r => r.so_dao_toi_da ?? -1, text: r => [r.so_dao_toi_da, r.kieu_dai_dao, r.luc_chuot_tan != null ? r.luc_chuot_tan + ' tấn' : ''].filter(v => v != null && v !== '').join(' '),
+    { k: 'hanh_trinh', nhom: ['gia_cong'], label: 'Hành trình', text: r => r.hanh_trinh || '', render: r => r.hanh_trinh ? '<span style="font-size:12px">' + escapeHtml(r.hanh_trinh) + '</span>' : DASH },
+    { k: 'so_dao_toi_da', nhom: ['gia_cong'], label: 'Số dao', sortable: true, sortVal: r => r.so_dao_toi_da ?? -1, text: r => [r.so_dao_toi_da, r.kieu_dai_dao, r.luc_chuot_tan != null ? r.luc_chuot_tan + ' tấn' : ''].filter(v => v != null && v !== '').join(' '),
       render: r => {
         const p = [];
         if (r.so_dao_toi_da != null) p.push(r.so_dao_toi_da + ' dao');
@@ -2024,6 +2156,270 @@ async function dpSetPermission(catId, boPhan, quyen, grant){
   toast((grant ? 'Đã cấp' : 'Đã thu hồi') + ' quyền "' + (DP_QUYEN_LIST.find(q => q.k === quyen) || {}).label + '" — ' + boPhan);
 }
 
+// ══ T428: Tab Quy trình SP (master_sp_quy_trinh) ══════════════════════════
+const QT_CD = CONG_DOAN_LIST.filter(cd => !NangLuc.CD_BO_QUA.includes(cd));
+let qtEditing = null;
+const qtSp = ma => catalogs.sp.rows().find(p => p.ma_sp === ma);
+const qtMayCuaCd = cd => {
+  const n = NangLuc.nhomCuaCd(cd);
+  return catalogs.may.rows().filter(m => m.nhom_may === n).sort((a, b) => cmp(a.ma_may, b.ma_may));
+};
+function qtVeMay(cd, chon){
+  const ds = qtMayCuaCd(cd);
+  const box = document.getElementById('qt-may');
+  box.innerHTML = ds.length ? ds.map(m => `<label title="${escapeHtml(NangLuc.kieuMay(m))}"><input type="checkbox" value="${escapeHtml(m.ma_may)}"${(chon || []).includes(m.ma_may) ? ' checked' : ''}>${escapeHtml(m.ma_may)}</label>`).join('')
+    : '<span class="muted">Không có máy — bước làm tay</span>';
+  const loai = [...new Set(ds.map(NangLuc.kieuMay))].sort(cmp);
+  document.getElementById('qt-loai-list').innerHTML = loai.map(v => `<option value="${escapeHtml(v)}">`).join('');
+  qtDemMay();
+}
+function qtDemMay(){
+  const n = document.querySelectorAll('#qt-may input:checked').length;
+  document.getElementById('qt-may-dem').textContent = n ? '· ' + n + ' máy' : '· trống = mọi máy cùng loại';
+}
+document.getElementById('qt-may').addEventListener('change', qtDemMay);
+function qtCapNhatCt(){
+  const cd = document.getElementById('qt-cd').value;
+  const ct = document.getElementById('qt-ct');
+  const may = NangLuc.nhomCuaCd(cd) !== 'khac' || document.getElementById('qt-loai').value.trim() || document.querySelectorAll('#qt-may input:checked').length;
+  if (cd === 'Đúc'){
+    const sp = qtSp(document.getElementById('qt-ma').value.trim().toUpperCase());
+    ct.value = sp && sp.cycle_time_s != null ? sp.cycle_time_s : '';
+    ct.disabled = true; ct.title = 'CT Đúc sửa ở tab Sản phẩm';
+  } else { ct.disabled = false; ct.title = ''; }
+  document.getElementById('qt-ct-lbl').textContent = may ? 'CT máy (giây/sp)' : 'Giây công/sp';
+  document.getElementById('qt-nguoi').disabled = !may;
+}
+document.getElementById('qt-cd').innerHTML = QT_CD.map(cd => `<option>${escapeHtml(cd)}</option>`).join('');
+document.getElementById('qt-cd').addEventListener('change', e => { qtVeMay(e.target.value, []); qtCapNhatCt(); });
+document.getElementById('qt-ma').addEventListener('change', qtCapNhatCt);
+document.getElementById('qt-loai').addEventListener('input', qtCapNhatCt);
+document.getElementById('qt-may').addEventListener('change', qtCapNhatCt);
+
+function qtResetForm(){
+  qtEditing = null;
+  clearMsg('qt-msg');
+  document.getElementById('qt-form').reset();
+  document.getElementById('qt-ma').disabled = false;
+  document.getElementById('qt-sp-list').innerHTML = catalogs.sp.rows().map(p => `<option value="${escapeHtml(p.ma_sp)}">${escapeHtml(p.ten_sp || '')}</option>`).join('');
+  qtVeMay(document.getElementById('qt-cd').value, []);
+  qtCapNhatCt();
+  document.getElementById('qt-form-title').textContent = 'Thêm bước';
+  document.getElementById('qt-submit').textContent = 'Thêm';
+}
+function qtFillForm(r){
+  qtResetForm();
+  qtEditing = r.id;
+  document.getElementById('qt-ma').value = r.ma_sp;
+  document.getElementById('qt-ma').disabled = true;
+  document.getElementById('qt-thutu').value = r.thu_tu;
+  document.getElementById('qt-cd').value = r.cong_doan;
+  document.getElementById('qt-buoc').value = r.buoc || '';
+  document.getElementById('qt-loai').value = r.loai_may || '';
+  document.getElementById('qt-ct').value = r.ct_s ?? '';
+  document.getElementById('qt-nguoi').value = r.nguoi_moi_may ?? '';
+  document.getElementById('qt-ng').value = r.ty_le_ng ?? '';
+  document.getElementById('qt-ghichu').value = r.ghi_chu || '';
+  qtVeMay(r.cong_doan, r.may_duoc_chay || []);
+  qtCapNhatCt();
+  document.getElementById('qt-form-title').textContent = 'Sửa bước: ' + r.ma_sp + ' · ' + r.cong_doan;
+  document.getElementById('qt-submit').textContent = 'Lưu';
+}
+document.getElementById('qt-add').addEventListener('click', () => setTimeout(() => {
+  // Gợi ý thứ tự tiếp theo khi đang lọc theo 1 mã (ô tìm kiếm) — chạy sau resetForm của initCatalog
+  const q = document.getElementById('qt-search').value.trim().toUpperCase();
+  if (q && qtSp(q)){
+    document.getElementById('qt-ma').value = q;
+    const max = Math.max(0, ...catalogs.qt.rows().filter(r => r.ma_sp === q).map(r => r.thu_tu));
+    document.getElementById('qt-thutu').value = max + 1;
+    qtCapNhatCt();
+  }
+}, 0));
+document.getElementById('qt-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const ma_sp = document.getElementById('qt-ma').value.trim().toUpperCase();
+  if (!qtSp(ma_sp)) return showMsg('qt-msg', 'error', 'Mã SP chưa có trong danh mục Sản phẩm');
+  const num = id => { const v = document.getElementById(id).value.trim(); return v === '' ? null : Number(v); };
+  const cong_doan = document.getElementById('qt-cd').value;
+  const may = [...document.querySelectorAll('#qt-may input:checked')].map(i => i.value);
+  const payload = {
+    thu_tu: num('qt-thutu'), cong_doan,
+    buoc: document.getElementById('qt-buoc').value.trim() || null,
+    loai_may: document.getElementById('qt-loai').value.trim() || null,
+    may_duoc_chay: may.length ? may : null,
+    ct_s: cong_doan === 'Đúc' ? null : num('qt-ct'),
+    nguoi_moi_may: document.getElementById('qt-nguoi').disabled ? null : num('qt-nguoi'),
+    ty_le_ng: num('qt-ng'),
+    ghi_chu: document.getElementById('qt-ghichu').value.trim() || null,
+    updated_at: new Date().toISOString(),
+  };
+  if (!payload.thu_tu || payload.thu_tu < 1) return showMsg('qt-msg', 'error', 'Thứ tự phải ≥ 1');
+  let error;
+  if (qtEditing) ({ error } = await sb.from('master_sp_quy_trinh').update(payload).eq('id', qtEditing));
+  else ({ error } = await sb.from('master_sp_quy_trinh').insert({ ma_sp, ...payload }));
+  if (error) return showMsg('qt-msg', 'error', String(error.message).includes('duplicate') ? 'Mã ' + ma_sp + ' đã có bước thứ tự ' + payload.thu_tu : 'Lỗi: ' + error.message);
+  toast(qtEditing ? 'Đã lưu' : 'Đã thêm bước ' + cong_doan + ' cho ' + ma_sp);
+  catalogs.qt.close();
+  catalogs.qt.reload();
+});
+
+const qtTinhTrang = r => {
+  if (r.cong_doan === 'Đúc') { const sp = qtSp(r.ma_sp); return sp && sp.cycle_time_s ? 'Đủ' : 'Thiếu CT'; }
+  return r.ct_s ? 'Đủ' : 'Thiếu CT';
+};
+const qtCt = r => r.cong_doan === 'Đúc' ? (qtSp(r.ma_sp) || {}).cycle_time_s : r.ct_s;
+const qtFmt = n => n == null ? '' : Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+initCatalog({
+  id: 'qt',
+  emptyText: 'Chưa có quy trình. Bấm Mẫu Excel để tải mẫu điền sẵn mã.',
+  fetch: async () => {
+    const out = []; let from = 0;
+    for (;;){
+      const { data, error } = await sb.from('master_sp_quy_trinh').select('*').order('ma_sp').order('thu_tu').range(from, from + 999);
+      if (error) return { data: null, error };
+      out.push(...data); if (data.length < 1000) break; from += 1000;
+    }
+    return { data: out, error: null };
+  },
+  pk: r => r.ma_sp + ' · bước ' + r.thu_tu + ' ' + r.cong_doan,
+  resetForm: qtResetForm,
+  fillForm: qtFillForm,
+  remove: r => sb.from('master_sp_quy_trinh').delete().eq('id', r.id),
+  filters: [{ k: 'cong_doan', label: 'Công đoạn', valOf: r => r.cong_doan }, { k: 'tinh_trang', label: 'Tình trạng', valOf: qtTinhTrang }],
+  columns: [
+    { k: 'ma_sp', label: 'Mã SP', sortable: true, sortVal: r => r.ma_sp + '|' + String(r.thu_tu).padStart(3, '0'), text: r => r.ma_sp, render: r => '<b>' + escapeHtml(r.ma_sp) + '</b>' },
+    { k: 'thu_tu', label: '#', text: r => String(r.thu_tu), render: r => r.thu_tu },
+    { k: 'cong_doan', label: 'Công đoạn', sortable: true, sortVal: r => QT_CD.indexOf(r.cong_doan), text: r => r.cong_doan + ' ' + (r.buoc || ''),
+      render: r => '<span class="qt-cd">' + escapeHtml(r.cong_doan) + '</span>' + (r.buoc ? ' ' + escapeHtml(r.buoc) : '') },
+    { k: 'may', label: 'Máy', text: r => (r.loai_may || '') + ' ' + (r.may_duoc_chay || []).join(' '),
+      render: r => {
+        const ds = r.may_duoc_chay || [];
+        if (!NangLuc.laBuocMay(r)) return '<span class="muted">Tay</span>';
+        const p = [];
+        if (r.loai_may) p.push(escapeHtml(r.loai_may));
+        if (ds.length) p.push('<span style="font-size:12px">' + escapeHtml(ds.join(', ')) + '</span>');
+        return p.join(' · ') || '<span class="muted">Mọi máy</span>';
+      } },
+    { k: 'ct_s', label: 'CT (s)', sortable: true, sortVal: r => Number(qtCt(r)) || -1, text: r => qtFmt(qtCt(r)),
+      render: r => { const v = qtCt(r); return v ? qtFmt(v) + (r.cong_doan === 'Đúc' ? ' <span class="muted" title="Lấy ở tab Sản phẩm">SP</span>' : (NangLuc.laBuocMay(r) ? '' : ' <span class="muted" title="Giây công/sp">công</span>')) : '<span style="color:var(--alarm-fg);font-weight:600">Thiếu</span>'; } },
+    { k: 'nguoi_moi_may', label: 'Người/máy', sortable: true, sortVal: r => r.nguoi_moi_may ?? -1, text: r => qtFmt(r.nguoi_moi_may),
+      render: r => NangLuc.laBuocMay(r) ? (r.nguoi_moi_may != null ? qtFmt(r.nguoi_moi_may) : '<span class="muted">1</span>') : DASH },
+    { k: 'ty_le_ng', label: 'NG %', sortable: true, sortVal: r => r.ty_le_ng ?? -1, text: r => qtFmt(r.ty_le_ng), render: r => r.ty_le_ng != null ? qtFmt(r.ty_le_ng) : DASH },
+    { k: 'ghi_chu', label: 'Ghi chú', text: r => r.ghi_chu || '', render: r => r.ghi_chu ? '<span style="font-size:12px">' + escapeHtml(r.ghi_chu) + '</span>' : DASH },
+  ],
+});
+
+// ── Mẫu Excel / Nhập Excel ────────────────────────────────────────────────
+const QT_COT = ['Mã SP', 'Tên SP', 'Thứ tự', 'Công đoạn', 'Bước', 'Loại máy', 'Máy được chạy', 'CT (giây/sp)', 'Người/máy', 'NG %', 'Ghi chú'];
+function napXlsx(){
+  if (window.XLSX) return Promise.resolve();
+  return new Promise((ok, loi) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+    sc.onload = ok; sc.onerror = () => loi(new Error('Không tải được thư viện Excel'));
+    document.head.appendChild(sc);
+  });
+}
+document.getElementById('qt-mau').addEventListener('click', async () => {
+  try { await napXlsx(); } catch (e) { return toast(e.message, true); }
+  const sps = catalogs.sp.rows().slice().sort((a, b) => cmp(a.ma_sp, b.ma_sp));
+  const may = catalogs.may.rows();
+  const daCo = {}; catalogs.qt.rows().forEach(r => { (daCo[r.ma_sp] = daCo[r.ma_sp] || []).push(r); });
+  const aoa = [QT_COT];
+  sps.forEach(p => {
+    const ds = (daCo[p.ma_sp] || []).slice().sort((a, b) => a.thu_tu - b.thu_tu);
+    if (ds.length){
+      ds.forEach(r => aoa.push([p.ma_sp, p.ten_sp || '', r.thu_tu, r.cong_doan, r.buoc || '', r.loai_may || '', (r.may_duoc_chay || []).join(', '),
+        r.cong_doan === 'Đúc' ? (p.cycle_time_s ?? '') : (r.ct_s ?? ''), r.nguoi_moi_may ?? '', r.ty_le_ng ?? '', r.ghi_chu || '']));
+      return;
+    }
+    // Chưa có: điền sẵn theo "Quy trình công đoạn" của SP + máy đang ghi "Dùng cho mã SP"
+    const cds = String(p.quy_trinh_cong_doan || '').split(',').map(x => x.trim()).filter(x => x && QT_CD.includes(x));
+    if (!cds.length) { aoa.push([p.ma_sp, p.ten_sp || '', 1, 'Đúc', '', '', '', p.cycle_time_s ?? '', '', '', 'Chưa có quy trình — sửa lại']); return; }
+    cds.forEach((cd, i) => {
+      const n = NangLuc.nhomCuaCd(cd);
+      const mayDung = may.filter(m => m.nhom_may === n && (m.ma_sp_dung || []).includes(p.ma_sp)).map(m => m.ma_may).sort(cmp);
+      aoa.push([p.ma_sp, p.ten_sp || '', i + 1, cd, cd === 'Gia Công' ? 'OP10' : '', '', mayDung.join(', '), cd === 'Đúc' ? (p.cycle_time_s ?? '') : '', '', '', '']);
+    });
+  });
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [14, 26, 7, 18, 8, 16, 34, 12, 10, 8, 24].map(w => ({ wch: w }));
+  ws['!autofilter'] = { ref: 'A1:K' + aoa.length };
+  XLSX.utils.book_append_sheet(wb, ws, 'Quy trình');
+  const hd = [
+    ['Cột', 'Cách điền'],
+    ['Mã SP', 'Đúng mã trong danh mục Sản phẩm. Mã có trong file → quy trình của mã đó bị THAY bằng các dòng trong file.'],
+    ['Thứ tự', '1, 2, 3… theo đường đi của sản phẩm.'],
+    ['Công đoạn', QT_CD.join(' / ')],
+    ['Bước', 'Gia công nhiều máy nối tiếp: mỗi bước 1 dòng — OP10, OP20… mỗi dòng có CT riêng.'],
+    ['Loại máy', 'Không bắt buộc. Dùng khi chạy được trên mọi máy cùng loại, vd Phay CNC 3 trục, Tiện CNC.'],
+    ['Máy được chạy', 'Mã máy cách nhau dấu phẩy, vd Phay 08, Phay 10. Mã chỉ chạy 1 máy → ghi 1 máy. Trống + trống Loại máy → mọi máy của nhóm.'],
+    ['CT (giây/sp)', 'Bước có máy: giây máy cho 1 sản phẩm. Bước tay (Bavia, OQC, Sơn…): giây công 1 người làm 1 sản phẩm. Đúc: bỏ qua, CT lấy ở tab Sản phẩm.'],
+    ['Người/máy', 'Bước có máy: số người đứng 1 máy. 1 người đứng 2 máy = 0,5. Trống = 1.'],
+    ['NG %', 'Tỷ lệ hỏng của bước, dùng để bù sản lượng đầu vào.'],
+    ['Máy', 'Danh sách máy hiện có: xem sheet Máy.'],
+  ];
+  const wsHd = XLSX.utils.aoa_to_sheet(hd); wsHd['!cols'] = [{ wch: 16 }, { wch: 110 }];
+  XLSX.utils.book_append_sheet(wb, wsHd, 'Hướng dẫn');
+  const dsMay = [['Nhóm', 'Mã máy', 'Loại máy']].concat(may.slice().sort((a, b) => cmp(a.nhom_may + a.ma_may, b.nhom_may + b.ma_may)).map(m => [MAY_NHOM_TEN[m.nhom_may] || m.nhom_may, m.ma_may, NangLuc.kieuMay(m)]));
+  const wsMay = XLSX.utils.aoa_to_sheet(dsMay); wsMay['!cols'] = [{ wch: 16 }, { wch: 16 }, { wch: 22 }];
+  XLSX.utils.book_append_sheet(wb, wsMay, 'Máy');
+  XLSX.writeFile(wb, 'Quy_trinh_SP_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+});
+
+document.getElementById('qt-nhap').addEventListener('click', () => document.getElementById('qt-file').click());
+document.getElementById('qt-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { await napXlsx(); } catch (er) { return toast(er.message, true); }
+  const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+  const ws = wb.Sheets['Quy trình'] || wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  const head = (rows[0] || []).map(x => String(x).trim());
+  const ci = QT_COT.map(c => head.indexOf(c));
+  if (ci[0] < 0 || ci[2] < 0 || ci[3] < 0) return toast('File không đúng mẫu (thiếu cột Mã SP / Thứ tự / Công đoạn)', true);
+  const get = (r, i) => ci[i] < 0 ? '' : String(r[ci[i]] ?? '').trim();
+  const so = v => { if (v === '') return null; const n = Number(String(v).replace(',', '.')); return isFinite(n) ? n : NaN; };
+  const spSet = new Set(catalogs.sp.rows().map(p => p.ma_sp));
+  const maySet = new Set(catalogs.may.rows().map(m => m.ma_may));
+  const loi = [], ghi = [];
+  rows.slice(1).forEach((r, k) => {
+    const dong = k + 2;
+    const ma = get(r, 0).toUpperCase();
+    if (!ma) return;
+    const cd = get(r, 3);
+    if (!spSet.has(ma)) return loi.push('Dòng ' + dong + ': mã ' + ma + ' chưa có');
+    if (!QT_CD.includes(cd)) return loi.push('Dòng ' + dong + ': công đoạn "' + cd + '" không đúng');
+    const tt = so(get(r, 2)), ct = so(get(r, 7)), ng = so(get(r, 9)), nguoi = so(get(r, 8));
+    if (!Number.isInteger(tt) || tt < 1) return loi.push('Dòng ' + dong + ': thứ tự không đúng');
+    if ([ct, ng, nguoi].some(Number.isNaN)) return loi.push('Dòng ' + dong + ': số không đúng');
+    if (ng != null && (ng < 0 || ng >= 100)) return loi.push('Dòng ' + dong + ': NG % phải 0–99');
+    const may = [...new Set(get(r, 6).split(/[,;\n]+/).map(x => x.trim()).filter(Boolean))];
+    const sai = may.filter(m => !maySet.has(m));
+    if (sai.length) return loi.push('Dòng ' + dong + ': máy chưa có ' + sai.join(', '));
+    ghi.push({ ma_sp: ma, thu_tu: tt, cong_doan: cd, buoc: get(r, 4) || null, loai_may: get(r, 5) || null,
+      may_duoc_chay: may.length ? may : null, ct_s: cd === 'Đúc' ? null : (ct || null), nguoi_moi_may: nguoi,
+      ty_le_ng: ng, ghi_chu: get(r, 10) || null });
+  });
+  const trung = {}; ghi.forEach(g => { const k = g.ma_sp + '|' + g.thu_tu; trung[k] = (trung[k] || 0) + 1; });
+  Object.entries(trung).filter(([, n]) => n > 1).forEach(([k]) => loi.push('Trùng thứ tự: ' + k.replace('|', ' bước ')));
+  if (loi.length) return alert('Chưa nhập — sửa các lỗi sau:\n' + loi.slice(0, 25).join('\n') + (loi.length > 25 ? '\n… và ' + (loi.length - 25) + ' lỗi khác' : ''));
+  if (!ghi.length) return toast('File không có dòng nào', true);
+  const maSps = [...new Set(ghi.map(g => g.ma_sp))];
+  if (!confirm('Thay quy trình của ' + maSps.length + ' mã (' + ghi.length + ' bước)?')) return;
+  for (let i = 0; i < maSps.length; i += 200){
+    const { error } = await sb.from('master_sp_quy_trinh').delete().in('ma_sp', maSps.slice(i, i + 200));
+    if (error) return toast('Lỗi xoá quy trình cũ: ' + error.message, true);
+  }
+  for (let i = 0; i < ghi.length; i += 500){
+    const { error } = await sb.from('master_sp_quy_trinh').insert(ghi.slice(i, i + 500));
+    if (error) return toast('Lỗi ghi: ' + error.message, true);
+  }
+  toast('Đã nhập ' + ghi.length + ' bước cho ' + maSps.length + ' mã');
+  catalogs.qt.reload();
+});
+
 // ── Gate + khởi động ────────────────────────────────────────────────────
 async function main(){
   const session = await MesAuth.requireAuth();
@@ -2058,7 +2454,7 @@ async function main(){
   setupSlThungCd();
   loadNsLineMayOptions();
   catalogs.may.reload();
-  catalogs.sp.reload();
+  catalogs.sp.reload().then(() => catalogs.qt.reload());   // CT Đúc của bước lấy từ SP
   catalogs.ns.reload();
   catalogs.suco.reload();
   catalogs.thaydoi.reload();
