@@ -226,6 +226,16 @@
                 </datalist>
               </div>
               <div><label for="may-sotruc">Số trục</label><input type="number" min="1" step="1" id="may-sotruc" placeholder="vd: 3"></div>
+              <div><label for="may-hang">Hãng máy</label><input type="text" autocomplete="off" id="may-hang" placeholder="vd: Fanuc"></div>
+              <div><label for="may-model">Model</label><input type="text" autocomplete="off" id="may-model" placeholder="vd: Robodrill D21M-IB"></div>
+              <div><label for="may-hanhtrinh">Hành trình tối đa</label><input type="text" autocomplete="off" id="may-hanhtrinh" placeholder="vd: X500-Y400-Z330"></div>
+              <div><label for="may-sodao">Số dao tối đa</label><input type="number" min="1" step="1" id="may-sodao" placeholder="vd: 21"></div>
+              <div>
+                <label for="may-daidao">Kiểu đài dao (tiện)</label>
+                <input type="text" autocomplete="off" id="may-daidao" list="may-daidao-list">
+                <datalist id="may-daidao-list"><option value="Mâm Xoay"><option value="Lắp liền bàn"></datalist>
+              </div>
+              <div><label for="may-lucchuot">Lực chuốt (tấn)</label><input type="number" min="0" step="any" id="may-lucchuot"></div>
               <div style="grid-column:1/-1">
                 <label for="may-masp">Dùng cho mã sản phẩm</label>
                 <textarea id="may-masp" rows="3" placeholder="Các mã cách nhau bởi dấu phẩy, vd: EXE-CEN-01, EXE-OUT-01"></textarea>
@@ -979,6 +989,12 @@ function mayFillForm(r){
   document.getElementById('may-loai').value = r.loai_may || '';
   document.getElementById('may-sotruc').value = r.so_truc ?? '';
   document.getElementById('may-masp').value = (r.ma_sp_dung || []).join(', ');
+  document.getElementById('may-hang').value = r.hang_may || '';
+  document.getElementById('may-model').value = r.model || '';
+  document.getElementById('may-hanhtrinh').value = r.hanh_trinh || '';
+  document.getElementById('may-sodao').value = r.so_dao_toi_da ?? '';
+  document.getElementById('may-daidao').value = r.kieu_dai_dao || '';
+  document.getElementById('may-lucchuot').value = r.luc_chuot_tan ?? '';
   document.getElementById('may-form-title').textContent = 'Sửa máy-line: ' + r.ma_may;
   document.getElementById('may-submit').textContent = 'Lưu thay đổi';
 }
@@ -993,7 +1009,11 @@ document.getElementById('may-form').addEventListener('submit', async (e) => {
   const maSp = [...new Set(document.getElementById('may-masp').value.split(/[,;\n]+/).map(s => s.trim().replace(/\.$/, '').toUpperCase()).filter(Boolean))];
   const ma_sp_dung = maSp.length ? maSp : null;
   if (!ma_may) return;
-  const payload = { kanban, bo_phan, loai_may, so_truc, ma_sp_dung };
+  const txt = id => document.getElementById(id).value.trim() || null;
+  const num = id => { const v = document.getElementById(id).value.trim(); return v === '' ? null : Number(v); };
+  const payload = { kanban, bo_phan, loai_may, so_truc, ma_sp_dung,
+    hang_may: txt('may-hang'), model: txt('may-model'), hanh_trinh: txt('may-hanhtrinh'),
+    so_dao_toi_da: num('may-sodao'), kieu_dai_dao: txt('may-daidao'), luc_chuot_tan: num('may-lucchuot') };
   let error;
   if (mayEditing){
     ({ error } = await sb.from('master_machines').update(payload).eq('ma_may', mayEditing));
@@ -1008,7 +1028,7 @@ document.getElementById('may-form').addEventListener('submit', async (e) => {
 initCatalog({
   id: 'may',
   emptyText: 'Chưa có máy-line nào.',
-  fetch: () => sb.from('master_machines').select('ma_may, kanban, bo_phan, loai_may, so_truc, ma_sp_dung'),
+  fetch: () => sb.from('master_machines').select('ma_may, kanban, bo_phan, loai_may, so_truc, ma_sp_dung, hang_may, model, hanh_trinh, kieu_dai_dao, so_dao_toi_da, luc_chuot_tan'),
   pk: r => r.ma_may,
   resetForm: mayResetForm,
   fillForm: mayFillForm,
@@ -1019,6 +1039,17 @@ initCatalog({
     { k: 'bo_phan', label: 'Bộ phận', sortable: true, sortVal: r => r.bo_phan || '', text: r => r.bo_phan || '', render: r => escapeHtml(r.bo_phan) || DASH },
     { k: 'loai_may', label: 'Loại máy', sortable: true, sortVal: r => r.loai_may || '', text: r => r.loai_may || '', render: r => escapeHtml(r.loai_may) || DASH },
     { k: 'so_truc', label: 'Số trục', sortable: true, sortVal: r => r.so_truc ?? -1, text: r => r.so_truc != null ? String(r.so_truc) : '', render: r => r.so_truc != null ? r.so_truc + ' trục' : DASH },
+    { k: 'model', label: 'Hãng · Model', sortable: true, sortVal: r => (r.hang_may || '') + ' ' + (r.model || ''), text: r => [r.hang_may, r.model].filter(Boolean).join(' '),
+      render: r => (r.hang_may || r.model) ? '<span style="font-size:12px">' + escapeHtml([r.hang_may, r.model].filter(Boolean).join(' · ')) + '</span>' : DASH },
+    { k: 'hanh_trinh', label: 'Hành trình', text: r => r.hanh_trinh || '', render: r => r.hanh_trinh ? '<span style="font-size:12px">' + escapeHtml(r.hanh_trinh) + '</span>' : DASH },
+    { k: 'so_dao_toi_da', label: 'Số dao', sortable: true, sortVal: r => r.so_dao_toi_da ?? -1, text: r => [r.so_dao_toi_da, r.kieu_dai_dao, r.luc_chuot_tan != null ? r.luc_chuot_tan + ' tấn' : ''].filter(v => v != null && v !== '').join(' '),
+      render: r => {
+        const p = [];
+        if (r.so_dao_toi_da != null) p.push(r.so_dao_toi_da + ' dao');
+        if (r.kieu_dai_dao) p.push(escapeHtml(r.kieu_dai_dao));
+        if (r.luc_chuot_tan != null) p.push(r.luc_chuot_tan + ' tấn');
+        return p.length ? '<span style="font-size:12px">' + p.join(' · ') + '</span>' : DASH;
+      } },
     { k: 'ma_sp_dung', label: 'Dùng cho mã SP', text: r => (r.ma_sp_dung || []).join(' '), render: r => (r.ma_sp_dung || []).length ? '<span style="font-size:12px">' + escapeHtml(r.ma_sp_dung.join(', ')) + '</span>' : DASH },
     { k: 'kanban', label: 'Kanban', sortable: true, sortVal: r => !!r.kanban, text: r => r.kanban ? 'kanban' : '', render: r => r.kanban ? '<span style="color:var(--run-fg);font-weight:600">✔ Kanban</span>' : DASH },
   ],
