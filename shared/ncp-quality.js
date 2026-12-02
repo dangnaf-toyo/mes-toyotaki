@@ -71,15 +71,38 @@ const NcpQuality = (() => {
   };
 
   function multiple(key,label,options,selected = []) {
-    const current = options.filter(([id])=>selected.includes(id)).map(([,text])=>text);
-    return '<div><span>' + esc(label) + '</span><details class="nqm-multi" data-picker="' + key +
-      '"><summary>' + esc(pickerSummary(current)) + '</summary><input type="search" data-picker-search aria-label="Tìm ' +
-      esc(label) + '" placeholder="Tìm theo tên hoặc mã"><div>' + options.map(([id,text]) =>
-      '<label><input type="checkbox" value="' + esc(id) + '"' + (selected.includes(id) ? ' checked' : '') +
-      '><span>' + esc(text) + '</span></label>').join("") + '</div></details></div>';
+    const current = options.filter(([id])=>selected.includes(id));
+    return '<div class="nqm-picker"><span>' + esc(label) + '</span><div class="nqm-picks" data-picks' +
+      (current.length ? "" : " hidden") + '>' + picksHTML(current) + '</div><details class="nqm-multi" data-picker="' + key +
+      '"><summary>' + (current.length ? "Chọn thêm" : "Chọn") +
+      '</summary><input type="search" data-picker-search aria-label="Tìm ' + esc(label) +
+      '" placeholder="Tìm theo tên hoặc mã"><div>' + options.map(([id,text]) => {
+        const active = selected.includes(id);
+        return '<label data-option' + (active ? ' hidden' : '') + '><input type="checkbox" value="' + esc(id) +
+          '"' + (active ? ' checked' : '') + '><span>' + esc(text) + '</span></label>';
+      }).join("") + '<p class="nqm-muted" data-picker-empty' + (current.length < options.length ? " hidden" : "") +
+      '>Không còn mục phù hợp</p></div></details></div>';
   }
-  function pickerSummary(labels) {
-    return labels.length ? labels.slice(0,2).join(", ") + (labels.length>2 ? " +" + (labels.length-2) : "") : "Chọn";
+  function picksHTML(choices) {
+    return choices.map(([id,text]) => '<button type="button" data-unpick="' + esc(id) + '" aria-label="' +
+      esc("Bỏ chọn " + text) + '"><span>' + esc(text) + '</span><span aria-hidden="true">×</span></button>').join("");
+  }
+  function filterPicker(picker) {
+    const query = normalize(data("[data-picker-search]",picker).value);
+    let available = false;
+    for (const option of picker.querySelectorAll("[data-option]")) {
+      option.hidden = data("input",option).checked || !normalize(option.textContent).includes(query);
+      if (!option.hidden) available = true;
+    }
+    data("[data-picker-empty]",picker).hidden = available;
+  }
+  function refreshPicker(picker) {
+    const choices = [...picker.querySelectorAll("input:checked")].map(input=>[input.value,input.nextElementSibling.textContent]);
+    const picks = data("[data-picks]",picker.parentElement);
+    picks.innerHTML = picksHTML(choices);
+    picks.hidden = !choices.length;
+    data("summary",picker).textContent = choices.length ? "Chọn thêm" : "Chọn";
+    filterPicker(picker);
   }
   const peopleChoices = () => state.people.map(p => [p.uid,name(p)]);
   const deptChoices = () => departments.map(d => [d,d]);
@@ -266,11 +289,24 @@ const NcpQuality = (() => {
   function newIssueExtra(row) {
     return data('[data-extra-for="' + row.dataset.newIssue + '"]',row.closest("form"));
   }
+  function issuePreview(issue) {
+    return [modelKeys(issue).join(", "),issue.departments?.join(", "),issue.due_on && "Hạn " + showDate(issue.due_on)].filter(Boolean).join(" · ");
+  }
+  function refreshIssuePreview(row) {
+    const title = field(row,"title") || "Vấn đề mới";
+    data("[data-issue-title]",row).textContent = title;
+    data("[data-issue-preview]",row).textContent = issuePreview(issuePayload(row,newIssueExtra(row)));
+    data(":scope > summary > span",newIssueExtra(row)).textContent = title;
+  }
   function addIssue(form,issue = {},after = null) {
     const key = crypto.randomUUID();
-    const markup = '<details class="nqm-issue nqm-entry" data-new-issue="' + key + '" open><summary>' +
-      esc(issue.title || "Vấn đề mới") + '</summary>' + issueMain(issue) +
-      '<div class="nqm-actions">' + button("Sao chép","data-copy-issue") + button("Xóa dòng","data-remove-issue") + '</div></details>';
+    for (const previous of form.querySelectorAll("[data-new-issue][open]")) {
+      if (field(previous,"title")) previous.open = false;
+    }
+    const markup = '<details class="nqm-issue nqm-entry" data-new-issue="' + key + '" open><summary><span data-issue-title>' +
+      esc(issue.title || "Vấn đề mới") + '</span><small data-issue-preview>' + esc(issuePreview(issue)) + '</small></summary>' + issueMain(issue) +
+      '<div class="nqm-actions">' + button("Sao chép","data-copy-issue") + button("Xóa dòng","data-remove-issue") +
+      button("Thu gọn","data-collapse-issue") + '</div></details>';
     const extra = fold(issue.title || "Vấn đề mới",'data-issue-extra data-extra-for="' + key + '"',issueExtraSummary(issue),issueExtra(issue));
     if (after) {
       after.insertAdjacentHTML("afterend",markup);
@@ -896,6 +932,23 @@ const NcpQuality = (() => {
         return;
       }
       if (d.addIssue != null) return addIssue(target.closest("form"));
+      if (d.unpick) {
+        const picker = data("[data-picker]",target.closest(".nqm-picker"));
+        const item = [...picker.querySelectorAll("[data-option] input")].find(input=>input.value===d.unpick);
+        if (item) {
+          item.checked = false;
+          item.dispatchEvent(new Event("change",{ bubbles:true }));
+          data("summary",picker).focus();
+        }
+        return;
+      }
+      if (d.collapseIssue != null) {
+        const row = target.closest("[data-new-issue]");
+        refreshIssuePreview(row);
+        row.open = false;
+        row.querySelector("summary").focus();
+        return;
+      }
       if (d.copyIssue != null || d.removeIssue != null) {
         const issue = target.closest("[data-new-issue]");
         const extra = newIssueExtra(issue);
@@ -912,7 +965,12 @@ const NcpQuality = (() => {
         list.lastElementChild.querySelector("[name=code]").focus();
         return;
       }
-      if (d.removeProduct != null) return target.closest("[data-product]").remove();
+      if (d.removeProduct != null) {
+        const row = target.closest("[data-new-issue]");
+        target.closest("[data-product]").remove();
+        if (row) refreshIssuePreview(row);
+        return;
+      }
       if (d.addAction != null) return data("[data-action-rows]",target.closest("[data-action-group]")).insertAdjacentHTML("beforeend",actionRow());
       if (d.removeAction != null) return target.closest("[data-action-row]").remove();
       if (d.clone) return openDetail(state.detail,null,{ clone:issuePayload(target.closest("[data-edit-issue]")) });
@@ -935,7 +993,11 @@ const NcpQuality = (() => {
       return;
     }
     const picker = event.target.closest("[data-picker]");
-    if (picker) picker.querySelector("summary").textContent = pickerSummary([...picker.querySelectorAll("input:checked")].map(input=>input.nextElementSibling.textContent));
+    if (picker && event.target.type === "checkbox") {
+      const restoreFocus = document.activeElement === event.target;
+      refreshPicker(picker);
+      if (restoreFocus && event.target.checked) data("[data-picker-search]",picker).focus();
+    }
     const section = event.target.closest("[data-case-fields]");
     if (section && event.target.name === "source") showCustomer(section);
     if (event.target.matches('[name="code"]')) {
@@ -945,6 +1007,8 @@ const NcpQuality = (() => {
       if (p && !destination.value.trim()) destination.value = p.ten_sp || "";
     }
     refreshFieldSummary(event.target);
+    const issue = event.target.closest("[data-new-issue]");
+    if (issue) refreshIssuePreview(issue);
   }
   function refreshFieldSummary(target) {
     const extra = target.closest("[data-issue-extra]");
@@ -969,14 +1033,11 @@ const NcpQuality = (() => {
       return;
     }
     if (event.target.matches("[data-picker-search]")) {
-      for (const label of event.target.closest("[data-picker]").querySelectorAll("label"))
-        label.hidden = !normalize(label.textContent).includes(normalize(event.target.value));
+      filterPicker(event.target.closest("[data-picker]"));
     }
     const issue = event.target.closest("[data-new-issue]");
     if (issue && event.target.name === "title") {
-      const title = event.target.value.trim() || "Vấn đề mới";
-      issue.querySelector("summary").textContent = title;
-      data(":scope > summary > span",newIssueExtra(issue)).textContent = title;
+      refreshIssuePreview(issue);
     }
   }
   return { mount, legacy(rows) {
