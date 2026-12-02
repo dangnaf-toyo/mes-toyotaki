@@ -74,10 +74,23 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     await supplements.locator(":scope > summary").click();
     await supplements.locator('[name="reference"]').fill(accounts.reference);
     await choose(form,"caseHandlers",accounts.handler.uid);
+    await choose(form,"caseHandlers",accounts.qc.uid);
+    const assigneePicker = form.locator('[data-picker="caseHandlers"]');
+    const pickedPeople = form.locator('.nqm-picker:has([data-picker="caseHandlers"]) [data-picks] button');
+    assert.equal(await pickedPeople.count(),2);
+    await assigneePicker.locator("summary").click();
+    assert.equal(await assigneePicker.locator('input[value="' + accounts.handler.uid + '"]').isVisible(),false);
+    await assigneePicker.locator("summary").click();
     const first = form.locator("[data-new-issue]").first();
     const firstExtra = form.locator("[data-extra-for]").first();
     await first.locator('[name="title"]').fill("Bao bì thiếu nhãn");
     await choose(first,"departments","QC");
+    await choose(first,"departments","Đóng gói");
+    const departmentPicker = first.locator('[data-picker="departments"]');
+    await first.getByRole("button",{name:"Bỏ chọn Đóng gói",exact:true}).click();
+    await departmentPicker.locator("summary").click();
+    assert.equal(await departmentPicker.locator('input[value="Đóng gói"]').isVisible(),true);
+    await departmentPicker.locator("summary").click();
     await choose(first,"departments","Đóng gói");
     await firstExtra.locator(":scope > summary").click();
     await choose(firstExtra,"related_departments","Thiết bị");
@@ -92,6 +105,8 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     });
     await first.locator("[data-files]").setInputFiles({name:"qa.png",mimeType:"image/png",buffer:Buffer.from(image,"base64")});
     await form.getByRole("button",{name:"+ Thêm vấn đề",exact:true}).click();
+    assert.equal(await first.getAttribute("open"),null);
+    assert.match(await first.locator("[data-issue-preview]").textContent(),/QC.*Đóng gói|Đóng gói.*QC/);
     const second = form.locator("[data-new-issue]").last();
     const secondExtra = form.locator("[data-extra-for]").last();
     await second.locator('[name="title"]').fill("Bavia tại mặt A");
@@ -103,6 +118,8 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     await second.locator("[data-product-extra] > summary").click();
     await second.locator('[name="name"]').fill("Sản phẩm không tạo trong danh mục");
     await second.locator('[name="model"]').fill("QA-MOD-002");
+    await second.getByRole("button",{name:"+ Sản phẩm/model",exact:true}).click();
+    await second.locator("[data-product]").last().locator('[name="code"]').fill("QA-FREE-003");
     await secondExtra.locator(":scope > summary").click();
     await secondExtra.locator('[name="suspect_qty"]').fill("0");
     await secondExtra.locator('[name="reference_ng_qty"]').fill("0");
@@ -115,7 +132,11 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     assert.equal(await form.locator("[data-new-issue]").count(),3);
     assert.equal(await form.locator("[data-extra-for]").last().locator('[name="suspect_qty"]').inputValue(),"0");
     await form.locator("[data-new-issue]").last().getByRole("button",{name:"Xóa dòng",exact:true}).click();
-    await second.locator("[data-product-extra] > summary").click();
+    assert.equal(await second.getAttribute("open"),null);
+    await second.locator(":scope > summary").click();
+    await second.getByRole("button",{name:"Thu gọn",exact:true}).click();
+    assert.equal(await second.getAttribute("open"),null);
+    assert.match(await second.locator("[data-issue-preview]").textContent(),/QA-MOD-002.*QA-FREE-003/);
     await supplements.locator(":scope > summary").click();
     assert.match(await supplements.locator(":scope > summary").textContent(),/2 vấn đề có bổ sung/);
     if (offline) {
@@ -142,7 +163,7 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     assert.equal(ticket.issues.length,2);
     assert.equal(ticket.issues[0].suspect_qty,null);
     assert.equal(Number(ticket.issues[1].suspect_qty),0);
-    assert.equal(ticket.issues[1].products[0].code,"QA-FREE-002");
+    assert.deepEqual(ticket.issues[1].products.map(p=>p.code),["QA-FREE-002","QA-FREE-003"]);
     await firstIssue(qc).locator("[data-evidence] a").waitFor();
     const responder = await browserPage(browser,accounts.responder,true);
     await responder.getByRole("button",{name:/Đối sách của tôi/}).click();

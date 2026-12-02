@@ -14,6 +14,12 @@ Mở, cập nhật, phản hồi, duyệt, trả lại, xử lý, hoàn thành, 
 2. Áp dụng `supabase/migration_phase_ncp_multi_issue_staging.sql` trong một giao dịch và kiểm tra bốn RPC nghiệp vụ, quyền RLS, bucket riêng tư và job cron. Triển khai các tài nguyên tĩnh của commit lên Worker STAGING chính.
 3. Khi cần hoàn tác, tắt lịch nhắc bằng cấu hình hoặc `select cron.unschedule('ncp_m_nhac_han');` trên STAGING đã xác minh. Chuyển Worker về phiên bản trước. Giữ các bảng mới và bucket để bảo toàn phiếu, đối sách và tệp người dùng đã tạo. Nếu cần tắt các nhiệm vụ NCP mới còn hiện trong chuông, cập nhật riêng các thông báo mang tiền tố `ncp-m:` sau khi sao lưu.
 
+## Bàn giao PRODUCTION sau khi được phê duyệt
+
+1. Xác nhận lại phiên bản đang phục vụ trên MES chính, quyền chạy migration, các chức năng chuông hiện hành và `pg_cron`. Lấy snapshot dữ liệu NCP, lịch sử, thông báo NCP và xác nhận có phương án khôi phục đối tượng Storage. Nghiệm thu STAGING bằng tài khoản được cấp quyền trước khi bật phát hành.
+2. Áp dụng duy nhất `supabase/migration_phase_ncp_multi_issue_staging.sql`. Tệp có hậu tố `_staging` để giữ nguyên tên bản đã nghiệm thu trên STAGING. Kiểm tra bảng, chính sách, RPC, bucket, lịch cron và quyền trước khi phát hành trang QC Manager. Giữ các migration NCP cũ đã áp dụng trong baseline.
+3. Sau khi phát hành, xác nhận mở được phiếu cũ và phiếu mới, deeplink từ chuông, nhật ký duyệt và lịch nhắc. Nếu cần rollback, tắt job mới, revert commit giao diện rồi kiểm tra lại bản đang phục vụ. Giữ dữ liệu NCP mới, minh chứng, nhật ký và các bảng cần đọc lại theo kế hoạch khôi phục.
+
 ## Kiểm thử cục bộ
 
 - `node tests/ncp-quality-postgres.cjs` dùng PGlite với các dependency MES được mô phỏng, kiểm thử giao dịch, quyền và thông báo.

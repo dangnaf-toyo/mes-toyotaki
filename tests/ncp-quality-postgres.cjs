@@ -111,6 +111,18 @@ const ids = {
       ["opened","draft","submit","return","submit","approve","start","close","reopen"]);
     await be("");
     assert.equal((await run("select command from cron.jobs where name='ncp_m_nhac_han'"))[0].command,"select public.ncp_m_remind();");
+    for (const [days,label] of [[1,"Còn 1 ngày"],[0,"Hôm nay"],[-1,"Quá hạn"]]) {
+      await run("update ncp_m_issue set due_on=(now() at time zone 'Asia/Ho_Chi_Minh')::date+$2::integer where id=$1",[a.id,days]);
+      assert.equal((await run("select ncp_m_remind() n"))[0].n,2);
+      assert.equal((await run("select ncp_m_remind() n"))[0].n,0);
+      const active = await run("select noi_dung from cv_thong_bao where not da_xu_ly and khoa like 'ncp-m:%:reply:reminder:%'");
+      assert.equal(active.length,2);
+      assert.ok(active.every(n=>n.noi_dung.includes(label)));
+    }
+    await be(ids.named);
+    assert.equal(await action(9,"submit",answer),10);
+    await be("");
+    assert.equal((await run("select ncp_m_remind() n"))[0].n,0);
     console.log("PASS NCP PostgreSQL: transaction and retry, assignments, RLS and photo scope, optional quantities, approvals, history, cron and reminder deduplication.");
   } finally {
     await db.close();
