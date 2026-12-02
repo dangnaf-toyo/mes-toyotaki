@@ -252,7 +252,11 @@ const MesIpqcSession = (() => {
         }
         if (token !== loadToken || state.current?.id_checkpoint !== cp.id_checkpoint) return;
         if (draft && draft.checkpoint.ma_may === cp.ma_may && draft.checkpoint.ma_sp === cp.ma_sp) {
-          state.checklistAnswers = draft.answers;
+          const savedAnswers = new Map((draft.answers || []).map((answer) => [answer.muc, answer.dat]));
+          state.checklistAnswers.forEach((answer) => {
+            const dat = savedAnswers.get(answer.muc);
+            if (typeof dat === "boolean") answer.dat = dat;
+          });
           state.photos = draft.photos || [];
           document.getElementById("ck-ghi-chu").value = draft.note || "";
           renderChecklist();
@@ -341,8 +345,8 @@ const MesIpqcSession = (() => {
   const oldOpen = openCheck;
   openCheck = async (...args) => {
     await persist();
-    await oldOpen(...args);
-    if (state.current) await load(state.current);
+    const checkpoint = await oldOpen(...args);
+    if (checkpoint && state.current === checkpoint) await load(checkpoint);
   };
   const oldAnswer = setChecklistAnswer;
   setChecklistAnswer = (...args) => {
