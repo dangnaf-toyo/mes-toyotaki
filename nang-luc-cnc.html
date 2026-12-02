@@ -2,7 +2,7 @@
 <html lang="vi" spellcheck="false">
 <head>
 <meta charset="UTF-8">
-<title>Năng Lực Máy Gia Công CNC — MES Toyotaki</title>
+<title>Năng lực sản xuất — MES Toyotaki</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -70,11 +70,26 @@
   .table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;}
 
 
-  .cap-result-table td.gap-ok{color:var(--run-fg);font-weight:600;}
-  .cap-result-table td.gap-bad{color:var(--alarm-fg);font-weight:700;background:var(--alarm-bg);}
-  .cap-result-table td.loai-label{font-weight:700;}
-  .cap-summary{font-size:13px;line-height:1.7;}
-  .cap-summary b.bad{color:var(--alarm-fg);}
+  .kq td.bad{color:var(--alarm-fg);font-weight:700;background:var(--alarm-bg);}
+  .kq td.warn{color:var(--warn-fg);font-weight:600;background:var(--warn-bg);}
+  .kq td.ok{color:var(--run-fg);font-weight:600;}
+  .kq td.sec{background:var(--bg-sunken);font-weight:700;font-size:12px;color:var(--text-muted);}
+  .kq td.lbl{font-weight:600;white-space:nowrap;}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px;}
+  .kpi{background:var(--bg-sunken);border:1px solid var(--border);border-radius:8px;padding:10px 12px;}
+  .kpi .v{font-family:'JetBrains Mono',monospace;font-size:22px;font-weight:700;}
+  .kpi .l{font-size:12px;color:var(--text-muted);}
+  .kpi.bad .v{color:var(--alarm-fg);}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+  @media (max-width:900px){.grid2{grid-template-columns:1fr;}}
+  h3{font-size:13px;margin:0 0 8px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;}
+  .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+  .bar input,.bar select{width:auto;}
+  .bar a{color:var(--accent);font-weight:600;text-decoration:none;font-size:13px;}
+  .tip{cursor:help;color:var(--text-muted);}
+  .cb{font-size:12.5px;line-height:1.7;}
+  .cb b{color:var(--warn-fg);}
+  @media (max-width:480px){.wrap{padding:6px 16px 40px;}.card{padding:14px;}}
 </style>
 </head>
 <body>
@@ -83,12 +98,11 @@
   <header>
     <div class="brand">
       <div class="co">Toyotaki</div>
-      <div class="title">Năng lực máy CNC</div>
+      <div class="title">Năng lực sản xuất</div>
     </div>
     <div class="tabs" id="adminTabs" style="display:none">
-      <button class="tab-btn active" data-tab="routing">1. Quy trình CNC theo SP</button>
-      <button class="tab-btn" data-tab="forecast">2. Forecast sản lượng theo tháng</button>
-      <button class="tab-btn" data-tab="capacity">3. Năng lực &amp; kết quả tính toán</button>
+      <button class="tab-btn active" data-tab="kq">Kết quả</button>
+      <button class="tab-btn" data-tab="gd">Giả định</button>
     </div>
     <div class="header-clock">
       <div class="date" id="hdrClockDate"></div>
@@ -99,74 +113,45 @@
   <div id="gate"></div>
 
   <div id="adminArea" style="display:none">
-
-    <!-- ── Tab 1: Quy trình CNC theo SP ─────────────────────────────────── -->
-    <section id="tab-routing" class="tab-pane">
+    <section id="tab-kq" class="tab-pane">
       <div class="card">
-        <h2>
-          <span id="rt-form-title">Thêm bước gia công CNC</span>
-          <span class="cancel-edit" id="rt-cancel" style="display:none">Huỷ sửa ✕</span>
-        </h2>
-        <p class="muted">Mỗi mã SP có thể qua nhiều bước tuần tự (VD: phay rồi tiện) — mỗi bước 1 loại máy + 1 cycle time riêng.</p>
-        <div class="msg" id="rt-msg"></div>
-        <form id="rt-form">
-          <div class="form-grid">
-            <div><label for="rt-ma-sp">Mã SP</label><input type="text" autocomplete="off" id="rt-ma-sp" list="rt-sp-list" required></div>
-            <div><label for="rt-buoc">Bước số</label><input type="number" step="1" min="1" id="rt-buoc" value="1" required></div>
-            <div><label for="rt-loai-may">Loại máy</label>
-              <select id="rt-loai-may" required>
-                <option value="phay_3_truc">Phay 3 trục</option>
-                <option value="phay_4_truc">Phay 4 trục</option>
-                <option value="tien">Tiện</option>
-                <option value="chuot">Chuốt</option>
-              </select>
-            </div>
-            <div><label for="rt-ct">Cycle time (giây/pcs)</label><input type="number" step="any" min="0" id="rt-ct" required></div>
-            <div style="grid-column:1/-1"><label for="rt-ghichu">Ghi chú</label><input type="text" autocomplete="off" id="rt-ghichu" placeholder="VD: jig riêng, gá 2 lần..."></div>
+        <div class="bar">
+          <label for="nam" style="margin:0">Năm</label><input type="number" id="nam" style="width:90px" step="1">
+          <label for="thang" style="margin:0">Tháng</label><select id="thang"></select>
+          <span class="tip" title="Dự báo × quy trình từng mã. SL qua bước = dự báo ÷ (1 − NG%) của bước đó và các bước sau. Bước có máy: giờ máy = SL × CT ÷ 3600, chia đều cho các máy được chạy; máy cần = giờ máy ÷ giờ 1 máy/tháng; người/ca = máy cần × người/máy. Bước tay: người/ca = giờ công ÷ giờ 1 người/tháng. Giờ 1 máy/tháng = số ca × giờ/ca × ngày × hiệu suất.">ⓘ</span>
+          <a id="lnk-fc" href="forecast-san-luong.html">Dự báo →</a>
+          <a href="quan-ly-danh-muc.html?tab=qt">Quy trình SP →</a>
+        </div>
+        <div class="msg" id="kq-msg" style="margin-top:12px"></div>
+      </div>
+
+      <div class="card">
+        <h2>Tháng <span id="lbl-thang">—</span></h2>
+        <div class="kpis" id="kpis"></div>
+        <div class="grid2">
+          <div>
+            <h3>Người cần theo công đoạn</h3>
+            <div class="table-wrap"><table class="kq" id="tb-nguoi"></table></div>
           </div>
-          <div class="form-actions"><button type="submit" id="rt-submit">Thêm bước</button></div>
-        </form>
-        <datalist id="rt-sp-list"></datalist>
-      </div>
-      <div class="card">
-        <h2>Danh sách quy trình CNC đã khai báo</h2>
-        <div class="table-wrap">
-          <table id="rt-table" style="display:none">
-            <thead><tr><th>Mã SP</th><th>Tên SP</th><th>Bước</th><th>Loại máy</th><th class="num">Cycle time (s)</th><th>Ghi chú</th><th class="col-actions"></th></tr></thead>
-            <tbody id="rt-tbody"></tbody>
-          </table>
+          <div>
+            <h3>Máy cần theo loại</h3>
+            <div class="table-wrap"><table class="kq" id="tb-may"></table></div>
+          </div>
         </div>
-        <div class="empty" id="rt-empty" style="display:none">Chưa khai báo quy trình CNC cho mã SP nào.</div>
+        <h3 style="margin-top:18px">Tải từng máy <span class="tip" title="Giờ máy cần ÷ giờ 1 máy/tháng. Trên 100% = máy đó không kịp (thường do mã chỉ chạy được trên máy đó).">ⓘ</span></h3>
+        <div class="table-wrap"><table class="kq" id="tb-tai"></table></div>
+        <div class="cb" id="canh-bao" style="margin-top:12px"></div>
+      </div>
+
+      <div class="card">
+        <h2>Cả năm <span id="lbl-nam">—</span></h2>
+        <div class="table-wrap"><table class="kq" id="tb-nam"></table></div>
       </div>
     </section>
 
-    <!-- ── Tab 2: Forecast sản lượng theo tháng ─────────────────────────── -->
-    <section id="tab-forecast" class="tab-pane" style="display:none">
+    <section id="tab-gd" class="tab-pane" style="display:none">
       <div class="card">
-        <h2>
-          Forecast sản lượng theo tháng
-          <span style="display:flex;gap:8px;align-items:center">
-            <label style="margin:0" for="fc-nam">Năm</label>
-            <input type="number" id="fc-nam" style="width:100px" step="1">
-          </span>
-        </h2>
-        <p class="muted">Forecast lấy từ trang <a href="forecast-san-luong.html" id="fc-link">📈 Forecast sản lượng năm</a> (nhập / sửa ở đó — một nguồn chung cho cả Đúc và CNC). Chỉ hiện các mã SP đã khai báo quy trình CNC ở tab 1.</p>
-        <div class="msg" id="fc-msg"></div>
-        <div class="table-wrap">
-          <table id="fc-table" style="display:none">
-            <thead><tr id="fc-thead-row"><th>Mã SP</th><th>Tên SP</th></tr></thead>
-            <tbody id="fc-tbody"></tbody>
-          </table>
-        </div>
-        <div class="empty" id="fc-empty" style="display:none">Chưa có mã SP nào khai báo quy trình CNC — sang tab 1 để khai báo trước.</div>
-      </div>
-    </section>
-
-    <!-- ── Tab 3: Năng lực & kết quả ─────────────────────────────────────── -->
-    <section id="tab-capacity" class="tab-pane" style="display:none">
-      <div class="card">
-        <h2>Giả định năng lực</h2>
-        <p class="muted">Số giờ khả dụng của 1 máy/tháng = Số ca/ngày × Giờ/ca × Ngày làm/tháng × Hiệu suất.</p>
+        <h2>Giả định</h2>
         <div class="msg" id="cfg-msg"></div>
         <form id="cfg-form">
           <div class="form-grid">
@@ -174,22 +159,11 @@
             <div><label for="cfg-gio">Giờ/ca</label><input type="number" step="any" min="0" id="cfg-gio"></div>
             <div><label for="cfg-ngay">Ngày làm/tháng</label><input type="number" step="any" min="0" id="cfg-ngay"></div>
             <div><label for="cfg-hieusuat">Hiệu suất (%)</label><input type="number" step="any" min="0" max="100" id="cfg-hieusuat"></div>
-            <div><label for="cfg-p3">Số máy phay 3 trục hiện có</label><input type="number" step="any" min="0" id="cfg-p3"></div>
-            <div><label for="cfg-p4">Số máy phay 4 trục hiện có</label><input type="number" step="any" min="0" id="cfg-p4"></div>
-            <div><label for="cfg-tien">Số máy tiện hiện có</label><input type="number" step="any" min="0" id="cfg-tien"></div>
-            <div><label for="cfg-chuot">Số máy chuốt hiện có</label><input type="number" step="any" min="0" id="cfg-chuot"></div>
           </div>
-          <div class="form-actions"><button type="submit">Lưu giả định</button></div>
+          <h3 style="margin-top:18px">Số ca riêng theo công đoạn <span class="tip" title="Để trống = theo Số ca/ngày ở trên.">ⓘ</span></h3>
+          <div class="form-grid" id="cfg-cd"></div>
+          <div class="form-actions"><button type="submit">Lưu</button></div>
         </form>
-      </div>
-      <div class="card">
-        <h2>Kết quả tính toán năm <span id="cap-nam-label">—</span></h2>
-        <div class="msg" id="cap-msg"></div>
-        <div class="table-wrap">
-          <table class="cap-result-table" id="cap-table" style="display:none"></table>
-        </div>
-        <div class="empty" id="cap-empty" style="display:none">Chưa có đủ dữ liệu quy trình CNC + forecast để tính.</div>
-        <div class="cap-summary" id="cap-summary" style="margin-top:14px"></div>
       </div>
     </section>
   </div>
@@ -197,321 +171,199 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script src="shared/supabase-client.js?v=T413"></script>
-<script src="shared/navbar.js?v=T413"></script>
+<script src="shared/navbar.js?v=T428"></script>
+<script src="shared/nang-luc.js?v=T428"></script>
 <script>
-const LOAI_MAY_LABELS = { phay_3_truc: 'Phay 3 trục', phay_4_truc: 'Phay 4 trục', tien: 'Tiện', chuot: 'Chuốt' };
-const LOAI_MAY_ORDER = ['phay_3_truc', 'phay_4_truc', 'tien', 'chuot'];
-const THANG_LABELS = ['Th1','Th2','Th3','Th4','Th5','Th6','Th7','Th8','Th9','Th10','Th11','Th12'];
+// T428: Năng lực sản xuất toàn xưởng (thay "Năng lực máy CNC").
+// Nguồn: master_sp_quy_trinh + master_products + master_machines + forecast_san_luong + cnc_capacity_config.
+// Công thức: shared/nang-luc.js
+const CD_THU_TU = ['Đúc', 'Dập gate & cắt gate', 'Bavia', 'Gia Công', 'Cắt viền', 'Đánh bóng Kẽm', 'Sơn', 'OQC'];
+const NHOM_TEN = { duc: 'Đúc', dap: 'Dập · cắt gate', gia_cong: 'Gia công', khac: 'Khác' };
+const THANG = Array.from({ length: 12 }, (_, i) => 'T' + (i + 1));
 
-function escapeHtml(s){
-  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-function fmtNum(n){ return (Number(n) || 0).toLocaleString('vi-VN'); }
-function showMsg(id, cls, text){ if (window.mesBaoLoi && (/^(err|error)$/.test(cls))) mesBaoLoi(text); /* T391 */
-  const el = document.getElementById(id);
-  el.className = 'msg ' + cls;
-  el.textContent = text;
-}
-function clearMsg(id){
-  const el = document.getElementById(id);
-  el.className = 'msg';
-  el.textContent = '';
-}
+function escapeHtml(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+const fmt = (n, d = 0) => (Number(n) || 0).toLocaleString('vi-VN', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+function showMsg(id, cls, text){ if (window.mesBaoLoi && cls === 'error') mesBaoLoi(text);
+  const el = document.getElementById(id); el.className = 'msg ' + cls; el.textContent = text; }
+function clearMsg(id){ const el = document.getElementById(id); el.className = 'msg'; el.textContent = ''; }
+const cmpVi = (a, b) => String(a).localeCompare(String(b), 'vi', { numeric: true });
 
-let productMap = {}; // ma_sp -> ten_sp
+document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('.tab-pane').forEach(p => { p.style.display = p.id === 'tab-' + btn.dataset.tab ? 'block' : 'none'; });
+}));
 
-// ── Tabs ─────────────────────────────────────────────────────────────────
-document.querySelectorAll('.tab-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-    document.querySelectorAll('.tab-pane').forEach(p => p.style.display = 'none');
-    btn.classList.add('active');
-    document.getElementById('tab-' + btn.dataset.tab).style.display = 'block';
-    if (btn.dataset.tab === 'forecast') loadForecastTable();
-    if (btn.dataset.tab === 'capacity') computeAndRenderCapacity();
-  });
-});
-
-// ── Tab 1: Quy trình CNC ─────────────────────────────────────────────────
-let rtEditingId = null;
-function rtResetForm(){
-  rtEditingId = null;
-  document.getElementById('rt-form').reset();
-  document.getElementById('rt-buoc').value = 1;
-  document.getElementById('rt-ma-sp').disabled = false;
-  document.getElementById('rt-form-title').textContent = 'Thêm bước gia công CNC';
-  document.getElementById('rt-submit').textContent = 'Thêm bước';
-  document.getElementById('rt-cancel').style.display = 'none';
-}
-document.getElementById('rt-cancel').addEventListener('click', rtResetForm);
-
-async function loadRouting(){
-  const { data, error } = await sb.from('master_cnc_routing')
-    .select('id, ma_sp, buoc, loai_may, cycle_time_s, ghi_chu')
-    .order('ma_sp').order('buoc');
-  if (error){ showMsg('rt-msg', 'error', 'Không tải được: ' + error.message); return; }
-  clearMsg('rt-msg');
-  const table = document.getElementById('rt-table'), tbody = document.getElementById('rt-tbody'), empty = document.getElementById('rt-empty');
-  if (!data.length){ table.style.display = 'none'; empty.style.display = 'block'; return; }
-  empty.style.display = 'none'; table.style.display = 'table';
-  tbody.innerHTML = data.map(r => `
-    <tr>
-      <td>${escapeHtml(r.ma_sp)}</td>
-      <td>${escapeHtml(productMap[r.ma_sp]) || '<span class="muted">—</span>'}</td>
-      <td>${r.buoc}</td>
-      <td>${LOAI_MAY_LABELS[r.loai_may] || escapeHtml(r.loai_may)}</td>
-      <td class="num">${fmtNum(r.cycle_time_s)}</td>
-      <td>${escapeHtml(r.ghi_chu) || '<span class="muted">—</span>'}</td>
-      <td class="row-actions">
-        <button type="button" class="outline edit" data-id="${r.id}">Sửa</button>
-        <button type="button" class="del" data-id="${r.id}">Xoá</button>
-      </td>
-    </tr>
-  `).join('');
-  tbody.querySelectorAll('.edit').forEach(b => b.addEventListener('click', () => {
-    const row = data.find(x => String(x.id) === b.dataset.id);
-    if (!row) return;
-    rtEditingId = row.id;
-    document.getElementById('rt-ma-sp').value = row.ma_sp;
-    document.getElementById('rt-ma-sp').disabled = true;
-    document.getElementById('rt-buoc').value = row.buoc;
-    document.getElementById('rt-loai-may').value = row.loai_may;
-    document.getElementById('rt-ct').value = row.cycle_time_s;
-    document.getElementById('rt-ghichu').value = row.ghi_chu || '';
-    document.getElementById('rt-form-title').textContent = 'Sửa bước — ' + row.ma_sp + ' (bước ' + row.buoc + ')';
-    document.getElementById('rt-submit').textContent = 'Lưu chỉnh sửa';
-    document.getElementById('rt-cancel').style.display = 'inline-block';
-    document.getElementById('rt-form').scrollIntoView({ behavior: 'smooth' });
-  }));
-  tbody.querySelectorAll('.del').forEach(b => b.addEventListener('click', async () => {
-    if (!confirm('Xoá bước gia công CNC này?')) return;
-    const { error: delErr } = await sb.from('master_cnc_routing').delete().eq('id', b.dataset.id);
-    if (delErr) return alert('Lỗi xoá: ' + delErr.message);
-    if (rtEditingId != null && String(rtEditingId) === b.dataset.id) rtResetForm();
-    loadRouting();
-  }));
-}
-
-document.getElementById('rt-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const ma_sp = document.getElementById('rt-ma-sp').value.trim();
-  const buoc = Number(document.getElementById('rt-buoc').value);
-  const loai_may = document.getElementById('rt-loai-may').value;
-  const cycle_time_s = Number(document.getElementById('rt-ct').value);
-  const ghi_chu = document.getElementById('rt-ghichu').value.trim() || null;
-  if (!ma_sp || !buoc || !cycle_time_s) return showMsg('rt-msg', 'error', 'Nhập đủ Mã SP / Bước số / Cycle time.');
-  if (!productMap.hasOwnProperty(ma_sp)) return showMsg('rt-msg', 'error', 'Mã SP "' + ma_sp + '" chưa có trong danh mục sản phẩm — thêm ở trang Quản lý danh mục trước.');
-
-  let error;
-  if (rtEditingId != null) {
-    ({ error } = await sb.from('master_cnc_routing').update({ buoc, loai_may, cycle_time_s, ghi_chu }).eq('id', rtEditingId));
-  } else {
-    ({ error } = await sb.from('master_cnc_routing').insert({ ma_sp, buoc, loai_may, cycle_time_s, ghi_chu }));
-  }
-  if (error) return showMsg('rt-msg', 'error', 'Lỗi: ' + error.message + (error.message.includes('duplicate') ? ' (SP này đã có bước số đó — đổi số bước khác)' : ''));
-  showMsg('rt-msg', 'ok', rtEditingId != null ? 'Đã lưu.' : 'Đã thêm bước cho ' + ma_sp + '.');
-  rtResetForm();
-  loadRouting();
-});
-
-// ── Tab 2: Forecast sản lượng theo tháng (chỉ xem) ──────────────────────
-// Nguồn: forecast_san_luong (forecast-san-luong.html, T83) — không nhập riêng
-// cho CNC nữa (bảng cnc_forecast cũ đã bỏ ở T84).
-function fcYear(){
-  const v = Number(document.getElementById('fc-nam').value);
-  return v || new Date().getFullYear();
-}
-document.getElementById('fc-nam').addEventListener('change', loadForecastTable);
-
-// PostgREST trả tối đa 1000 dòng/lần -> phân trang.
-async function fetchForecast(nam){
+async function taiHet(q){   // PostgREST tối đa 1000 dòng/lần
   const out = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from('forecast_san_luong').select('ma_sp, thang, so_luong').eq('nam', nam).range(from, from + 999);
-    if (error) return { data: null, error };
-    out.push(...(data || []));
-    if (!data || data.length < 1000) break;
+  for (let from = 0; ; from += 1000){
+    const { data, error } = await q().range(from, from + 999);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) return out;
   }
-  return { data: out, error: null };
 }
 
-async function loadForecastTable(){
-  const nam = fcYear();
-  document.getElementById('cap-nam-label').textContent = nam;
-  document.getElementById('fc-link').href = 'forecast-san-luong.html?nam=' + nam;
-  const { data: routingSp, error: rErr } = await sb.from('master_cnc_routing').select('ma_sp').order('ma_sp');
-  if (rErr){ showMsg('fc-msg', 'error', 'Không tải được: ' + rErr.message); return; }
-  const spList = [...new Set((routingSp || []).map(r => r.ma_sp))].sort((a,b) => a.localeCompare(b, 'vi', {numeric:true}));
+const D = { routing: [], products: [], machines: [], fc: [], cfg: null };
+async function taiNen(){
+  const [routing, products, machines, cfgR] = await Promise.all([
+    taiHet(() => sb.from('master_sp_quy_trinh').select('ma_sp, thu_tu, cong_doan, buoc, loai_may, may_duoc_chay, ct_s, nguoi_moi_may, ty_le_ng').order('id')),
+    taiHet(() => sb.from('master_products').select('ma_sp, ten_sp, cycle_time_s').order('ma_sp')),
+    taiHet(() => sb.from('master_machines').select('ma_may, nhom_may, loai_may, so_truc').order('ma_may')),
+    sb.from('cnc_capacity_config').select('*').eq('id', 1).maybeSingle(),
+  ]);
+  Object.assign(D, { routing, products, machines });
+  D.cfg = cfgR.data || { so_ca_ngay: 2, gio_ca: 8, ngay_lam_thang: 24, hieu_suat: 0.85 };
+  veCauHinh();
+}
+async function taiDuBao(){
+  const nam = Number(document.getElementById('nam').value) || new Date().getFullYear();
+  D.fc = await taiHet(() => sb.from('forecast_san_luong').select('ma_sp, thang, so_luong').eq('nam', nam).order('ma_sp'));
+  document.getElementById('lnk-fc').href = 'forecast-san-luong.html?nam=' + nam;
+}
+const slThang = t => { const o = {}; D.fc.forEach(r => { if (r.thang === t) o[r.ma_sp] = (o[r.ma_sp] || 0) + (Number(r.so_luong) || 0); }); return o; };
+const tinhThang = t => NangLuc.tinh({ routing: D.routing, products: D.products, machines: D.machines, sl: slThang(t), cfg: D.cfg });
+const thuTuCd = cd => { const i = CD_THU_TU.indexOf(cd); return i < 0 ? 99 : i; };
 
-  const table = document.getElementById('fc-table'), tbody = document.getElementById('fc-tbody'), empty = document.getElementById('fc-empty');
-  if (!spList.length){ table.style.display = 'none'; empty.style.display = 'block'; return; }
-  empty.style.display = 'none'; table.style.display = 'table';
+function veThang(){
+  const nam = Number(document.getElementById('nam').value);
+  const t = Number(document.getElementById('thang').value);
+  document.getElementById('lbl-thang').textContent = t + '/' + nam;
+  const kq = tinhThang(t);
+  const sl = slThang(t);
+  const tongSl = Object.values(sl).reduce((a, b) => a + b, 0);
 
-  const theadRow = document.getElementById('fc-thead-row');
-  theadRow.innerHTML = '<th>Mã SP</th><th>Tên SP</th>' + THANG_LABELS.map(l => '<th class="num">' + l + '</th>').join('') + '<th class="num">Tổng</th>';
+  // Người theo công đoạn
+  const cds = Object.keys(kq.congDoan).sort((a, b) => thuTuCd(a) - thuTuCd(b));
+  let tongNguoi = 0;
+  const rowsN = cds.map(cd => {
+    const c = kq.congDoan[cd]; const n = Math.ceil(c.nguoi - 1e-9); tongNguoi += n;
+    return `<tr><td class="lbl">${escapeHtml(cd)}</td><td class="num">${fmt(c.sl)}</td><td class="num">${fmt(c.gioMay + c.gioCong)}</td><td class="num"><b>${n}</b> <span class="muted">(${fmt(c.nguoi, 1)})</span></td></tr>`;
+  });
+  document.getElementById('tb-nguoi').innerHTML = cds.length
+    ? '<thead><tr><th>Công đoạn</th><th class="num">SL qua</th><th class="num">Giờ</th><th class="num">Người/ca</th></tr></thead><tbody>' + rowsN.join('') +
+      `<tr><td class="lbl">Tổng</td><td></td><td></td><td class="num"><b>${tongNguoi}</b></td></tr></tbody>`
+    : '<tbody><tr><td class="muted">Chưa có dự báo hoặc quy trình.</td></tr></tbody>';
 
-  const { data: fcRows, error: fErr } = await fetchForecast(nam);
-  if (fErr){ showMsg('fc-msg', 'error', 'Không tải được forecast: ' + fErr.message); return; }
-  const fcMap = {};
-  (fcRows || []).forEach(r => { fcMap[r.ma_sp + '|' + r.thang] = Number(r.so_luong); });
-  const coFc = spList.filter(sp => THANG_LABELS.some((_, i) => fcMap[sp + '|' + (i + 1)] != null)).length;
-  if (!coFc) showMsg('fc-msg', 'info', 'Chưa có forecast năm ' + nam + ' cho các mã CNC — nhập ở trang Forecast sản lượng năm.');
-  else clearMsg('fc-msg');
+  // Máy theo loại
+  const nk = Object.entries(kq.nhomMay).sort((a, b) => thuTuCd(a[1].cd) - thuTuCd(b[1].cd) || cmpVi(a[1].ten, b[1].ten));
+  let loaiThieu = 0;
+  document.getElementById('tb-may').innerHTML = nk.length
+    ? '<thead><tr><th>Loại máy</th><th class="num">Cần</th><th class="num">Có</th><th class="num">Thiếu</th></tr></thead><tbody>' + nk.map(([key, g]) => {
+        const thieu = g.can - g.hienCo; if (thieu > 0) loaiThieu++;
+        // Đủ số máy nhưng có máy bị dồn tải (mã chỉ chạy được trên máy đó)
+        const quaTaiLoai = D.machines.filter(m => m.nhom_may + '|' + NangLuc.kieuMay(m) === key && (kq.taiMay[m.ma_may] || 0) > 1).map(m => m.ma_may);
+        const o = thieu > 0 ? `<td class="num bad">+${thieu}</td>`
+          : quaTaiLoai.length ? `<td class="num warn" title="Quá tải: ${escapeHtml(quaTaiLoai.join(', '))} — chuyển bớt mã sang máy khác">⚠ ${quaTaiLoai.length} máy</td>` : '<td class="num ok">✓</td>';
+        return `<tr><td class="lbl">${escapeHtml(g.ten)} <span class="muted">${escapeHtml(NHOM_TEN[g.nhom] || '')}</span></td><td class="num">${g.can} <span class="muted">(${fmt(g.may, 1)})</span></td><td class="num">${g.hienCo}</td>${o}</tr>`;
+      }).join('') + '</tbody>'
+    : '<tbody><tr><td class="muted">Chưa có bước nào chạy máy.</td></tr></tbody>';
 
-  tbody.innerHTML = spList.map(sp => {
-    let tot = 0;
-    const cells = THANG_LABELS.map((_, i) => {
-      const v = fcMap[sp + '|' + (i + 1)];
-      if (v != null) tot += v;
-      return '<td class="num">' + (v == null ? '<span class="muted">—</span>' : v.toLocaleString('vi-VN')) + '</td>';
-    }).join('');
-    return '<tr><td>' + escapeHtml(sp) + '</td><td>' + (escapeHtml(productMap[sp]) || '<span class="muted">—</span>') + '</td>' + cells +
-      '<td class="num"><b>' + (tot ? tot.toLocaleString('vi-VN') : '') + '</b></td></tr>';
-  }).join('');
+  // Tải từng máy
+  const tai = Object.entries(kq.taiMay).sort((a, b) => b[1] - a[1]);
+  const quaTai = tai.filter(([, p]) => p > 1).length;
+  document.getElementById('tb-tai').innerHTML = tai.length
+    ? '<thead><tr><th>Máy</th><th class="num">Giờ/tháng</th><th class="num">Tải</th></tr></thead><tbody>' + tai.map(([ma, p]) =>
+        `<tr><td class="lbl">${escapeHtml(ma)}</td><td class="num">${fmt(kq.gioMay[ma])}</td><td class="num ${p > 1 ? 'bad' : p > 0.85 ? 'warn' : 'ok'}">${fmt(p * 100)}%</td></tr>`).join('') + '</tbody>'
+    : '<tbody><tr><td class="muted">—</td></tr></tbody>';
+
+  document.getElementById('kpis').innerHTML =
+    `<div class="kpi"><div class="v">${fmt(tongSl)}</div><div class="l">SL dự báo (pcs)</div></div>` +
+    `<div class="kpi"><div class="v">${tongNguoi}</div><div class="l">Người/ca</div></div>` +
+    `<div class="kpi${loaiThieu ? ' bad' : ''}"><div class="v">${loaiThieu}</div><div class="l">Loại máy thiếu</div></div>` +
+    `<div class="kpi${quaTai ? ' bad' : ''}"><div class="v">${quaTai}</div><div class="l">Máy quá tải</div></div>`;
+
+  // Cảnh báo
+  const chuaQt = kq.canhBao.filter(c => c.loai === 'chua_qt').map(c => c.ma);
+  const thieuCt = [...new Set(kq.canhBao.filter(c => c.loai === 'thieu_ct').map(c => c.ma + ' (' + c.cd + (c.buoc ? ' ' + c.buoc : '') + ')'))];
+  const khongMay = [...new Set(kq.canhBao.filter(c => c.loai === 'khong_may').map(c => c.ma + ' (' + c.cd + ')'))];
+  const cb = [];
+  if (chuaQt.length) cb.push(`<div><b>${chuaQt.length} mã có dự báo nhưng chưa có quy trình</b> — không được tính: ${escapeHtml(chuaQt.sort(cmpVi).join(', '))}</div>`);
+  if (thieuCt.length) cb.push(`<div><b>${thieuCt.length} bước thiếu CT</b>: ${escapeHtml(thieuCt.sort(cmpVi).join(', '))}</div>`);
+  if (khongMay.length) cb.push(`<div><b>${khongMay.length} bước không tìm thấy máy</b> (người vẫn tính): ${escapeHtml(khongMay.sort(cmpVi).join(', '))}</div>`);
+  if (!D.fc.length) cb.push('<div><b>Chưa có dự báo năm ' + nam + '</b> — nhập ở trang Dự báo.</div>');
+  document.getElementById('canh-bao').innerHTML = cb.join('');
 }
 
-// ── Tab 3: Giả định năng lực & kết quả ───────────────────────────────────
-let capacityConfig = null;
-async function loadCapacityConfig(){
-  const { data, error } = await sb.from('cnc_capacity_config').select('*').eq('id', 1).maybeSingle();
-  if (error){ showMsg('cfg-msg', 'error', 'Không tải được: ' + error.message); return; }
-  capacityConfig = data || { so_ca_ngay: 2, gio_ca: 8, ngay_lam_thang: 26, hieu_suat: 0.85, so_may_phay_3_truc: 14, so_may_phay_4_truc: 2, so_may_tien: 14 };
-  document.getElementById('cfg-ca').value = capacityConfig.so_ca_ngay;
-  document.getElementById('cfg-gio').value = capacityConfig.gio_ca;
-  document.getElementById('cfg-ngay').value = capacityConfig.ngay_lam_thang;
-  document.getElementById('cfg-hieusuat').value = Math.round((capacityConfig.hieu_suat || 0) * 100);
-  document.getElementById('cfg-p3').value = capacityConfig.so_may_phay_3_truc;
-  document.getElementById('cfg-p4').value = capacityConfig.so_may_phay_4_truc;
-  document.getElementById('cfg-tien').value = capacityConfig.so_may_tien;
-  document.getElementById('cfg-chuot').value = capacityConfig.so_may_chuot ?? 1;
+function veNam(){
+  document.getElementById('lbl-nam').textContent = document.getElementById('nam').value;
+  const kqs = THANG.map((_, i) => tinhThang(i + 1));
+  const cds = [...new Set(kqs.flatMap(k => Object.keys(k.congDoan)))].sort((a, b) => thuTuCd(a) - thuTuCd(b));
+  const loai = {};
+  kqs.forEach(k => Object.entries(k.nhomMay).forEach(([key, g]) => { loai[key] = loai[key] || g; }));
+  const loaiKeys = Object.keys(loai).sort((a, b) => thuTuCd(loai[a].cd) - thuTuCd(loai[b].cd) || cmpVi(loai[a].ten, loai[b].ten));
+  if (!cds.length){ document.getElementById('tb-nam').innerHTML = '<tbody><tr><td class="muted">Chưa có dự báo hoặc quy trình.</td></tr></tbody>'; return; }
+  let h = '<thead><tr><th></th><th class="num">Có</th>' + THANG.map(t => `<th class="num">${t}</th>`).join('') + '</tr></thead><tbody>';
+  h += `<tr><td class="sec" colspan="${THANG.length + 2}">Người/ca</td></tr>`;
+  cds.forEach(cd => {
+    h += `<tr><td class="lbl">${escapeHtml(cd)}</td><td></td>` + kqs.map(k => { const c = k.congDoan[cd]; return `<td class="num">${c ? Math.ceil(c.nguoi - 1e-9) : '<span class="muted">—</span>'}</td>`; }).join('') + '</tr>';
+  });
+  h += `<tr><td class="lbl">Tổng</td><td></td>` + kqs.map(k => `<td class="num"><b>${Object.values(k.congDoan).reduce((a, c) => a + Math.ceil(c.nguoi - 1e-9), 0) || ''}</b></td>`).join('') + '</tr>';
+  if (loaiKeys.length){
+    h += `<tr><td class="sec" colspan="${THANG.length + 2}">Máy cần</td></tr>`;
+    loaiKeys.forEach(key => {
+      const co = loai[key].hienCo;
+      h += `<tr><td class="lbl">${escapeHtml(loai[key].ten)}</td><td class="num">${co}</td>` + kqs.map(k => {
+        const g = k.nhomMay[key]; if (!g) return '<td class="num"><span class="muted">—</span></td>';
+        return `<td class="num ${g.can > co ? 'bad' : ''}" title="${fmt(g.may, 2)} máy">${g.can}</td>`;
+      }).join('') + '</tr>';
+    });
+  }
+  document.getElementById('tb-nam').innerHTML = h + '</tbody>';
 }
 
+async function tinhLai(taiFc){
+  try {
+    if (taiFc) await taiDuBao();
+    clearMsg('kq-msg');
+    if (!D.routing.length) showMsg('kq-msg', 'info', 'Chưa có quy trình sản phẩm — khai ở Danh mục › Quy trình SP.');
+    veThang(); veNam();
+  } catch (e) { showMsg('kq-msg', 'error', 'Lỗi tải dữ liệu: ' + e.message); }
+}
+document.getElementById('nam').addEventListener('change', () => tinhLai(true));
+document.getElementById('thang').addEventListener('change', () => tinhLai(false));
+
+// ── Giả định ────────────────────────────────────────────────────────────
+function veCauHinh(){
+  const c = D.cfg;
+  document.getElementById('cfg-ca').value = c.so_ca_ngay ?? '';
+  document.getElementById('cfg-gio').value = c.gio_ca ?? '';
+  document.getElementById('cfg-ngay').value = c.ngay_lam_thang ?? '';
+  document.getElementById('cfg-hieusuat').value = c.hieu_suat != null ? Math.round(c.hieu_suat * 1000) / 10 : '';
+  document.getElementById('cfg-cd').innerHTML = CD_THU_TU.map((cd, i) =>
+    `<div><label for="cfg-cd-${i}">${escapeHtml(cd)}</label><input type="number" min="0" step="any" id="cfg-cd-${i}" data-cd="${escapeHtml(cd)}" value="${(c.so_ca_cd && c.so_ca_cd[cd]) ?? ''}" placeholder="${c.so_ca_ngay ?? ''}"></div>`).join('');
+}
 document.getElementById('cfg-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const payload = {
-    id: 1,
-    so_ca_ngay: Number(document.getElementById('cfg-ca').value) || 0,
-    gio_ca: Number(document.getElementById('cfg-gio').value) || 0,
-    ngay_lam_thang: Number(document.getElementById('cfg-ngay').value) || 0,
-    hieu_suat: (Number(document.getElementById('cfg-hieusuat').value) || 0) / 100,
-    so_may_phay_3_truc: Number(document.getElementById('cfg-p3').value) || 0,
-    so_may_phay_4_truc: Number(document.getElementById('cfg-p4').value) || 0,
-    so_may_tien: Number(document.getElementById('cfg-tien').value) || 0,
-    so_may_chuot: Number(document.getElementById('cfg-chuot').value) || 0,
-  };
+  const so = id => { const v = document.getElementById(id).value.trim(); return v === '' ? null : Number(v); };
+  const caCd = {};
+  document.querySelectorAll('#cfg-cd input').forEach(i => { if (i.value.trim() !== '') caCd[i.dataset.cd] = Number(i.value); });
+  const payload = { id: 1, so_ca_ngay: so('cfg-ca') || 0, gio_ca: so('cfg-gio') || 0, ngay_lam_thang: so('cfg-ngay') || 0,
+    hieu_suat: (so('cfg-hieusuat') || 0) / 100, so_ca_cd: Object.keys(caCd).length ? caCd : null, updated_at: new Date().toISOString() };
   const { error } = await sb.from('cnc_capacity_config').upsert(payload, { onConflict: 'id' });
   if (error) return showMsg('cfg-msg', 'error', 'Lỗi lưu: ' + error.message);
-  showMsg('cfg-msg', 'ok', '✓ Đã lưu giả định năng lực.');
-  capacityConfig = payload;
-  computeAndRenderCapacity();
+  D.cfg = { ...D.cfg, ...payload };
+  showMsg('cfg-msg', 'ok', 'Đã lưu.');
+  tinhLai(false);
 });
-
-async function computeAndRenderCapacity(){
-  const nam = fcYear();
-  document.getElementById('cap-nam-label').textContent = nam;
-  if (!capacityConfig) await loadCapacityConfig();
-
-  const [{ data: routing, error: rErr }, { data: fcRows, error: fErr }] = await Promise.all([
-    sb.from('master_cnc_routing').select('ma_sp, loai_may, cycle_time_s'),
-    fetchForecast(nam),
-  ]);
-  if (rErr || fErr){ showMsg('cap-msg', 'error', 'Lỗi tải dữ liệu: ' + ((rErr || fErr).message)); return; }
-
-  const table = document.getElementById('cap-table'), empty = document.getElementById('cap-empty');
-  if (!routing.length || !fcRows.length){
-    table.style.display = 'none'; empty.style.display = 'block';
-    document.getElementById('cap-summary').innerHTML = '';
-    return;
-  }
-  clearMsg('cap-msg'); empty.style.display = 'none'; table.style.display = 'table';
-
-  const routingBySp = {};
-  routing.forEach(r => { (routingBySp[r.ma_sp] = routingBySp[r.ma_sp] || []).push(r); });
-  const fcMap = {};
-  fcRows.forEach(r => { fcMap[r.ma_sp + '|' + r.thang] = Number(r.so_luong) || 0; });
-
-  const availHoursPerMachine = (capacityConfig.so_ca_ngay || 0) * (capacityConfig.gio_ca || 0) * (capacityConfig.ngay_lam_thang || 0) * (capacityConfig.hieu_suat || 0);
-  const soMayHienCo = {
-    phay_3_truc: capacityConfig.so_may_phay_3_truc || 0,
-    phay_4_truc: capacityConfig.so_may_phay_4_truc || 0,
-    tien: capacityConfig.so_may_tien || 0,
-    chuot: capacityConfig.so_may_chuot || 0,
-  };
-
-  // requiredHours[loai_may][thang]
-  const requiredHours = { phay_3_truc: Array(12).fill(0), phay_4_truc: Array(12).fill(0), tien: Array(12).fill(0), chuot: Array(12).fill(0) };
-  Object.keys(routingBySp).forEach(sp => {
-    for (let thang = 1; thang <= 12; thang++){
-      const qty = fcMap[sp + '|' + thang] || 0;
-      if (!qty) continue;
-      routingBySp[sp].forEach(step => {
-        requiredHours[step.loai_may][thang - 1] += (qty * step.cycle_time_s) / 3600;
-      });
-    }
-  });
-
-  const shortages = []; // {loai_may, thang, gap}
-  let theadHtml = '<thead><tr><th>Loại máy</th>' + THANG_LABELS.map(l => '<th class="num">' + l + '</th>').join('') + '</tr></thead>';
-  let bodyHtml = '<tbody>';
-  LOAI_MAY_ORDER.forEach(loai => {
-    const hienCo = soMayHienCo[loai];
-    bodyHtml += '<tr><td class="loai-label">' + LOAI_MAY_LABELS[loai] + '<br><span class="muted">Hiện có: ' + fmtNum(hienCo) + ' máy</span></td>';
-    for (let i = 0; i < 12; i++){
-      const reqH = requiredHours[loai][i];
-      const soMayCan = availHoursPerMachine > 0 ? Math.ceil(reqH / availHoursPerMachine) : 0;
-      const gap = soMayCan - hienCo;
-      if (gap > 0) shortages.push({ loai, thang: i + 1, gap, soMayCan });
-      bodyHtml += '<td class="num ' + (gap > 0 ? 'gap-bad' : 'gap-ok') + '" title="Giờ máy cần: ' + reqH.toFixed(1) + 'h">' + soMayCan + (gap > 0 ? ' (+' + gap + ')' : '') + '</td>';
-    }
-    bodyHtml += '</tr>';
-  });
-  bodyHtml += '</tbody>';
-  table.innerHTML = theadHtml + bodyHtml;
-
-  const summaryEl = document.getElementById('cap-summary');
-  if (!shortages.length){
-    summaryEl.innerHTML = '<b style="color:var(--tk-good)">✓ Năng lực hiện tại đủ đáp ứng forecast năm ' + nam + '</b> — không tháng nào thiếu máy.';
-  } else {
-    const maxGapByLoai = {};
-    shortages.forEach(s => { maxGapByLoai[s.loai] = Math.max(maxGapByLoai[s.loai] || 0, s.gap); });
-    const lines = Object.keys(maxGapByLoai).map(loai =>
-      '<div>⚠ <b class="bad">' + LOAI_MAY_LABELS[loai] + '</b>: thiếu tối đa <b class="bad">' + maxGapByLoai[loai] + ' máy</b> vào tháng cao điểm trong năm ' + nam + ' — cân nhắc đầu tư thêm.</div>'
-    ).join('');
-    summaryEl.innerHTML = lines + '<div class="muted" style="margin-top:6px">Số trong ngoặc (+n) ở bảng trên = số máy còn thiếu so với hiện có trong tháng đó.</div>';
-  }
-}
 
 // ── Gate + khởi động ────────────────────────────────────────────────────
 async function main(){
-  const session = await MesAuth.requireAuth();
-
+  await MesAuth.requireAuth();
   const gate = document.getElementById('gate');
-  const { data: myRole, error } = await sb
-    .from('user_roles')
-    .select('role')
-    .eq('user_id', session.user.id)
-    .maybeSingle();
-
-  if (error){
-    gate.innerHTML = '<div class="msg error" style="display:block">Không kiểm tra được quyền: ' + error.message + '</div>';
-    return;
-  }
-  if (!myRole || myRole.role !== 'admin'){
+  const me = await MesAuth.getMyRow();
+  if (!me || me.role !== 'admin'){
     gate.innerHTML = '<div class="msg error" style="display:block">Bạn không có quyền admin để vào trang này.</div>';
     return;
   }
-
   document.getElementById('adminArea').style.display = 'block';
   document.getElementById('adminTabs').style.display = 'flex';
-  document.getElementById('fc-nam').value = new Date().getFullYear();
-
-  const { data: products } = await sb.from('master_products').select('ma_sp, ten_sp');
-  (products || []).forEach(p => { productMap[p.ma_sp] = p.ten_sp || ''; });
-  document.getElementById('rt-sp-list').innerHTML = (products || [])
-    .map(p => '<option value="' + escapeHtml(p.ma_sp) + '">' + escapeHtml(p.ten_sp || '') + '</option>').join('');
-
-  await loadCapacityConfig();
-  loadRouting();
+  const now = new Date();
+  const q = new URLSearchParams(location.search);
+  document.getElementById('nam').value = Number(q.get('nam')) || now.getFullYear();
+  document.getElementById('thang').innerHTML = THANG.map((t, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+  document.getElementById('thang').value = Number(q.get('thang')) || now.getMonth() + 1;
+  try { await taiNen(); } catch (e) { return showMsg('kq-msg', 'error', 'Lỗi tải dữ liệu: ' + e.message); }
+  tinhLai(true);
 }
 
 function startHeaderClock(){
@@ -520,11 +372,9 @@ function startHeaderClock(){
     document.getElementById('hdrClockDate').textContent = d.toLocaleDateString('vi-VN');
     document.getElementById('hdrClockTime').textContent = d.toLocaleTimeString('vi-VN', { hour12: false });
   }
-  tick();
-  setInterval(tick, 1000);
+  tick(); setInterval(tick, 1000);
 }
 startHeaderClock();
-
 main();
 </script>
 </body>

@@ -300,7 +300,7 @@
   const ADMIN_MENU = { label: 'Quản trị', items: [
     { label: 'Tài khoản', href: 'quan-ly-tai-khoan.html' },
     { label: 'Danh mục', href: 'quan-ly-danh-muc.html' },
-    { label: 'Năng lực máy CNC', href: 'nang-luc-cnc.html' },
+    { label: 'Năng lực sản xuất', href: 'nang-luc-cnc.html' },
   ] };
 
   // Tiêu đề chuẩn hoá cho từng trang — 1 nguồn duy nhất, thay cho header tự
@@ -360,7 +360,7 @@
     'tai-lieu-ben-ngoai.html': { icon: '📥', title: 'Tài liệu bên ngoài', desc: 'Tiếp nhận, bảng kiểm 7 mục, duyệt áp dụng', noTitleBar: true },
     'cung-cap-tai-lieu-ra-ngoai.html': { icon: '📤', title: 'Cung cấp tài liệu ra ngoài', desc: 'Ghi nhận cung cấp tài liệu nội bộ/bên ngoài cho khách hàng, NCC', noTitleBar: true },
     'cau-hinh-tai-lieu.html': { icon: '⚙️', title: 'Cấu hình kiểm soát tài liệu', desc: '16 tham số, ủy quyền duyệt, mức mật, chỉ số — chỉ Admin', noTitleBar: true },
-    'nang-luc-cnc.html': { icon: '🛠️', title: 'Năng lực máy CNC', desc: 'Quy trình CNC theo SP, forecast tháng, tính số máy cần — chỉ Admin', noTitleBar: true },
+    'nang-luc-cnc.html': { icon: '🛠️', title: 'Năng lực sản xuất', desc: 'Dự báo tháng × quy trình SP → số người, số máy cần — chỉ Admin', noTitleBar: true },
     'quan-ly-tai-khoan.html': { icon: '👤', title: 'Tài khoản', desc: 'Tạo tài khoản, phân quyền — chỉ Admin', noTitleBar: true },
     'ncp-detail.html': { icon: '📝', title: 'Chi tiết NCP', desc: 'Nguyên nhân & Đối sách', noTitleBar: true },
     'bao-cao-ca.html': { icon: '🗂️', title: 'Báo cáo kết ca', desc: 'Tra cứu báo cáo đã lưu theo ngày/ca', noTitleBar: true },
