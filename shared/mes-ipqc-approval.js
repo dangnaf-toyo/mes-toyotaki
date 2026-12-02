@@ -870,8 +870,10 @@ const MesIpqcApproval = (() => {
     }
     const note = MesQcFields.cleanText(cp.ghi_chu);
     if (note) lines.push("Nội dung cảnh báo: " + note);
-    const machine = MesQcFields.machine(cp);
-    lines.push("Điều kiện máy: " + (machine === "PASS" ? "ĐẠT" : machine === "NG" ? "NG" : "Chưa ghi nhận kết quả"));
+    if (!MesQcFields.stampingGateVisualOnly(cp)) {
+      const machine = MesQcFields.machine(cp);
+      lines.push("Điều kiện máy: " + (machine === "PASS" ? "ĐẠT" : machine === "NG" ? "NG" : "Chưa ghi nhận kết quả"));
+    }
     return lines.join("\n\n");
   }
   function photos(target, cp) {
