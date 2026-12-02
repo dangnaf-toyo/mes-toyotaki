@@ -17,7 +17,8 @@
     if (dang[bang]) return dang[bang];
     dang[bang] = (async () => {
       try {
-        const { data, error } = await sb.from(bang).select('ma,loai,thu_tu,van_de,xu_ly').eq('hieu_luc', true).order('thu_tu');
+        const cot = 'ma,loai,thu_tu,van_de,xu_ly' + (bang === 'duc_su_co_mau' ? ',can_ipqc' : '');
+        const { data, error } = await sb.from(bang).select(cot).eq('hieu_luc', true).order('thu_tu');
         if (error) throw error;
         cache[bang] = data || [];
       } catch (e) { console.warn(bang + ':', e.message || e); cache[bang] = []; }
@@ -194,5 +195,19 @@
     veLai();
   }
 
-  window.SuCoMau = { tai, gan };
+  // T425: sự cố có cần IPQC xác nhận không — theo VẤN ĐỀ (duc_su_co_mau.can_ipqc), khớp SQL duc_su_co_can_ipqc:
+  // khớp nút → cần nếu có 1 nút khớp cần; tự gõ (không khớp) → cần nếu loại có vấn đề cần; chưa tải danh mục → theo loại cũ.
+  const LOAI_IPQC_CU = ['A1', 'A2', 'A3', 'B1', 'B2', 'C3', 'E1', 'F1'];
+  function canIpqc(loai, vanDe) {
+    const code = maLoai(loai).slice(0, 2);
+    if (!code) return false;
+    const list = cache.duc_su_co_mau;
+    if (!list && typeof sb !== 'undefined') tai('duc_su_co_mau');   // nạp ngầm, lần vẽ sau dùng
+    const ds = (list || []).filter((x) => (x.loai || []).indexOf(code) >= 0 && 'can_ipqc' in x);
+    if (!ds.length) return LOAI_IPQC_CU.indexOf(code) >= 0;
+    const khop = ds.filter((x) => vanDe && coChu(vanDe, x.van_de));
+    return (khop.length ? khop : ds).some((x) => x.can_ipqc !== false);
+  }
+
+  window.SuCoMau = { tai, gan, canIpqc };
 })();

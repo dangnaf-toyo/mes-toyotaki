@@ -434,6 +434,12 @@
                   <input type="checkbox" id="suco-hieuluc" style="width:auto" checked> Đang dùng
                 </label>
               </div>
+              <div>
+                <label for="suco-ipqc">IPQC <span title="Sự cố có vấn đề này: Đúc phải giao mẫu, IPQC kiểm OK mới chạy lại" style="cursor:help">ⓘ</span></label>
+                <label style="display:flex;align-items:center;gap:8px;font-weight:400;color:var(--text);padding:9px 0">
+                  <input type="checkbox" id="suco-ipqc" style="width:auto" checked> Cần IPQC
+                </label>
+              </div>
               <div style="grid-column:1/-1"><label for="suco-vande">Vấn đề (tên nút)</label><input type="text" autocomplete="off" id="suco-vande" required maxlength="80" placeholder="vd: Dính nhôm"></div>
               <div style="grid-column:1/-1">
                 <label for="suco-xuly">Cách xử lý <span class="muted" style="font-weight:400">— mỗi dòng 1 nút, nên ≤ 4 dòng, câu ngắn</span></label>
@@ -1036,6 +1042,7 @@ function scmResetForm(){
   clearMsg('suco-msg');
   document.getElementById('suco-form').reset();
   document.getElementById('suco-hieuluc').checked = true;
+  document.getElementById('suco-ipqc').checked = true;
   document.getElementById('suco-ma').disabled = false;
   document.getElementById('suco-form-title').textContent = 'Thêm vấn đề';
   document.getElementById('suco-submit').textContent = 'Thêm vấn đề';
@@ -1048,6 +1055,7 @@ function scmFillForm(r){
   document.getElementById('suco-ma').disabled = true;
   document.getElementById('suco-thutu').value = r.thu_tu ?? '';
   document.getElementById('suco-hieuluc').checked = r.hieu_luc !== false;
+  document.getElementById('suco-ipqc').checked = r.can_ipqc !== false;
   document.getElementById('suco-vande').value = r.van_de || '';
   document.getElementById('suco-xuly').value = (r.xu_ly || []).join('\n');
   document.getElementById('suco-form-title').textContent = 'Sửa vấn đề: ' + r.ma;
@@ -1077,6 +1085,7 @@ document.getElementById('suco-form').addEventListener('submit', async (e) => {
   if (dai.length && !confirm('Có ' + dai.length + ' cách xử lý dài hơn 45 ký tự — nút sẽ dài. Vẫn lưu?')) return;
   const payload = {
     loai: k.split(','), van_de, xu_ly, hieu_luc: document.getElementById('suco-hieuluc').checked,
+    can_ipqc: document.getElementById('suco-ipqc').checked,
     thu_tu: ttRaw ? parseInt(ttRaw, 10) : 0,
     nguoi_sua: (await MesAuth.getCurrentUserIdentity()) || null,
   };
@@ -1091,7 +1100,7 @@ document.getElementById('suco-form').addEventListener('submit', async (e) => {
 initCatalog({
   id: 'suco',
   emptyText: 'Chưa có vấn đề nào.',
-  fetch: () => sb.from('duc_su_co_mau').select('ma, loai, thu_tu, van_de, xu_ly, hieu_luc, updated_at, nguoi_sua'),
+  fetch: () => sb.from('duc_su_co_mau').select('ma, loai, thu_tu, van_de, xu_ly, hieu_luc, can_ipqc, updated_at, nguoi_sua'),
   pk: r => r.ma + ' — ' + r.van_de,
   resetForm: scmResetForm,
   fillForm: scmFillForm,
@@ -1099,12 +1108,14 @@ initCatalog({
   filters: [
     { k: 'loai', label: 'Loại', valOf: r => scmKhoa(r), fmt: v => scmTen(v) },
     { k: 'hieu_luc', label: 'Trạng thái', valOf: r => r.hieu_luc === false ? 'Đã ẩn' : 'Đang dùng' },
+    { k: 'can_ipqc', label: 'IPQC', valOf: r => r.can_ipqc === false ? 'Không cần' : 'Cần IPQC' },
   ],
   columns: [
     { k: 'loai', label: 'Loại', sortable: true, sortVal: r => scmViTri(scmKhoa(r)) * 1000 + (r.thu_tu || 0), text: r => scmTen(scmKhoa(r)), render: r => escapeHtml(scmKhoa(r).replace(',', '/')) },
     { k: 'thu_tu', label: 'TT', sortable: true, sortVal: r => r.thu_tu || 0, text: () => '', render: r => String(r.thu_tu ?? '') },
     { k: 'ma', label: 'Mã', sortable: true, sortVal: r => r.ma, text: r => r.ma, render: r => escapeHtml(r.ma) },
     { k: 'van_de', label: 'Vấn đề', sortable: true, sortVal: r => r.van_de, text: r => r.van_de, render: r => '<b>' + escapeHtml(r.van_de) + '</b>' + (r.hieu_luc === false ? ' <span class="muted">(đã ẩn)</span>' : '') },
+    { k: 'can_ipqc', label: 'IPQC', sortable: true, sortVal: r => r.can_ipqc === false ? 1 : 0, text: r => r.can_ipqc === false ? '' : 'ipqc', render: r => r.can_ipqc === false ? DASH : '✔' },
     { k: 'xu_ly', label: 'Cách xử lý', text: r => (r.xu_ly || []).join(' '), render: r => (r.xu_ly || []).length ? '<span style="font-size:12px">' + r.xu_ly.map(escapeHtml).join('<br>') + '</span>' : DASH },
     { k: 'updated_at', label: 'Sửa lần cuối', sortable: true, sortVal: r => r.updated_at || '', text: r => r.nguoi_sua || '', render: r => '<span style="font-size:12px">' + (r.updated_at ? new Date(r.updated_at).toLocaleDateString('vi-VN') : '') + (r.nguoi_sua ? '<br>' + escapeHtml(r.nguoi_sua) : '') + '</span>' },
   ],
