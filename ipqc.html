@@ -793,13 +793,14 @@ async function onBatDauNgay(){
 }
 
 async function checklistForMachine(maMay){
-  const { data, error } = await sb.from('master_machines').select('loai_may').eq('ma_may', maMay).maybeSingle();
+  const { data, error } = await sb.from('master_machines').select('loai_may,nhom_may').eq('ma_may', maMay).maybeSingle();
   if (error) throw error;
-  // Máy Dập/Cắt gate cũ trong danh mục có thể chưa được gán loại máy.
-  const machineGroup = String(data?.loai_may?.trim() || maMay)
-    .toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/[_\s-]+/g, ' ').trim();
-  return /^(?:may )?(?:dap|cat gate)(?: |$)/.test(machineGroup)
-    ? IPQC_STAMPING_GATE_CHECKLIST : IPQC_DEFAULT_CHECKLIST;
+  // Sửa theo review: nhóm máy (T428) quyết định trước — 'Cắt gate 8001/8002' có loai_may 'Phay CNC' nhưng nhom_may 'dap'.
+  if (data?.nhom_may === 'dap') return IPQC_STAMPING_GATE_CHECKLIST;
+  // Máy chưa gán nhóm: xét loại máy rồi đến mã máy.
+  const laDap = v => /^(?:may )?(?:dap|cat gate)(?: |$)/.test(String(v || '')
+    .toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/[_\s-]+/g, ' ').trim());
+  return laDap(data?.loai_may) || laDap(maMay) ? IPQC_STAMPING_GATE_CHECKLIST : IPQC_DEFAULT_CHECKLIST;
 }
 
 async function openCheck(idCheckpoint, maSpChon){
