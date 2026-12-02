@@ -19,6 +19,7 @@
       p_so_lan: 30,
       p_cong_doan: "duc",
     });
+    if (root.parentNode !== el) return null;
     if (error) {
       el.classList.remove("hidden");
       root.textContent = "Không tải được tiêu chuẩn Đúc. Thử lại trước khi kiểm tra.";
