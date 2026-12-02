@@ -2,7 +2,9 @@
 const NcpQuality = (() => {
   const m = NcpQualityMetrics;
   const search = NcpQualitySearch;
-  const departments = ["Đúc", "Bavia", "Gia Công", "Sơn", "Thiết bị", "QC", "Đóng gói"];
+  // T431: theo TỔ (bp_cong_doan, T411). Giữ khớp ncp_m_departments() trong migration. "QC" chỉ còn cho dữ liệu cũ.
+  const departments = ["Đúc", "Bảo dưỡng khuôn", "Bavia", "Đánh bóng", "Gia Công", "Cắt viền", "Đánh bóng Kẽm", "Sơn",
+    "IQC", "IPQC", "OQC", "Thiết bị", "Đóng gói"];
   const sources = ["Nội bộ", "Khách hàng", "IPQC", "IQC", "OQC", "Khác"];
   const statuses = { draft:"Chưa trả lời", returned:"Cần bổ sung", review:"Chờ duyệt", approved:"Đã duyệt",
     implementing:"Đang thực hiện", closed:"Hoàn thành", cancelled:"Đã hủy" };
@@ -32,11 +34,48 @@ const NcpQuality = (() => {
   const normalize = search.normalize;
   const uniq = values => [...new Set(values.filter(Boolean))];
   const data = (selector, root = host) => root.querySelector(selector);
+  // T431: câu lỗi dễ hiểu; lỗi kỹ thuật (tiếng Anh, mã 42501…) thu vào "Chi tiết kỹ thuật".
+  const errorText = error => {
+    const msg = error?.message || String(error || "");
+    if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(msg) &&
+      !/\b(relation|column|function|violates|syntax)\b/i.test(msg)) return msg;
+    if (error?.code === "42501" || /permission denied|row-level security|not authorized|unauthorized|jwt/i.test(msg))
+      return "Bạn không có quyền thực hiện thao tác này.";
+    if (/failed to fetch|networkerror|network|timeout/i.test(msg)) return "Mất kết nối mạng. Kiểm tra mạng rồi thử lại.";
+    return "Không thực hiện được. Thử lại hoặc báo quản trị hệ thống.";
+  };
   const note = (text, root) => {
     const box = data("[data-message]",root);
-    if (box) { box.hidden = !text; box.textContent = text || ""; }
+    if (!box) return;
+    const isError = !!text && typeof text === "object";
+    const message = isError ? errorText(text) : text;
+    box.hidden = !message;
+    box.textContent = message || "";
+    const detail = isError ? text.message || String(text) : "";
+    if (detail && detail !== message) {
+      const more = document.createElement("details");
+      more.innerHTML = "<summary>Chi tiết kỹ thuật</summary>";
+      more.append(document.createTextNode(detail));
+      box.append(more);
+    }
   };
-  const errorText = error => error?.message || String(error);
+  // T431: chi tiết phiếu hiện ngay trong tab (thay hộp thoại), nút "← Danh sách" để quay lại.
+  const detailOpen = () => !!dialog && !dialog.hidden;
+  function showDetail() {
+    dialog.hidden = false;
+    body.hidden = true;
+    const legacy = document.getElementById("ncp-legacy");
+    if (legacy) legacy.hidden = true;
+    host.scrollIntoView({ block:"start" });
+  }
+  function closeDetail() {
+    if (!dialog) return;
+    dialog.hidden = true;
+    body.hidden = false;
+    state.detail = null;
+    const legacy = document.getElementById("ncp-legacy");
+    if (legacy) legacy.hidden = false;
+  }
   const rpc = async (name,args) => {
     const { data, error } = await sb.rpc(name,args);
     if (error) throw error;
@@ -180,9 +219,11 @@ const NcpQuality = (() => {
     host = document.getElementById("ncp-quality");
     if (!host) return;
     host.innerHTML = '<div class="nqm-tabs">' + Object.entries(tabs).map(([key,label]) =>
-      button(label,'data-tab="' + key + '" aria-pressed="false"')).join("") + '</div>' +
+      button(label,'data-tab="' + key + '" aria-pressed="false"')).join("") +
+      '<details class="nqm-info"><summary title="Dùng phiếu nào?">ⓘ</summary><span>Phiếu mới: nhiều vấn đề (khách hàng, nội bộ, IQC, OQC). ' +
+      'Cách ly hàng từ lần kiểm NG: dùng mục "Phiếu cũ" bên dưới.</span></details></div>' +
       '<p class="nqm-error" data-message role="alert" hidden></p><div data-body>Đang tải phiếu NCP…</div>' +
-      '<datalist id="nqm-product-codes"></datalist><datalist id="nqm-isolation-cases"></datalist><dialog id="ncp-quality-dialog"></dialog>';
+      '<datalist id="nqm-product-codes"></datalist><datalist id="nqm-isolation-cases"></datalist><section id="ncp-quality-dialog" class="nqm-detail" hidden></section>';
     body = data("[data-body]");
     dialog = data("#ncp-quality-dialog");
     host.addEventListener("click",click);
@@ -195,7 +236,7 @@ const NcpQuality = (() => {
       }
     },true);
     mountPromise = start().catch(e => {
-      note(errorText(e),host);
+      note(e,host);
       body.textContent = "Chưa tải được module NCP. Dữ liệu phiếu cũ vẫn có thể tra cứu bên dưới.";
     });
     return mountPromise;
@@ -573,13 +614,14 @@ const NcpQuality = (() => {
         result.reopened,button(String(result.completed),drill("Hoàn thành tháng " + a.slice(0,7),result.rows.filter(r=>r.completed.length))),
         result.cancelled,result.end]);
     }
-    const byDepartment = departments.map(d => {
+    // T431: chỉ bộ phận có phát sinh (13 tổ — hiện hết thì dài); gồm cả tên cũ còn trong dữ liệu.
+    const byDepartment = uniq([...departments,...report.rows.flatMap(r=>deptsOf(r.issue))]).map(d => {
       const rows = report.rows.filter(r=>deptsOf(r.issue).includes(d));
       const answers = rows.filter(r=>timedReplies.includes(r));
       return { label:d,rows,added:rows.filter(r=>r.added).length,open:rows.filter(r=>r.endOpen).length,
         total:rows.reduce((sum,r)=>sum + Number(r.startOpen) + Number(r.added) + r.reopened,0),
         done:rows.reduce((sum,r)=>sum+r.completed.length,0),onTime:percent(answers.filter(r=>r.onTime).length,answers.length) };
-    });
+    }).filter(d => d.rows.length);
     const scale = Math.max(1,...monthSeries.flatMap(({result})=>[result.added,result.completed]));
     const empty = '<p class="nqm-empty">Chưa có dữ liệu</p>';
     const column = (value,tone) => '<span class="nqm-column" data-tone="' + tone + '" style="--nqm-bar:' +
@@ -724,6 +766,11 @@ const NcpQuality = (() => {
     const slot = data('[data-evidence="' + issueId + '"]',dialog);
     if (!slot) return;
     const bucket = sb.storage.from("ncp-issue-evidence");
+    // T431: xoá tệp khi vấn đề còn mở (máy chủ chỉ cho người tải lên hoặc QC Manager/Admin).
+    const owner = state.issues.find(i => i.id === issueId);
+    const ticket = owner && caseOf(owner);
+    const removable = !!owner && !["closed","cancelled","review"].includes(owner.status) &&
+      (isEditor(ticket) || teams(owner,ticket).includes(uid));
     try {
       const { data:objects,error } = await bucket.list(issueId,{ limit:100,sortBy:{ column:"created_at",order:"desc" } });
       if (error) throw error;
@@ -733,9 +780,9 @@ const NcpQuality = (() => {
         const filename = object.name.replace(/^[0-9a-f-]{36}_/,"");
         const safe = Qc02View.safeUrl(link.signedUrl);
         if (!safe) return "";
-        return '<a target="_blank" rel="noopener" href="' + esc(safe) + '">' +
+        return '<span class="nqm-file"><a target="_blank" rel="noopener" href="' + esc(safe) + '">' +
           (/\.(jpg|jpeg|png|webp)$/i.test(filename) ? '<img loading="lazy" alt="' + esc(filename) + '" src="' + esc(safe) + '">' : "") +
-          esc(filename) + '</a>';
+          esc(filename) + '</a>' + (removable ? button("Xoá",'data-remove-file="' + esc(issueId + "/" + object.name) + '"') : "") + '</span>';
       }));
       slot.innerHTML = links.filter(Boolean).join("") || "Chưa có tệp.";
     } catch (e) { slot.textContent = errorText(e); }
@@ -746,7 +793,7 @@ const NcpQuality = (() => {
     if (!ticket) { note("Không tìm thấy phiếu hoặc bạn không có quyền xem.",host); return; }
     state.detail = id;
     const issues = caseIssues(id).sort((a,b) => a.ordinal-b.ordinal);
-    dialog.innerHTML = '<div class="nqm-actions">' + button("Đóng","data-close") + button("In thẻ",'data-print="' + id + '"') +
+    dialog.innerHTML = '<div class="nqm-actions">' + button("← Danh sách","data-close") + button("In thẻ",'data-print="' + id + '"') +
       '</div><h2>' + esc(ticket.number) + ' · ' + esc(ticket.customer || "NCP") + '</h2><p>' + esc(ticket.source) + ' · ' +
       esc(ticket.opened_name) + ' · ' + esc(showTime(ticket.opened_at)) + '</p><p>' + esc(ticket.reference || "") + ' ' + esc(ticket.note || "") +
       '</p><p class="nqm-error" data-message role="alert" hidden></p>' +
@@ -758,11 +805,24 @@ const NcpQuality = (() => {
       (isEditor(ticket) ? '<details class="nqm-issue" data-append-panel' + (options.clone ? " open" : "") +
         '><summary>+ Thêm vấn đề</summary><form data-append>' + issueFields(options.clone || {}) +
         '<button class="btn btn-primary">Lưu vấn đề mới</button></form></details>' : "");
-    if (!dialog.open) dialog.showModal();
+    if (!detailOpen()) showDetail();
     if (focus) data("#issue-" + CSS.escape(focus),dialog)?.scrollIntoView({ block:"start" });
     if (request === loadingDetail) for (const issue of issues) showEvidence(issue.id);
   }
 
+  async function removeFile(target) {
+    if (target.dataset.confirm !== "1") {
+      target.dataset.confirm = "1";
+      target.textContent = "Xoá thật?";
+      return;
+    }
+    const path = target.dataset.removeFile;
+    target.disabled = true;
+    const { data:removed,error } = await sb.storage.from("ncp-issue-evidence").remove([path]);
+    if (error) throw error;
+    if (!removed?.length) throw new Error("Chỉ người tải lên hoặc QC Manager xoá được tệp này.");
+    await showEvidence(path.split("/")[0]);
+  }
   async function upload(issueId,files) {
     const failures = [];
     for (const file of files) {
@@ -870,7 +930,7 @@ const NcpQuality = (() => {
       await reload();
       if (state.tab !== "create") render();
       if (id) await openDetail(id,issueId,{ message:uploadNote(failed) });
-    } catch (e) { note(errorText(e),location); }
+    } catch (e) { note(e,location); }
     finally { lockedForm = null; if (submitter) submitter.disabled = false; }
   }
 
@@ -907,9 +967,9 @@ const NcpQuality = (() => {
     if (!target) return;
     const d = target.dataset;
     try {
-      if (d.tab) { state.drill = null; return setTab(d.tab); }
+      if (d.tab) { closeDetail(); state.drill = null; return setTab(d.tab); }
       if (d.case) return openDetail(d.case,d.issue);
-      if (d.close != null) return dialog.close();
+      if (d.close != null) return closeDetail();
       if (d.page) { state.page += +d.page; return renderList(); }
       if (d.toggleFilters != null) {
         showFilters(data("[data-filter]",body).hidden);
@@ -974,11 +1034,12 @@ const NcpQuality = (() => {
       if (d.addAction != null) return data("[data-action-rows]",target.closest("[data-action-group]")).insertAdjacentHTML("beforeend",actionRow());
       if (d.removeAction != null) return target.closest("[data-action-row]").remove();
       if (d.clone) return openDetail(state.detail,null,{ clone:issuePayload(target.closest("[data-edit-issue]")) });
+      if (d.removeFile) return removeFile(target);
       if (d.export != null) return exportRows();
       if (d.print) return printTicket(d.print);
       if (d.legacyPrint) return printNcpTag(d.legacyPrint);
       if (d.legacyUpdate) return openNcpUpdateModal(d.legacyUpdate);
-    } catch (e) { note(errorText(e),dialog.open ? dialog : host); }
+    } catch (e) { note(e,detailOpen() ? dialog : host); }
   }
   function showCustomer(section) {
     const visible = field(section,"source") !== "Nội bộ" || field(section,"customer") || section.dataset.showCustomer;

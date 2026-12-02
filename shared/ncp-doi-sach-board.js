@@ -1,6 +1,7 @@
 /* Multiple countermeasures per NCP. All identity and timestamps are assigned by the server. */
 const NcpDoiSachBoard = (() => {
-  const host = document.getElementById("ncp-legacy") || document.getElementById("tab-ncp") || document.querySelector(".app");
+  const host =
+    document.getElementById("ncp-legacy") || document.getElementById("tab-ncp") || document.querySelector(".app");
   if (!host) return;
   const current = new URLSearchParams(location.search).get("id");
   const E = (value) =>
@@ -133,9 +134,11 @@ const NcpDoiSachBoard = (() => {
       data.cap_nhat_luc = selected?.cap_nhat_luc || null;
       const r = await sb.rpc("ncp_luu_doi_sach", { p_id: selected?.id || null, p_data: data });
       if (r.error) throw r.error;
-      window.dispatchEvent(new CustomEvent('ncp-doi-sach-saved', {
-        detail: {id:r.data,nhom_cu:selected?.nhom_cu,data}
-      }));
+      window.dispatchEvent(
+        new CustomEvent("ncp-doi-sach-saved", {
+          detail: { id: r.data, nhom_cu: selected?.nhom_cu, data },
+        }),
+      );
       dialog.close();
       await load();
     } catch (e) {

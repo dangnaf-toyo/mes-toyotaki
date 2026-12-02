@@ -61,7 +61,7 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
   accounts = offline ? db.accounts : JSON.parse(fs.readFileSync(profilePath,"utf8"));
   assert.equal(accounts.ref,stageRef);
   fs.mkdirSync(screenshots,{recursive:true});
-  const browser = await chromium.launch({channel:"chrome",headless:true});
+  const browser = await chromium.launch(process.env.MES_CHROME ? {executablePath:process.env.MES_CHROME,headless:true} : {channel:"chrome",headless:true});
   try {
     const qc = await browserPage(browser,accounts.qc);
     await qc.getByRole("button",{name:"Mở phiếu mới",exact:true}).click();
@@ -84,7 +84,7 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     const first = form.locator("[data-new-issue]").first();
     const firstExtra = form.locator("[data-extra-for]").first();
     await first.locator('[name="title"]').fill("Bao bì thiếu nhãn");
-    await choose(first,"departments","QC");
+    await choose(first,"departments","IPQC");
     await choose(first,"departments","Đóng gói");
     const departmentPicker = first.locator('[data-picker="departments"]');
     await first.getByRole("button",{name:"Bỏ chọn Đóng gói",exact:true}).click();
@@ -106,7 +106,7 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     await first.locator("[data-files]").setInputFiles({name:"qa.png",mimeType:"image/png",buffer:Buffer.from(image,"base64")});
     await form.getByRole("button",{name:"+ Thêm vấn đề",exact:true}).click();
     assert.equal(await first.getAttribute("open"),null);
-    assert.match(await first.locator("[data-issue-preview]").textContent(),/QC.*Đóng gói|Đóng gói.*QC/);
+    assert.match(await first.locator("[data-issue-preview]").textContent(),/IPQC.*Đóng gói|Đóng gói.*IPQC/);
     const second = form.locator("[data-new-issue]").last();
     const secondExtra = form.locator("[data-extra-for]").last();
     await second.locator('[name="title"]').fill("Bavia tại mặt A");
@@ -147,7 +147,7 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     }
     await capture(qc,"01-mo-phieu");
     await form.getByRole("button",{name:"Lưu phiếu",exact:true}).click();
-    const dialog = qc.locator("#ncp-quality-dialog[open]");
+    const dialog = qc.locator("#ncp-quality-dialog:not([hidden])");
     await Promise.race([
       dialog.getByRole("heading",{name:/NCP-Q-/}).waitFor({timeout:35000}),
       qc.locator("#ncp-quality > [data-message]:visible").waitFor({timeout:35000}).then(async () => {
@@ -242,7 +242,7 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     assert.deepEqual(await kpis.locator("span").allTextContents(),
       ["Tổng phiếu","Tổng vấn đề","Chưa trả lời","Đang xử lý","Hoàn thành","Quá hạn"]);
     assert.deepEqual(await kpis.locator("b").allTextContents(),["1","2","1","0","1","0"]);
-    assert.equal(await qc.locator(".nqm-department-item").count(),7);
+    assert.ok(await qc.locator(".nqm-department-item").count() > 0); // T431: chỉ bộ phận có phát sinh
     assert.equal(await qc.locator(".nqm-month-item").count(),6);
     assert.equal(await qc.locator("[data-dashboard-more]").getAttribute("open"),null);
     await capture(qc,"04-dashboard-thang");

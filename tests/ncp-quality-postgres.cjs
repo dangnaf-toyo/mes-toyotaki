@@ -35,16 +35,20 @@ const ids = {
         $$ update cv_thong_bao set da_xu_ly=true where can_xu_ly and
           left(khoa,length(p_prefix))=p_prefix and khoa is distinct from p_keep $$;
       create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
-      create table storage.objects(name text,bucket_id text); alter table storage.objects enable row level security;
-      create table cron.jobs(name text, schedule text, command text);
+      create table storage.objects(name text,bucket_id text,owner uuid); alter table storage.objects enable row level security;
+      create table cron.jobs(jobid serial, name text, schedule text, command text);
+      create view cron.job as select jobid, name as jobname from cron.jobs;
+      create function cron.unschedule(int) returns boolean language sql as $$ delete from cron.jobs where jobid=$1 returning true $$;
       create function cron.schedule(text,text,text) returns int language sql as
-        $$ insert into cron.jobs values($1,$2,$3) returning 1 $$;
+        $$ insert into cron.jobs(name,schedule,command) values($1,$2,$3) returning 1 $$;
       insert into user_roles values ('${ids.qc}','QC001','QC Manager','qc_manager'),
         ('${ids.named}','EMP001','Người đối sách','cong_nhan'),
         ('${ids.handling}','EMP002','Người xử lý','cong_nhan'),
         ('${ids.outsider}','EMP003','Người khác','cong_nhan');
     `);
     await db.exec(schema);
+    await db.exec(schema); // T431: migration chạy lại được
+    assert.equal((await db.query("select count(*)::int n from cron.jobs where name='ncp_m_nhac_han'")).rows[0].n,1);
     const run = async (sql,params=[]) => (await db.query(sql,params)).rows;
     const be = async uid => {
       await db.exec("reset role");

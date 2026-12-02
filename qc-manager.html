@@ -183,7 +183,7 @@ button.link-btn:hover{background:var(--bg-sunken);border-color:var(--accent);tex
 .hidden{display:none!important}
 </style>
 <link rel="stylesheet" href="shared/ncp-defect-images.css?v=T228">
-<link rel="stylesheet" href="shared/ncp-quality.css?v=20261202-pickers">
+<link rel="stylesheet" href="shared/ncp-quality.css?v=T431">
 </head>
 <body>
 <div class="app">
@@ -1111,6 +1111,14 @@ function ncpDeadlineCells(c){
     '<div class="s" style="color:' + color + '">' + escapeHtml(NCP_THOI_HAN[th]) + '</div>' +
     '<div class="t">' + escapeHtml(NCP_TIEN_DO[c.tien_do_tra_loi] || 'Chưa trả lời') + '</div></td>';
 }
+// T431: lỗi phiếu NCP — câu tiếng Việt giữ nguyên; lỗi kỹ thuật → câu dễ hiểu, chi tiết để dòng cuối.
+function ncpLoi(e){
+  const m = e?.message || String(e);
+  if (/[\u00C0-\u1EF9]/.test(m) && !/\b(relation|column|function|violates|syntax)\b/i.test(m)) return m;
+  const goc = e?.code === '42501' || /permission denied|row-level security/i.test(m)
+    ? 'Bạn không có quyền thực hiện thao tác này.' : 'Không thực hiện được. Thử lại hoặc báo quản trị hệ thống.';
+  return goc + '\n\nChi tiết kỹ thuật: ' + m;
+}
 async function loadNcpList(){
   const data = [];
   for(let offset=0;;offset+=500){
@@ -1229,7 +1237,7 @@ async function ncpNgKhongCan(){
   const lyDo = await hoiGhiChuDuyet('Lần NG này không cần mở NCP?', { tieuDe: 'Không cần NCP', nutOk: 'Xác nhận', batBuoc: true, goiY: 'Lý do (vd: không có SP nghi vấn, đã lọc tại máy)' });
   if (lyDo == null) return;
   const { error } = await sb.rpc('ipqc_ng_khong_can_ncp', { p_id_checkpoint: id, p_ly_do: lyDo });
-  if (error) return alert('Lỗi: ' + error.message);
+  if (error) return alert(ncpLoi(error));
   closeNcpModal('ncp-modal-new');
   openNcpNewModal();
 }
@@ -1298,7 +1306,7 @@ async function submitNcpNewCase(){
     p_mo_ta_loi: p.moTaLoi, p_so_luong_nghi_van: p.soLuong, p_so_luong_ng_du_kien: p.soLuongNgDuKien,
     p_vi_tri_cach_ly: p.viTri, p_nguoi_dam_nhiem: p.nguoiDamNhiem, p_nguoi_dam_nhiem_doi_sach: p.nguoiDamNhiemDoiSach,
     p_user: state.currentUserEmail,
-  }); } catch(e) { return alert('Chưa lưu được phiếu: '+e.message+' — hãy thử lại trên form này.'); }
+  }); } catch(e) { return alert('Chưa lưu được phiếu: ' + ncpLoi(e) + ' — hãy thử lại trên form này.'); }
   if (data && data.ok === false) return alert('Lỗi: ' + data.error);
   closeNcpModal('ncp-modal-new');
   loadNcpList();
@@ -1356,7 +1364,7 @@ async function submitNcpSorting(){
     p_so_luong_loc_ng: Number(document.getElementById('ncp-loc-ng').value) || 0,
     p_user: state.currentUserEmail,
   });
-  if (error) return alert('Lỗi: ' + error.message);
+  if (error) return alert(ncpLoi(error));
   if (data && data.ok === false) return alert('Lỗi: ' + data.error);
   closeNcpModal('ncp-modal-update'); loadNcpList();
 }
@@ -1366,7 +1374,7 @@ async function submitNcpChooseSua(){
   const moTa = document.getElementById('ncp-mo-ta-sua').value.trim();
   if (!moTa) return alert('Nhập mô tả phương án sửa chữa');
   const { data, error } = await sb.rpc('duc_ncp_choose_sua', { p_id_ncp: state.ncpCurrentCase.id_ncp, p_mo_ta_phuong_an_sua: moTa, p_user: state.currentUserEmail });
-  if (error) return alert('Lỗi: ' + error.message);
+  if (error) return alert(ncpLoi(error));
   if (data && data.ok === false) return alert('Lỗi: ' + data.error);
   closeNcpModal('ncp-modal-update'); loadNcpList();
 }
@@ -1378,7 +1386,7 @@ async function submitNcpRequestScrap(){
   if (!soLuong || soLuong <= 0) return alert('Nhập số lượng đề nghị phế hợp lệ');
   if (!lyDo) return alert('Nhập lý do báo phế');
   const { data, error } = await sb.rpc('duc_ncp_request_scrap', { p_id_ncp: state.ncpCurrentCase.id_ncp, p_so_luong_de_nghi_phe: soLuong, p_ly_do_phe: lyDo, p_user: state.currentUserEmail });
-  if (error) return alert('Lỗi: ' + error.message);
+  if (error) return alert(ncpLoi(error));
   if (data && data.ok === false) return alert('Lỗi: ' + data.error);
   closeNcpModal('ncp-modal-update'); loadNcpList();
 }
@@ -1391,7 +1399,7 @@ async function submitNcpRepair(){
     p_so_luong_sua_khong_duoc: Number(document.getElementById('ncp-sua-khong-duoc').value) || 0,
     p_user: state.currentUserEmail,
   });
-  if (error) return alert('Lỗi: ' + error.message);
+  if (error) return alert(ncpLoi(error));
   if (data && data.ok === false) return alert('Lỗi: ' + data.error);
   closeNcpModal('ncp-modal-update'); loadNcpList();
 }
@@ -1403,7 +1411,7 @@ async function submitNcpApproveScrap(ketQua){
     if (!confirm('Bạn đang tự duyệt phiếu phế do chính bạn đề nghị — vẫn tiếp tục?')) return;
   }
   const { data, error } = await sb.rpc('duc_ncp_approve_scrap', { p_id_ncp: c.id_ncp, p_ket_qua: ketQua, p_ghi_chu: document.getElementById('ncp-duyet-ghi-chu').value.trim(), p_user: state.currentUserEmail });
-  if (error) return alert('Lỗi: ' + error.message);
+  if (error) return alert(ncpLoi(error));
   if (data && data.ok === false) return alert('Lỗi: ' + data.error);
   closeNcpModal('ncp-modal-update'); loadNcpList();
 }
@@ -1677,15 +1685,15 @@ document.getElementById('tab-btn-monitor').addEventListener('click', lamMoiBoard
 <script>Qc02Data.attachEmployees(["ncp-nguoi-dam-nhiem","ncp-nguoi-dam-nhiem-doi-sach"]);</script>
 <script src="shared/ncp-defect-images.js?v=T228"></script>
 <script>const ncpNewImages=NcpDefectImages.mount(document.getElementById('ncp-new-images'));</script>
-<script src="shared/mes-ncp-source.js?v=20261202-compact"></script>
+<script src="shared/mes-ncp-source.js?v=T431"></script>
 <link rel="stylesheet" href="shared/iqc-chemistry.css?v=T232">
 <script src="shared/iqc-material-catalog.js?v=iqc-catalog-1"></script>
 <script src="shared/iqc-chemistry.js?v=T232"></script>
 <script src="shared/iqc-chemical-standard.js?v=iqc-catalog-1"></script>
 <script src="shared/ncp-quality-metrics.js?v=20261202-ncp"></script>
 <script src="shared/ncp-quality-search.js?v=20261202-compact"></script>
-<script src="shared/ncp-quality.js?v=20261202-pickers"></script>
+<script src="shared/ncp-quality.js?v=T431"></script>
 <script>/* ?tab=… mở thẳng tab; T136: bieudo / ngoqc đã chuyển sang bieu-do-chat-luong.html */(function(){var t=new URLSearchParams(location.search).get('tab');var moi={bieudo:'kiemsoat',ngoqc:'pchart'};if(moi[t]){location.replace('bieu-do-chat-luong.html?tab='+moi[t]);return;}if(t&&document.getElementById('tab-'+t))setTimeout(function(){switchTab(t);},0);})();</script>
-<script src="shared/ncp-doi-sach-board.js?v=20261202-ncp"></script>
+<script src="shared/ncp-doi-sach-board.js?v=T431"></script>
 </body>
 </html>

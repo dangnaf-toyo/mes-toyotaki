@@ -1,9 +1,10 @@
--- Đã chạy STAGING (đồng đội) + PROD 02/12/2026 (T430, chia 5 lượt, không kèm begin/commit). CHƯA chạy lại được (create không if not exists).
+-- NCP nhiều vấn đề (đồng đội). Đã chạy STAGING + PROD 02/12/2026 (T430). T431: CHẠY LẠI ĐƯỢC (if not exists / create or replace /
+-- drop policy if exists / cron bỏ lịch cũ trước); bộ phận theo tổ (ncp_m_departments); quyền xoá tệp; nhắc hạn mỗi giờ.
 -- Additive. Existing duc_ncp, its storage, RPCs and reminder job are unchanged.
 begin;
 
-create sequence public.ncp_m_number;
-create table public.ncp_m_case (
+create sequence if not exists public.ncp_m_number;
+create table if not exists public.ncp_m_case (
   id uuid primary key default gen_random_uuid(),
   request_id uuid not null unique,
   number text not null unique default ('NCP-Q-' || lpad(nextval('public.ncp_m_number')::text, 6, '0')),
@@ -19,7 +20,7 @@ create table public.ncp_m_case (
   version integer not null default 1
 );
 
-create table public.ncp_m_issue (
+create table if not exists public.ncp_m_issue (
   id uuid primary key default gen_random_uuid(),
   case_id uuid not null references public.ncp_m_case(id),
   ordinal integer not null,
@@ -51,11 +52,11 @@ create table public.ncp_m_issue (
   unique (case_id, ordinal),
   check (suspect_qty is null or reference_ng_qty is null or reference_ng_qty <= suspect_qty)
 );
-create index ncp_m_issue_due on public.ncp_m_issue (due_on) where status in ('draft','returned');
-create index ncp_m_issue_status on public.ncp_m_issue (status);
-create index ncp_m_case_opened on public.ncp_m_case (opened_at desc);
+create index if not exists ncp_m_issue_due on public.ncp_m_issue (due_on) where status in ('draft','returned');
+create index if not exists ncp_m_issue_status on public.ncp_m_issue (status);
+create index if not exists ncp_m_case_opened on public.ncp_m_case (opened_at desc);
 
-create table public.ncp_m_event (
+create table if not exists public.ncp_m_event (
   id bigint generated always as identity primary key,
   issue_id uuid not null references public.ncp_m_issue(id),
   at timestamptz not null default clock_timestamp(),
@@ -67,43 +68,43 @@ create table public.ncp_m_event (
   snapshot jsonb not null,
   note text
 );
-create index ncp_m_event_issue on public.ncp_m_event (issue_id, at, id);
+create index if not exists ncp_m_event_issue on public.ncp_m_event (issue_id, at, id);
 
-create table public.ncp_m_notice (
+create table if not exists public.ncp_m_notice (
   key text not null,
   recipient uuid not null,
   sent_at timestamptz not null default clock_timestamp(),
   primary key (key, recipient)
 );
-create table public.ncp_m_settings (
+create table if not exists public.ncp_m_settings (
   singleton boolean primary key default true check (singleton),
   enabled boolean not null default true,
   reminder_hour smallint not null default 8 check (reminder_hour between 0 and 23)
 );
-insert into public.ncp_m_settings default values;
+insert into public.ncp_m_settings default values on conflict do nothing;
 
-create function public.ncp_m_manager() returns boolean
+create or replace function public.ncp_m_manager() returns boolean
 language sql stable security definer set search_path = public as $$
   select auth.uid() is not null and coalesce(public.has_role('admin','qc_manager'),false)
 $$;
-create function public.ncp_m_open_role() returns boolean
+create or replace function public.ncp_m_open_role() returns boolean
 language sql stable security definer set search_path = public as $$
   select auth.uid() is not null and coalesce(public.has_role('admin','qc_manager','ipqc','iqc','oqc','nhan_vien_oqc'),false)
 $$;
-create function public.ncp_m_case_edit(p_case uuid) returns boolean
+create or replace function public.ncp_m_case_edit(p_case uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select auth.uid() is not null and (ncp_m_manager() or exists (
     select 1 from ncp_m_case where id=p_case and opened_by=auth.uid()
   ))
 $$;
-create function public.ncp_m_action_people(p_actions jsonb) returns uuid[]
+create or replace function public.ncp_m_action_people(p_actions jsonb) returns uuid[]
 language sql immutable set search_path=public as $$
   select coalesce(array_agg(distinct owner.value::uuid),'{}')
   from jsonb_each(p_actions) category
   cross join lateral jsonb_array_elements(category.value) line
   cross join lateral jsonb_array_elements_text(coalesce(line->'owners','[]')) owner
 $$;
-create function public.ncp_m_case_visible(p_case uuid) returns boolean
+create or replace function public.ncp_m_case_visible(p_case uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select ncp_m_case_edit(p_case) or exists (
     select 1 from ncp_m_case c where c.id=p_case and (
@@ -115,7 +116,7 @@ language sql stable security definer set search_path = public as $$
   )
 $$;
 -- Internal helper for storage and issue-specific workflow checks.
-create function public.ncp_m_issue_access(p_issue uuid, p_access text) returns boolean
+create or replace function public.ncp_m_issue_access(p_issue uuid, p_access text) returns boolean
 language sql stable security definer set search_path = public as $$
   select auth.uid() is not null and exists (
     select 1 from ncp_m_issue i join ncp_m_case c on c.id=i.case_id where i.id=p_issue and
@@ -127,7 +128,7 @@ language sql stable security definer set search_path = public as $$
       end
   )
 $$;
-create function public.ncp_m_file_access(p_name text, p_access text) returns boolean
+create or replace function public.ncp_m_file_access(p_name text, p_access text) returns boolean
 language sql stable security definer set search_path = public as $$
   select case when split_part(p_name,'/',1) ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
     then ncp_m_issue_access(split_part(p_name,'/',1)::uuid,p_access) else false end
@@ -138,9 +139,13 @@ alter table public.ncp_m_issue enable row level security;
 alter table public.ncp_m_event enable row level security;
 alter table public.ncp_m_notice enable row level security;
 alter table public.ncp_m_settings enable row level security;
+drop policy if exists ncp_m_case_read on public.ncp_m_case;
 create policy ncp_m_case_read on public.ncp_m_case for select to authenticated using (ncp_m_case_visible(id));
+drop policy if exists ncp_m_issue_read on public.ncp_m_issue;
 create policy ncp_m_issue_read on public.ncp_m_issue for select to authenticated using (ncp_m_issue_access(id,'read'));
+drop policy if exists ncp_m_event_read on public.ncp_m_event;
 create policy ncp_m_event_read on public.ncp_m_event for select to authenticated using (ncp_m_issue_access(issue_id,'read'));
+drop policy if exists ncp_m_settings_read on public.ncp_m_settings;
 create policy ncp_m_settings_read on public.ncp_m_settings for select to authenticated using (ncp_m_manager());
 revoke all on public.ncp_m_case,public.ncp_m_issue,public.ncp_m_event,public.ncp_m_notice,public.ncp_m_settings from public,anon,authenticated;
 grant select on public.ncp_m_case,public.ncp_m_issue,public.ncp_m_event,public.ncp_m_settings to authenticated;
@@ -150,12 +155,26 @@ insert into storage.buckets (id,name,public,file_size_limit,allowed_mime_types)
 values ('ncp-issue-evidence','ncp-issue-evidence',false,10485760,
   array['image/jpeg','image/png','image/webp','application/pdf','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
 on conflict (id) do nothing;
+drop policy if exists ncp_m_file_read on storage.objects;
 create policy ncp_m_file_read on storage.objects for select to authenticated
 using (bucket_id='ncp-issue-evidence' and public.ncp_m_file_access(name,'read'));
+drop policy if exists ncp_m_file_insert on storage.objects;
 create policy ncp_m_file_insert on storage.objects for insert to authenticated
 with check (bucket_id='ncp-issue-evidence' and public.ncp_m_file_access(name,'attach'));
+-- T431: người tải lên (hoặc QC Manager/Admin) xoá được tệp khi vấn đề còn mở.
+drop policy if exists ncp_m_file_delete on storage.objects;
+create policy ncp_m_file_delete on storage.objects for delete to authenticated
+using (bucket_id='ncp-issue-evidence' and public.ncp_m_file_access(name,'attach')
+  and (owner = auth.uid() or public.ncp_m_manager()));
 
-create function public.ncp_m_people() returns table(uid uuid, code text, name text)
+-- T431: bộ phận phát sinh/liên quan = TỔ (theo bp_cong_doan, T411) + Thiết bị, Đóng gói. 'QC' giữ cho dữ liệu cũ.
+-- Giữ khớp hằng departments trong shared/ncp-quality.js.
+create or replace function public.ncp_m_departments() returns text[]
+language sql immutable set search_path = public as $$
+  select array['Đúc','Bảo dưỡng khuôn','Bavia','Đánh bóng','Gia Công','Cắt viền','Đánh bóng Kẽm','Sơn',
+    'IQC','IPQC','OQC','QC','Thiết bị','Đóng gói']
+$$;
+create or replace function public.ncp_m_people() returns table(uid uuid, code text, name text)
 language sql stable security definer set search_path = public as $$
   select distinct on (u.user_id) u.user_id, coalesce(e.ma_nv,u.username,''),
     coalesce(nullif(e.ten_nhan_vien,''),nullif(u.full_name,''),u.username,'')
@@ -165,7 +184,7 @@ language sql stable security definer set search_path = public as $$
   where auth.uid() is not null and coalesce(nullif(e.ma_nv,''),nullif(u.username,''),nullif(u.full_name,'')) is not null
   order by u.user_id,e.ma_nv nulls last
 $$;
-create function public.ncp_m_user_list(p_value jsonb) returns uuid[]
+create or replace function public.ncp_m_user_list(p_value jsonb) returns uuid[]
 language plpgsql stable security definer set search_path = public as $$
 declare members uuid[];
 begin
@@ -179,13 +198,13 @@ begin
   ) then raise exception 'Chọn tài khoản MES còn trong danh mục nhân sự'; end if;
   return members;
 end $$;
-create function public.ncp_m_text_list(p_value jsonb) returns text[]
+create or replace function public.ncp_m_text_list(p_value jsonb) returns text[]
 language sql immutable set search_path = public as $$
   select coalesce(array_agg(distinct btrim(x)), '{}') from jsonb_array_elements_text(coalesce(p_value,'[]')) x
   where nullif(btrim(x),'') is not null
 $$;
 
-create function public.ncp_m_notify(p_issue uuid, p_recipients uuid[], p_kind text,
+create or replace function public.ncp_m_notify(p_issue uuid, p_recipients uuid[], p_kind text,
   p_marker text, p_type text, p_message text, p_pending boolean) returns integer
 language plpgsql security definer set search_path = public as $$
 declare issue ncp_m_issue; ticket ncp_m_case; inserted integer;
@@ -207,7 +226,7 @@ begin
   return inserted;
 end $$;
 
-create function public.ncp_m_record(p_issue uuid, p_action text, p_old_status text, p_note text default null)
+create or replace function public.ncp_m_record(p_issue uuid, p_action text, p_old_status text, p_note text default null)
 returns void language sql security definer set search_path = public as $$
   insert into ncp_m_event(issue_id,actor,actor_name,action,old_status,status,snapshot,note)
     select i.id,auth.uid(),duc_ten_nguoi_hien_tai(null),p_action,p_old_status,i.status,
@@ -216,7 +235,7 @@ returns void language sql security definer set search_path = public as $$
     from ncp_m_issue i join ncp_m_case c on c.id=i.case_id where i.id=p_issue
 $$;
 
-create function public.ncp_m_assign(p_issue uuid, p_old_handlers uuid[], p_old_responders uuid[]) returns void
+create or replace function public.ncp_m_assign(p_issue uuid, p_old_handlers uuid[], p_old_responders uuid[]) returns void
 language plpgsql security definer set search_path=public as $$
 declare i ncp_m_issue; c ncp_m_case; handlers uuid[]; responders uuid[]; prefix text;
 begin
@@ -235,12 +254,12 @@ begin
     'reply',i.version::text,'can_duyet','Bạn được phân công trả lời nguyên nhân và đối sách.',i.status in ('draft','returned'));
 end $$;
 
-create function public.ncp_m_write_issue(p_case uuid,p_issue uuid,p_payload jsonb) returns uuid
+create or replace function public.ncp_m_write_issue(p_case uuid,p_issue uuid,p_payload jsonb) returns uuid
 language plpgsql security definer set search_path=public as $$
 declare i ncp_m_issue; c ncp_m_case; saved uuid; v_categories text[]; v_related text[];
   v_products jsonb := coalesce(p_payload->'products','[]');
   v_title text := btrim(p_payload->>'title');
-  department_list text[] := array['Đúc','Bavia','Gia Công','Sơn','Thiết bị','QC','Đóng gói'];
+  department_list text[] := ncp_m_departments();
 begin
   select * into c from ncp_m_case where id=p_case for update;
   if not found or not ncp_m_case_edit(p_case) then raise exception 'Không có quyền cập nhật phiếu' using errcode='42501'; end if;
@@ -287,7 +306,7 @@ begin
   return saved;
 end $$;
 
-create function public.ncp_m_create(p_request uuid,p_case jsonb,p_issues jsonb) returns uuid
+create or replace function public.ncp_m_create(p_request uuid,p_case jsonb,p_issues jsonb) returns uuid
 language plpgsql security definer set search_path=public as $$
 declare new_case uuid; issue jsonb; existing ncp_m_case;
 begin
@@ -313,7 +332,7 @@ begin
   return new_case;
 end $$;
 
-create function public.ncp_m_update_case(p_case uuid,p_payload jsonb) returns uuid
+create or replace function public.ncp_m_update_case(p_case uuid,p_payload jsonb) returns uuid
 language plpgsql security definer set search_path=public as $$
 declare previous ncp_m_case; i ncp_m_issue;
 begin
@@ -335,7 +354,7 @@ begin
   return p_case;
 end $$;
 
-create function public.ncp_m_work(p_issue uuid,p_version integer,p_action text,p_payload jsonb default '{}')
+create or replace function public.ncp_m_work(p_issue uuid,p_version integer,p_action text,p_payload jsonb default '{}')
 returns integer language plpgsql security definer set search_path=public as $$
 declare i ncp_m_issue; c ncp_m_case; target text; prefix text; entry jsonb; v_note text:=nullif(btrim(p_payload->>'note'),'');
   v_actions jsonb; v_occurrence text; v_escape text; reply boolean; handle boolean; manager boolean;
@@ -427,7 +446,7 @@ begin
   return i.version+1;
 end $$;
 
-create function public.ncp_m_remind() returns integer
+create or replace function public.ncp_m_remind() returns integer
 language plpgsql security definer set search_path=public as $$
 declare setting ncp_m_settings; r record; local_now timestamp:=now() at time zone 'Asia/Ho_Chi_Minh';
   days_left integer; total integer:=0; prefix text; token text;
@@ -460,7 +479,7 @@ begin
   end loop;
   return total;
 end $$;
-create function public.ncp_m_save_settings(p_enabled boolean,p_hour integer) returns void
+create or replace function public.ncp_m_save_settings(p_enabled boolean,p_hour integer) returns void
 language plpgsql security definer set search_path=public as $$
 begin
   if not ncp_m_manager() then raise exception 'Chỉ QC Manager hoặc Admin được cấu hình' using errcode='42501'; end if;
@@ -473,11 +492,13 @@ revoke all on function public.ncp_m_manager(),public.ncp_m_open_role(),
   public.ncp_m_notify(uuid,uuid[],text,text,text,text,boolean),public.ncp_m_record(uuid,text,text,text),
   public.ncp_m_assign(uuid,uuid[],uuid[]),public.ncp_m_write_issue(uuid,uuid,jsonb),public.ncp_m_create(uuid,jsonb,jsonb),
   public.ncp_m_update_case(uuid,jsonb),public.ncp_m_work(uuid,integer,text,jsonb),public.ncp_m_remind(),
-  public.ncp_m_save_settings(boolean,integer) from public,anon,authenticated;
+  public.ncp_m_save_settings(boolean,integer),public.ncp_m_departments() from public,anon,authenticated;
 grant execute on function public.ncp_m_manager(),public.ncp_m_open_role(),public.ncp_m_case_edit(uuid),
   public.ncp_m_case_visible(uuid),public.ncp_m_issue_access(uuid,text),public.ncp_m_file_access(text,text),public.ncp_m_people(),
   public.ncp_m_write_issue(uuid,uuid,jsonb),public.ncp_m_create(uuid,jsonb,jsonb),public.ncp_m_update_case(uuid,jsonb),
   public.ncp_m_work(uuid,integer,text,jsonb),public.ncp_m_save_settings(boolean,integer) to authenticated;
 
-select cron.schedule('ncp_m_nhac_han','*/10 * * * *','select public.ncp_m_remind();');
+-- T431: chạy đầu mỗi giờ (hàm tự bỏ qua ngoài giờ nhắc) thay vì 10 phút/lần.
+select cron.unschedule(jobid) from cron.job where jobname='ncp_m_nhac_han';
+select cron.schedule('ncp_m_nhac_han','0 * * * *','select public.ncp_m_remind();');
 commit;
