@@ -5,6 +5,8 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
 
 const fixture = fs.readFileSync("tests/qc-session-ui.cjs", "utf8");
 const backend = fixture.slice(fixture.indexOf("const job="), fixture.indexOf("function page("));
+const staging = process.env.MES_IPQC_STAGING_BROWSER === "1";
+const site = new URL(staging ? "https://mes-toyotaki.dangnaf.workers.dev" : "https://mes.test");
 const labels = ["Dập lẹm", "Dập vênh", "Dập nứt", "Dập lõm", "Dập không hết vết"];
 const jobs = [
   ["Dập Ghế", null, "doi_khuon", "OK"],
@@ -23,6 +25,15 @@ const jobs = [
     const context = await browser.newContext({ viewport: { width: 1366, height: 1000 } });
     await context.addInitScript({ content: backend + `
       window.sb = database({ role: 'qc_manager' });
+      if (location.pathname.startsWith('/ipqc-approval')) {
+        sb.tables.duc_ipqc_checkpoint = JSON.parse(sessionStorage.getItem('approval-fixture') || '[]');
+      }
+      window.tableReads = [];
+      const from = sb.from.bind(sb);
+      sb.from = table => {
+        tableReads.push(table);
+        return from(table);
+      };
       window.sbTaiHet = async makeQuery => makeQuery();
       window.MesAuth = { getSession: async () => ({ user: { id: 'u1' } }),
         requireAuth: async () => ({ user: { id: 'u1' } }), getCurrentUserIdentity: async () => 'QC01' };
@@ -41,8 +52,10 @@ const jobs = [
     ` });
     await context.route("**/*", (route) => {
       const url = new URL(route.request().url());
-      if (url.hostname !== "mes.test" || ["/shared/supabase-client.js", "/shared/navbar.js"].includes(url.pathname))
+      if (url.origin !== site.origin || ["/shared/supabase-client.js", "/shared/navbar.js"].includes(url.pathname))
         return route.fulfill({ body: "", contentType: "application/javascript" });
+      if (route.request().method() !== "GET") return route.abort();
+      if (staging) return route.continue();
       const file = path.resolve("." + decodeURIComponent(url.pathname));
       if (!file.startsWith(process.cwd() + path.sep) || !fs.existsSync(file)) return route.fulfill({ status: 404 });
       return route.fulfill({ path: file });
@@ -50,7 +63,7 @@ const jobs = [
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto("https://mes.test/ipqc.html");
+    await page.goto(new URL(staging ? "/ipqc" : "/ipqc.html", site).href);
     await page.evaluate((jobs) => {
       sb.tables.master_machines = jobs.map(([ma_may, loai_may]) => ({ ma_may, loai_may }));
       const original = sb.tables.duc_ipqc_checkpoint[0];
@@ -83,8 +96,11 @@ const jobs = [
       assert.deepEqual(await visual.locator(".cl-text").allTextContents(), labels);
       assert.equal(await page.locator('#ck-checklist [data-check-group="Kích thước"]').count(), 0);
       assert.equal(await page.locator("#ck-btk").isVisible(), false);
+      assert.equal(await page.locator("#ck-pdf-btn").isVisible(), false);
+      assert.equal(await page.locator("#ck-dk-xn").isVisible(), false);
       assert.equal(await visual.getByRole("button", { name: "Đạt", exact: true }).first().isDisabled(), true);
-      assert.equal(await condition.getByRole("button").count(), 2);
+      assert.equal(await condition.count(), 0);
+      assert.equal(await page.getByText("Toàn bộ chữ màu đen", { exact: true }).count(), 0);
       await page.locator("#ipqc-session-start").click();
       await visual.getByRole("button", { name: "Đạt", exact: true }).first().waitFor();
       await page.locator("#ck-ghi-chu").fill("Ghi chú kiểm thử");
@@ -102,13 +118,13 @@ const jobs = [
         await page.evaluate(async () => {
           state.checklistAnswers = [{ muc: "Kích thước (theo bảng tuần kiểm)", dat: true },
             { muc: "Ngoại quan — Cào xước; dính nhôm", dat: false },
-            { muc: "Điều kiện máy", dat: true }];
+            { code: "machine_condition", muc: "Điều kiện máy", dat: false }];
           await MesIpqcSession.persist();
           await openCheck(state.current.id_checkpoint);
         });
         assert.deepEqual(await visual.locator(".cl-text").allTextContents(), labels);
         assert.equal(await visual.locator(".sel-ok,.sel-bad").count(), 0);
-        assert.equal(await condition.locator(".sel-ok").count(), 1);
+        assert.equal(await condition.count(), 0);
         assert.equal(await page.locator("#ck-ghi-chu").inputValue(), "Ghi chú kiểm thử");
         assert.equal(await page.locator("#ck-photo-grid img").count(), 1);
         assert.equal(await page.evaluate(() => state.checkStartedAt), started);
@@ -120,13 +136,16 @@ const jobs = [
         await row.getByRole("button", { name: fail ? "Không đạt" : "Đạt", exact: true }).click();
         assert.equal(await row.locator(fail ? ".sel-bad" : ".sel-ok").count(), 1);
       }
-      await condition.getByRole("button", { name: "Đạt", exact: true }).click();
-      if (i === 1 || i === 2) await page.locator("#toast.show").waitFor({ state: "hidden" });
-      if (i === 1) await page.locator("#scr-check").screenshot({ path: ".review/ipqc-stamping-gate-desktop.png" });
-      if (i === 2) {
+      if (i === 0 || i === 1) await page.locator("#toast").waitFor({ state: "hidden" });
+      if (i === 0) {
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.screenshot({ path: ".review/ipqc-stamping-gate-visual-only-desktop.png", fullPage: true });
+      }
+      if (i === 1) {
         await page.setViewportSize({ width: 390, height: 844 });
         assert.ok(await page.locator("body").evaluate(el => el.scrollWidth <= innerWidth));
-        await page.locator("#scr-check").screenshot({ path: ".review/ipqc-stamping-gate-mobile.png" });
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.screenshot({ path: ".review/ipqc-stamping-gate-visual-only-mobile.png", fullPage: true });
         await page.setViewportSize({ width: 1366, height: 1000 });
       }
       if (result === "OK") await page.locator("#ipqc-casting-finish").click();
@@ -140,13 +159,17 @@ const jobs = [
       assert.equal("p_do" in submission, false);
       assert.ok(submission.p_thoi_gian_kiem_giay >= 0);
       assert.equal(submission.p_anh_urls.length, 1);
-      assert.deepEqual(submission.p_checklist.map(a => a.muc), [...labels.map(l => "Ngoại quan — " + l), "Điều kiện máy"]);
+      assert.deepEqual(submission.p_checklist.map(a => a.muc), labels.map(l => "Ngoại quan — " + l));
+      assert.ok(submission.p_checklist.every(a => a.scope === "dap_cat_gate_ngoai_quan"));
       saved.push({ ...submission, id, machine });
     }
     assert.equal(await page.evaluate(() => sb.calls.filter(c => c.name === "ipqc_do_du_lieu").length), 0);
+    assert.deepEqual(await page.evaluate(() => tableReads.filter(t => ["duc_ipqc_tieuchuan", "duc_dk_xac_nhan"].includes(t))), []);
     await page.getByText("DC 8", { exact: true }).click();
     await page.locator("#ck-btk [data-header]").waitFor();
     assert.equal(await page.locator('#ck-checklist [data-check-group="Kích thước"]').count(), 1);
+    assert.equal(await condition.getByRole("button").count(), 2);
+    await page.locator("#ck-pdf-btn").waitFor();
     assert.match(await page.locator("#ck-btk").textContent(), /bảng tuần kiểm A/);
     assert.equal(await page.locator("#ck-btk [data-header]").isDisabled(), true);
     await page.locator("#ipqc-session-start").click();
@@ -154,6 +177,11 @@ const jobs = [
     const reading = page.locator("#ck-btk input[data-v]").first();
     await reading.fill("10");
     assert.equal(await reading.locator("xpath=ancestor::td").getAttribute("data-result"), "ok");
+    for (const button of await visual.getByRole("button", { name: "Đạt", exact: true }).all()) await button.click();
+    assert.equal(await page.evaluate(() => state.checklistAnswers.find(a => a.code === "machine_condition").dat), null);
+    await page.evaluate(() => finishCastingCheck());
+    assert.match(await page.locator("#toast").textContent(), /Xác nhận đầy đủ/);
+    assert.equal(await page.evaluate(() => sb.calls.some(c => c.name === "duc_submit_ipqc_cvt")), false);
 
     await page.evaluate(() => {
       const reopen = { ...state.current, id_checkpoint: "LATE-DC" };
@@ -170,28 +198,55 @@ const jobs = [
       await window.pendingOpen;
     });
     assert.equal(await page.locator("#ck-btk").isVisible(), false);
+    assert.equal(await page.locator("#ck-pdf-btn").isVisible(), false);
+    assert.equal(await condition.count(), 0);
     assert.deepEqual(await visual.locator(".cl-text").allTextContents(), labels);
 
-    await page.goto("https://mes.test/qc-manager.html");
+    await page.goto(new URL(staging ? "/qc-manager" : "/qc-manager.html", site).href);
     await page.evaluate((sample) => {
       const current = { ...sb.tables.duc_ipqc_checkpoint[0], id_checkpoint: sample.id, ma_may: sample.machine,
         trang_thai: "da_kiem", ket_qua: sample.p_ket_qua, checklist: sample.p_checklist, anh_bang_chung_urls: sample.p_anh_urls };
-      const previous = { ...current, id_checkpoint: "OLD", checklist: [{ muc: "Ngoại quan — Cào xước; dính nhôm", dat: true }] };
-      sb.tables.duc_ipqc_checkpoint = [current, previous];
-      document.getElementById("done-tbody").innerHTML = [current, previous].map(doneRowHtml).join("");
+      const previous = { ...current, id_checkpoint: "OLD", checklist: [
+        { muc: "Ngoại quan — Cào xước; dính nhôm", dat: true },
+        { code: "machine_condition", muc: "Điều kiện máy", dat: false },
+      ] };
+      sb.tables.duc_ipqc_checkpoint = [current, previous].map(row => ({
+        ...row, checklist_json: row.checklist, anh_bang_chung_url: row.anh_bang_chung_urls,
+      }));
+      document.getElementById("done-tbody").innerHTML = sb.tables.duc_ipqc_checkpoint.map(row => doneRowHtml(mapIpqcDoneRow(row, {}))).join("");
     }, saved[1]);
     await page.locator("#done-tbody [data-qc-check]").first().click();
     const detail = page.locator("dialog[open]");
     for (const label of labels) await detail.getByText("Ngoại quan — " + label, { exact: true }).waitFor();
     assert.match(await detail.getByText("Ngoại quan — Dập vênh", { exact: true }).locator("..").textContent(), /Không đạt/);
     assert.equal(await detail.locator("[data-qc-photo]").count(), 1);
+    assert.equal(await detail.getByText("Điều kiện máy", { exact: true }).count(), 0);
     assert.equal(await detail.locator(".btk-grid-scroll").count(), 0);
+    assert.equal(await page.locator("#done-tbody tr").first().locator("td").nth(8).textContent(), "—");
+    assert.equal(await page.evaluate(() => tableReads.includes("ipqc_do_lan")), false);
     await detail.getByRole("button", { name: "Đóng", exact: true }).click();
     await page.locator("#done-tbody [data-qc-check]").last().click();
     await detail.getByText("Ngoại quan — Cào xước; dính nhôm", { exact: true }).waitFor();
+    assert.equal(await detail.getByText("Điều kiện máy", { exact: true }).count(), 2);
+    assert.equal(await page.locator("#done-tbody tr").last().locator("td").nth(8).textContent(), "NG");
     assert.equal(await detail.getByText("Ngoại quan — Dập vênh", { exact: true }).count(), 0);
+    await page.evaluate(warning => {
+      const [current, previous] = sb.tables.duc_ipqc_checkpoint;
+      const common = { ...current, ket_qua: "CANH_BAO", thoi_diem_kiem_thuc_te: new Date().toISOString() };
+      sessionStorage.setItem("approval-fixture", JSON.stringify([
+        { ...common, id_checkpoint: warning.id, ma_may: warning.machine, checklist_json: warning.p_checklist },
+        { ...common, id_checkpoint: previous.id_checkpoint, checklist_json: previous.checklist_json },
+      ]));
+    }, saved.find(s => s.p_ket_qua === "CANH_BAO"));
+    await page.goto(new URL(staging ? "/ipqc-approval" : "/ipqc-approval.html", site).href);
+    const recentWarning = page.locator('#warningInbox tr[data-checkpoint="VIS-2"] .w-fault [title]');
+    const legacyWarning = page.locator('#warningInbox tr[data-checkpoint="OLD"] .w-fault [title]');
+    await recentWarning.waitFor();
+    assert.match(await recentWarning.getAttribute("title"), /Dập vênh/);
+    assert.doesNotMatch(await recentWarning.getAttribute("title"), /Điều kiện máy/);
+    assert.match(await legacyWarning.getAttribute("title"), /Điều kiện máy: NG/);
     assert.deepEqual(errors, []);
-    console.log("PASS stamping/gate Chrome desktop and mobile: machine catalog and code fallback, 4 check types, OK/NG/warning, old drafts, DC A/CVT and saved QC Manager checklist");
+    console.log("PASS Chrome desktop and mobile: exactly 5 stamping/gate checks, no condition/CVT/reference lookups, 4 check types, OK/NG/warning, legacy drafts/history, and DC requirements");
   } finally {
     await browser.close();
   }
