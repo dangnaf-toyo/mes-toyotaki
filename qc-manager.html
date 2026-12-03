@@ -183,7 +183,8 @@ button.link-btn:hover{background:var(--bg-sunken);border-color:var(--accent);tex
 .hidden{display:none!important}
 </style>
 <link rel="stylesheet" href="shared/ncp-defect-images.css?v=T228">
-<link rel="stylesheet" href="shared/ncp-quality.css?v=20261202-entry">
+<link rel="stylesheet" href="shared/ncp-quality.css?v=20261202-forms">
+<link rel="stylesheet" href="shared/ncp-form-evidence.css?v=20261202-forms">
 </head>
 <body>
 <div class="app">
@@ -339,7 +340,8 @@ button.link-btn:hover{background:var(--bg-sunken);border-color:var(--accent);tex
           <label>Mô tả lỗi</label>
           <textarea id="ncp-mo-ta-loi"></textarea>
         </div>
-        <section id="ncp-new-images" aria-label="Hình ảnh lỗi"></section>
+        <section class="nfe-section" data-evidence-area><div id="ncp-new-form-evidence"></div>
+          <details id="ncp-old-photo-options"><summary>Ảnh lỗi và lịch sử cách ly</summary><section id="ncp-new-images" aria-label="Hình ảnh lỗi"></section></details></section>
         <div class="field-row">
           <label>Số lượng nghi vấn cần cách ly</label>
           <input type="number" id="ncp-so-luong" min="1" step="1">
@@ -1207,7 +1209,7 @@ async function submitNcpNewCase(){
   if (!p.nguoiDamNhiemDoiSach) return alert('Nhập người đảm nhiệm trả lời Nguyên nhân & Đối sách');
 
   let data;
-  try { data = await ncpNewImages.create('ng', {
+  try { data = await createIsolationWithEvidence('ng', {
     p_han_tra_loi_doi_sach: document.getElementById('ncp-han-tra-loi').value,
     p_id_checkpoint_goc: p.idCheckpoint, p_ma_may: p.maMay, p_ma_sp: p.maSp, p_ten_sp: p.tenSp, p_so_khuon: p.soKhuon,
     p_mo_ta_loi: p.moTaLoi, p_so_luong_nghi_van: p.soLuong, p_so_luong_ng_du_kien: p.soLuongNgDuKien,
@@ -1591,15 +1593,28 @@ document.getElementById('tab-btn-monitor').addEventListener('click', lamMoiBoard
 </script>
 <script>Qc02Data.attachEmployees(["ncp-nguoi-dam-nhiem","ncp-nguoi-dam-nhiem-doi-sach"]);</script>
 <script src="shared/ncp-defect-images.js?v=T228"></script>
-<script>const ncpNewImages=NcpDefectImages.mount(document.getElementById('ncp-new-images'));</script>
-<script src="shared/mes-ncp-source.js?v=20261202-entry"></script>
+<script src="shared/ncp-form-evidence.js?v=20261202-forms"></script>
+<script>
+const ncpNewImages = NcpDefectImages.mount(document.getElementById('ncp-new-images'));
+const newIsolationEvidence = document.getElementById('ncp-new-form-evidence');
+NcpFormEvidence.mount(document.getElementById('ncp-modal-new'));
+function resetIsolationEvidence(){ newIsolationEvidence.innerHTML = NcpFormEvidence.markup('defect',true); }
+async function createIsolationWithEvidence(mode,payload){
+  const result = await ncpNewImages.create(mode,payload);
+  if (!result?.id_ncp || !NcpFormEvidence.hasPending(newIsolationEvidence)) return result;
+  const attachments = await NcpFormEvidence.stage(newIsolationEvidence,'legacy/' + result.id_ncp);
+  NcpFormEvidence.finish(attachments);
+  return result;
+}
+</script>
+<script src="shared/mes-ncp-source.js?v=20261202-forms"></script>
 <link rel="stylesheet" href="shared/iqc-chemistry.css?v=T232">
 <script src="shared/iqc-material-catalog.js?v=iqc-catalog-1"></script>
 <script src="shared/iqc-chemistry.js?v=T232"></script>
 <script src="shared/iqc-chemical-standard.js?v=iqc-catalog-1"></script>
 <script src="shared/ncp-quality-metrics.js?v=20261202-ncp"></script>
 <script src="shared/ncp-quality-search.js?v=20261202-compact"></script>
-<script src="shared/ncp-quality.js?v=20261202-entry"></script>
+<script src="shared/ncp-quality.js?v=20261202-forms"></script>
 <script>/* ?tab=… mở thẳng tab; T136: bieudo / ngoqc đã chuyển sang bieu-do-chat-luong.html */(function(){var t=new URLSearchParams(location.search).get('tab');var moi={bieudo:'kiemsoat',ngoqc:'pchart'};if(moi[t]){location.replace('bieu-do-chat-luong.html?tab='+moi[t]);return;}if(t&&document.getElementById('tab-'+t))setTimeout(function(){switchTab(t);},0);})();</script>
 </body>
 </html>
