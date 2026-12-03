@@ -6,7 +6,7 @@ const ids = {
   handling:"10000000-0000-0000-0000-000000000003", outsider:"10000000-0000-0000-0000-000000000004",
 };
 const tables = new Set(["ncp_m_case","ncp_m_issue","ncp_m_event","ncp_m_settings","user_roles","cv_thong_bao","duc_ncp_theo_doi","master_products","quality_defect_catalog","duc_ipqc_checkpoint"]);
-const procedures = new Set(["ncp_m_manager","ncp_m_open_role","ncp_m_people","ncp_m_departments","ncp_m_create","ncp_m_update_case","ncp_m_write_issue","ncp_m_work","ncp_m_save_settings"]);
+const procedures = new Set(["ncp_m_manager","ncp_m_open_role","ncp_m_people","ncp_form_evidence","ncp_m_departments","ncp_m_create","ncp_m_update_case","ncp_m_write_issue","ncp_m_work","ncp_m_save_settings"]);
 const ident = key => {
   if (typeof key !== "string" || !/^[a-z_][a-z0-9_]*$/.test(key)) throw new Error("Invalid fixture field.");
   return '"' + key + '"';
@@ -17,6 +17,7 @@ async function fixture() {
   await db.exec(setup.replace(/\$\{ids\.(\w+)\}/g,(_,key)=>ids[key]));
   await db.exec(fs.readFileSync("supabase/migration_phase_ncp_multi_issue_staging.sql","utf8"));
   await db.exec(fs.readFileSync("supabase/migration_phase_ncp_entry_catalogs.sql","utf8"));
+  await db.exec(fs.readFileSync("supabase/migration_phase_ncp_form_evidence.sql","utf8"));
   await db.exec("alter table cv_thong_bao add column created_at timestamptz default now(); grant select on user_roles,cv_thong_bao to authenticated;");
   await db.exec("alter table cv_thong_bao enable row level security; create policy mine on cv_thong_bao for select to authenticated using (nguoi_nhan=auth.uid());");
   await db.exec(`
@@ -34,7 +35,6 @@ async function fixture() {
     insert into duc_ipqc_checkpoint values ('CP-LEGACY-25','2026-07-30T23:00:00Z');
     grant select on duc_ncp_theo_doi,duc_ipqc_checkpoint to authenticated;
   `);
-  const files = new Map();
   let queue = Promise.resolve();
   const bridge = async (uid,request) => {
     const work = async () => {
@@ -47,16 +47,23 @@ async function fixture() {
           const args = Object.entries(request.args || {});
           const params = args.map(([key,val]) => key === "p_issues" ? JSON.stringify(val) : val);
           const call = 'public.' + ident(request.name) + '(' + args.map(([key],i)=>ident(key)+' => $'+(i+1)).join(",") + ')';
-          const result = await db.query(request.name==="ncp_m_people" ? "select * from "+call : "select "+call+" as value",params);
-          return { data:request.name==="ncp_m_people" ? result.rows : result.rows[0].value,error:null };
+          const tabular = ["ncp_m_people","ncp_form_evidence"].includes(request.name);
+          const result = await db.query(tabular ? "select * from "+call : "select "+call+" as value",params);
+          return { data:tabular ? result.rows : result.rows[0].value,error:null };
         }
         if (request.kind === "storage") {
           const path = request.path;
-          const { rows } = await db.query("select ncp_m_file_access($1,$2) as ok",[path,request.op==="upload" ? "attach" : "read"]);
-          if (!rows[0].ok) throw new Error("Storage fixture access denied.");
-          if (request.op==="upload") files.set(path,true);
-          if (request.op==="list") return { data:[...files.keys()].filter(key=>key.startsWith(path+"/")).map(key=>({name:key.split("/")[1]})),error:null };
-          return { data:{ signedUrl:"https://mes.test/qa.png" },error:null };
+          const evidenceBucket = "ncp-issue-evidence";
+          if (request.op === "upload") {
+            await db.query("insert into storage.objects(name,bucket_id,owner_id) values($1,$2,$3)",[path,evidenceBucket,uid]);
+            return { data:{ path },error:null };
+          }
+          if (request.op === "remove") {
+            const {rows} = await db.query("delete from storage.objects where bucket_id=$1 and name=any($2::text[]) returning name",[evidenceBucket,path]);
+            return { data:rows,error:null };
+          }
+          const {rows} = await db.query("select name from storage.objects where bucket_id=$1 and name=$2",[evidenceBucket,path]);
+          return { data:rows.length ? { signedUrl:"https://mes.test/nfe-qa.png?file="+encodeURIComponent(path) } : null,error:null };
         }
         if (!tables.has(request.table)) return { data:request.single ? null : [],count:0,error:null };
         const args = request.filters.map(([,val])=>val);
@@ -125,7 +132,7 @@ function browserMock({ uid }) {
     },
     storage:{from(){return {
       upload(path){return send({kind:"storage",op:"upload",path});},
-      list(path){return send({kind:"storage",op:"list",path});},
+      remove(path){return send({kind:"storage",op:"remove",path});},
       createSignedUrl(path){return send({kind:"storage",op:"link",path});},
     };}},
   };

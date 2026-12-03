@@ -70,7 +70,7 @@ function attachmentsBackend(){
     jpeg=Buffer.from(images.jpeg,'base64');
     const file=(name,type='jpeg')=>({name,mimeType:'image/'+type,buffer:Buffer.from(images[type],'base64')});
     const upload=page.locator('#ncp-new-images input[type=file]'),thumbs=page.locator('#ncp-new-images .ncp-defect-thumb');
-    const open=async()=>{await page.evaluate(async()=>{state.machines=['DC6'];state.products=['MODEL-A'];state.productMap={'MODEL-A':'Model A'};await openNcpNewModal();});};
+    const open=async()=>{await page.evaluate(async()=>{state.machines=['DC6'];state.products=['MODEL-A'];state.productMap={'MODEL-A':'Model A'};await openNcpNewModal();document.getElementById('ncp-old-photo-options').open=true;});};
     const fill=async manual=>{
       if(manual){await page.locator('input[name=ncp-src][value=thu_cong]').check();await page.locator('#ncp-source-type').selectOption('department');await page.locator('#ncp-source-department').fill('Gia công');await page.locator('#ncp-source-product').fill('MODEL-A');await page.locator('#ncp-source-product').dispatchEvent('change');}
       else {await page.locator('#ncp-src-ng').selectOption('CP-A');await page.locator('#ncp-ma-may').evaluate(e=>e.value='DC6');await page.locator('#ncp-ma-sp').evaluate(e=>e.value='MODEL-A');await page.locator('#ncp-ten-sp').evaluate(e=>e.value='Model A');await page.locator('#ncp-so-khuon').evaluate(e=>e.value='M1');}
@@ -98,7 +98,7 @@ function attachmentsBackend(){
     }
     assert.equal(await page.evaluate(()=>sb.imageState.cases.length),3);console.log('PASS disallowed type, disguised script, oversized file rejected without changing case');
     await page.goto('https://mes.test/ncp-detail.html?id=NCP-2');
-    const section=page.locator('#ncp-case-images');await page.waitForFunction(()=>document.querySelectorAll('#ncp-case-images .ncp-defect-thumb').length===2);
+    const section=page.locator('#ncp-case-images');await section.evaluate(el=>el.closest('details').open=true);await page.waitForFunction(()=>document.querySelectorAll('#ncp-case-images .ncp-defect-thumb').length===2);
     assert.equal(await section.locator('img').evaluateAll(imgs=>imgs.every(i=>i.complete&&i.naturalWidth>0)),true);
     const before=await page.evaluate(()=>JSON.stringify(sb.imageState.cases[1]));
     await section.locator('input[type=file]').setInputFiles(file('after.jpg'));await page.waitForFunction(()=>document.querySelectorAll('#ncp-case-images .ncp-defect-thumb').length===3);
@@ -110,7 +110,7 @@ function attachmentsBackend(){
     await section.getByRole('button',{name:'Xóa ảnh',exact:true}).first().click();await page.waitForFunction(()=>document.querySelectorAll('#ncp-case-images .ncp-defect-thumb').length===2);
     await section.locator('summary').click();assert.match(await section.locator('details').textContent(),/Xóa/);assert.equal(await page.evaluate(()=>JSON.stringify(sb.imageState.cases[1])),before);
     await page.screenshot({path:'.review/ncp-images-detail.png',fullPage:true});
-    await page.reload();await page.waitForFunction(()=>document.querySelectorAll('#ncp-case-images .ncp-defect-thumb').length===2);
+    await page.reload();await section.evaluate(el=>el.closest('details').open=true);await page.waitForFunction(()=>document.querySelectorAll('#ncp-case-images .ncp-defect-thumb').length===2);
     assert.ok(await section.locator('img').evaluateAll(imgs=>imgs.every(i=>i.complete&&i.naturalWidth>0)));
     assert.equal(await page.locator('#btn-print').count(),1);assert.equal(await page.locator('#btn-save').count(),1);
     assert.equal(await page.locator('#ipqc-evidence img').count(),1);

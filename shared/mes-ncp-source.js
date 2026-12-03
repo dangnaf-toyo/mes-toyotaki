@@ -43,6 +43,7 @@ const MesNcpSource = (() => {
   openNcpNewModal = async () => {
     await previousOpen();
     requestId = crypto.randomUUID();
+    resetIsolationEvidence();
     await ncpNewImages.reset();
     el("ncp-source-type").value = "machine";
     for (const id of ["ncp-source-product", "ncp-source-department", "ncp-source-customer"]) el(id).value = "";
@@ -124,7 +125,7 @@ const MesNcpSource = (() => {
         throw Error("Chọn máy và số khuôn cho nguồn máy đúc");
       if (source() === "department" && !payload.department) throw Error("Nhập bộ phận/công đoạn phát sinh");
       if (source() === "customer" && !payload.customer) throw Error("Chọn khách hàng");
-      const response = { data: await ncpNewImages.create("source", payload) };
+      const response = { data: await createIsolationWithEvidence("source", payload) };
       if (response.error || response.data?.ok === false) throw Error(response.error?.message || response.data.error);
       closeNcpModal("ncp-modal-new");
       await loadNcpList();

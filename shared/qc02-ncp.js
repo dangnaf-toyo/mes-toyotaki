@@ -296,46 +296,62 @@ const Qc02Ncp = (() => {
     target.append(other);
     history(target, c.ghi_chu);
   }
-  function printable(c, checkpoint, evidence, images, responses, isolation = []) {
+  function printable(c, checkpoint, evidence, images, responses, isolation = [], files = []) {
     const old = document.getElementById("qc02-print");
     if (old) old.remove();
     const root = document.createElement("section");
     root.id = "qc02-print";
+    root.className = "nfe-report";
     root.append(text("h1", "TOYOTAKI — PHIẾU XỬ LÝ SẢN PHẨM KHÔNG PHÙ HỢP"));
     root.append(text("h2", c.id_ncp));
     const info = document.createElement("div");
     record(info, infoData(c, checkpoint));
     root.append(info);
-    root.append(text("h3", "Ảnh lỗi / bằng chứng kiểm tra"));
-    photos(root, evidence);
-    if (c.nguyen_nhan_phat_sinh) root.append(text("p", "Nguyên nhân phát sinh: " + c.nguyen_nhan_phat_sinh));
-    if (c.nguyen_nhan_luu_xuat) root.append(text("p", "Nguyên nhân lưu xuất: " + c.nguyen_nhan_luu_xuat));
-    for (const [key, title] of [
-      ["phat_sinh", "Ảnh nguyên nhân phát sinh"],
-      ["luu_xuat", "Ảnh nguyên nhân lưu xuất"],
+    const media = typeof NcpFormEvidence === "undefined" ? null : NcpFormEvidence;
+    const attachments = (target,scope) => {
+      if (!media) return;
+      const gallery = document.createElement("div");
+      gallery.className = "nfe-files";
+      gallery.innerHTML = media.gallery(files.filter(file => file.scope === scope),{printing:true});
+      target.append(gallery);
+    };
+    root.append(text("h3","Nội dung lỗi"));
+    photos(root,evidence);
+    attachments(root,"defect");
+    for (const [key,label,scope] of [
+      ["phat_sinh","Nguyên nhân phát sinh","occurrence"],["luu_xuat","Nguyên nhân lưu xuất","escape"],
     ]) {
-      root.append(text("h3", title));
-      photos(root, images[key]);
+      root.append(text("h3",label),text("p",c["nguyen_nhan_" + key] || "—"));
+      photos(root,images[key]);
+      attachments(root,scope);
     }
-    for (const [key, title] of Object.entries(dsLabels)) {
-      root.append(text("h3", title));
-      const list = responses[key] || [];
-      if (!list.length) root.append(text("p", "Chưa có đối sách."));
-      list.forEach((item) => {
-        const block = document.createElement("div");
-        block.className = "qc02-response";
-        Qc02View.table(
-          block,
-          ["Nội dung", "Người thực hiện", "Thời hạn", "Đánh giá"],
-          [[item.noi_dung, item.nguoi_thuc_hien, item.thoi_han ? fmt(String(item.thoi_han).slice(0, 10)) : "", item.danh_gia]],
-        );
-        photos(block, item.hinh_anh);
-        root.append(block);
-      });
+    root.append(text("h3","Đối sách"));
+    const table = document.createElement("table");
+    table.className = "nfe-table";
+    if (media) table.innerHTML = media.columns() + media.headings();
+    else table.innerHTML = "<thead><tr><th>Phân loại</th><th>Nội dung đối sách</th><th>Người thực hiện</th>" +
+      "<th>Thời hạn</th><th>Ảnh/File</th><th>Đánh giá</th></tr></thead>";
+    for (const [key,title] of Object.entries(dsLabels)) {
+      const body = table.createTBody();
+      const heading = body.insertRow();
+      heading.className = "nfe-group";
+      const label = text("th",title);
+      label.colSpan = 6;
+      heading.append(label);
+      for (const item of responses[key] || []) {
+        const row = body.insertRow();
+        for (const value of ["",item.noi_dung,item.nguoi_thuc_hien,item.thoi_han ? fmt(String(item.thoi_han).slice(0,10)) : ""])
+          row.insertCell().textContent = value || "—";
+        const gallery = row.insertCell();
+        photos(gallery,item.hinh_anh);
+        attachments(gallery,"action-" + item.id_doi_sach);
+        row.insertCell().textContent = item.danh_gia || "—";
+      }
     }
-    root.append(
-      text("p", "Xác nhận: " + (c.rc_nguoi_duyet || "Chưa xác nhận") + " · " + fmt(c.rc_thoi_diem_duyet)),
-    );
+    root.append(table,text("h3","Xác nhận hiệu quả"));
+    attachments(root,"effect");
+    root.append(text("h3","Phê duyệt"),
+      text("p",(c.rc_nguoi_duyet || "Chưa xác nhận") + " · " + fmt(c.rc_thoi_diem_duyet)));
     root.append(text("h3", "Bộ phận liên quan trả lời (viết tay)"));
     for (const [label, height] of [
       ["Nguyên nhân", "28mm"],
@@ -356,8 +372,8 @@ const Qc02Ncp = (() => {
     document.body.append(root);
     return root;
   }
-  async function print(c, checkpoint, evidence, images, responses, isolation = []) {
-    const root = printable(c, checkpoint, evidence, images, responses, isolation);
+  async function print(c, checkpoint, evidence, images, responses, isolation = [], files = []) {
+    const root = printable(c, checkpoint, evidence, images, responses, isolation, files);
     await Promise.all(
       [...root.querySelectorAll("img")].map((img) =>
         img.complete

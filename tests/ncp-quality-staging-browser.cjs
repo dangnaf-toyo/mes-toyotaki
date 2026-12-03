@@ -9,7 +9,8 @@ const offline = !profilePath;
 const origin = offline ? "https://mes.test" : "https://mes-toyotaki.dangnaf.workers.dev";
 const stageRef = "jcjbleugnclzsghfpmvk";
 const appUrl = origin + "/qc-manager?tab=ncp";
-const screenshots = process.env.MES_NCP_SCREENSHOTS || ".review/ncp-entry-ux";
+const screenshots = process.env.MES_NCP_SCREENSHOTS || ".review/ncp-standard-forms";
+let samplePhoto;
 let db, accounts;
 
 async function choose(root,group,uid) {
@@ -17,6 +18,15 @@ async function choose(root,group,uid) {
   await picker.locator("[data-open-picker]").click();
   await picker.locator('[data-pick="' + uid + '"]').click();
   assert.equal(await picker.locator(".nqm-pick-menu").isVisible(),false);
+}
+async function transfer(locator,kind,files) {
+  await locator.evaluate((node,{kind,files}) => {
+    const data = new DataTransfer();
+    for (const {name,type,bytes} of files) data.items.add(new File([Uint8Array.from(bytes)],name,{type}));
+    const event = kind === "paste" ? new ClipboardEvent("paste",{bubbles:true,cancelable:true,clipboardData:data}) :
+      new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:data});
+    node.dispatchEvent(event);
+  },{kind,files:files.map(f=>({name:f.name,type:f.type,bytes:[...f.buffer]}))});
 }
 async function browserPage(browser,account,mobile = false) {
   const context = await browser.newContext({ viewport: mobile ? { width:430,height:920 } : { width:1440,height:1000 } });
@@ -37,6 +47,7 @@ async function browserPage(browser,account,mobile = false) {
       if (url.origin!==origin || ["/shared/supabase-client.js","/shared/navbar.js"].includes(url.pathname)) {
         return route.fulfill({body:"",contentType:"application/javascript"});
       }
+      if (url.pathname === "/nfe-qa.png" && samplePhoto) return route.fulfill({body:samplePhoto,contentType:"image/png"});
       const relative = url.pathname === "/qc-manager" ? "/qc-manager.html" : url.pathname;
       const file = path.resolve("." + decodeURIComponent(relative));
       if (!file.startsWith(process.cwd()+path.sep) || !fs.existsSync(file)) return route.fulfill({status:404});
@@ -149,7 +160,22 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
       g.fillStyle="#edf1f5";g.fillRect(0,0,110,70);g.fillStyle="#345";g.fillText("NCP QA",30,40);
       return c.toDataURL("image/png").split(",")[1];
     });
-    await first.locator("[data-files]").setInputFiles({name:"qa.png",mimeType:"image/png",buffer:Buffer.from(image,"base64")});
+    samplePhoto = Buffer.from(image,"base64");
+    const file = (name="qa.png") => ({name,type:"image/png",buffer:samplePhoto});
+    const pdf = name => ({name,type:"application/pdf",buffer:Buffer.from("%PDF-1.7\n% TEST QA\n%%EOF")});
+    if (offline) {
+      await qc.context().grantPermissions(["clipboard-read","clipboard-write"],{origin});
+      await qc.evaluate(bytes => navigator.clipboard.write([new ClipboardItem({"image/png":new Blob([Uint8Array.from(bytes)],{type:"image/png"})})]),[...samplePhoto]);
+      await first.locator('[name="description"]').focus();
+      await qc.keyboard.press("Control+V");
+    } else await transfer(first.locator('[name="description"]'),"paste",[file()]);
+    const defectFiles = first.locator('[data-form-evidence="defect"]');
+    await defectFiles.locator("img").waitFor();
+    assert.equal(await defectFiles.locator("img").count(),1);
+    assert.equal(await defectFiles.locator("input[capture=environment]").count(),1);
+    await defectFiles.locator("[data-ef-preview]").click();
+    await qc.locator(".nfe-preview img").waitFor();
+    await qc.locator(".nfe-preview").getByRole("button",{name:"Đóng",exact:true}).click();
     await form.getByRole("button",{name:"+ Thêm vấn đề",exact:true}).click();
     assert.equal(await first.getAttribute("open"),null);
     assert.match(await first.locator("[data-issue-preview]").textContent(),/IPQC.*Đóng gói|Đóng gói.*IPQC/);
@@ -217,9 +243,9 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     assert.equal(await edit.locator('[name="other_title"]').inputValue(),"Bao bì thiếu nhãn");
     await edit.locator('[name="description"]').fill("Mô tả bổ sung giữ nguyên tên lỗi lịch sử");
     await edit.getByRole("button",{name:"Lưu cập nhật"}).click();
-    await firstIssue(qc).locator("dd",{hasText:"Mô tả bổ sung giữ nguyên tên lỗi lịch sử"}).waitFor();
+    await firstIssue(qc).locator("p",{hasText:"Mô tả bổ sung giữ nguyên tên lỗi lịch sử"}).waitFor();
     await qc.goto(appUrl + "&ncp_case=" + ticket.id + "&ncp_issue=" + ticket.issues[0].id);
-    await firstIssue(qc).locator("dd",{hasText:"Mô tả bổ sung giữ nguyên tên lỗi lịch sử"}).waitFor();
+    await firstIssue(qc).locator("p",{hasText:"Mô tả bổ sung giữ nguyên tên lỗi lịch sử"}).waitFor();
     await firstIssue(qc).locator("[data-evidence] a").waitFor();
     const responder = await browserPage(browser,accounts.responder,true);
     await responder.getByRole("button",{name:/Đối sách của tôi/}).click();
@@ -232,9 +258,36 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     const response = work.locator("[data-response]");
     await response.locator('[name="root_occurrence"]').fill("Thiếu bước kiểm nhãn trong hướng dẫn đóng gói");
     await response.locator('[name="root_escape"]').fill("Chưa xác nhận nhãn trước xuất hàng");
-    await response.locator('[data-action-group="ps_tam_thoi"] [name="content"]').first().fill("Bổ sung nhãn trước bàn giao");
+    const group = response.locator('[data-action-group="ps_tam_thoi"]');
+    assert.deepEqual(await response.locator("thead th").allTextContents(),
+      ["Phân loại","Nội dung đối sách","Người thực hiện","Thời hạn","Ảnh/File","Đánh giá"]);
+    assert.equal(await response.locator("[data-action-group]").count(),4);
+    await group.locator('[name="content"]').first().fill("Bổ sung nhãn trước bàn giao");
+    await transfer(response.locator('[name="root_occurrence"]'),"paste",[file("nguyen-nhan.png")]);
+    const firstRow = group.locator("[data-action-row]").first();
+    await transfer(firstRow.locator("[data-form-evidence]"),"drop",[file("doi-sach-a.png"),pdf("doi-sach-a.pdf")]);
+    await group.getByRole("button",{name:"+ Dòng đối sách",exact:true}).click();
+    const otherRow = group.locator("[data-action-row]").last();
+    await otherRow.locator('[name="content"]').fill("Đối chiếu lô mẫu");
+    await otherRow.locator("[data-ef-input]").setInputFiles({name:"doi-sach-b.pdf",mimeType:"application/pdf",buffer:pdf("doi-sach-b.pdf").buffer});
+    assert.equal(await firstRow.locator(".nfe-file").count(),2);
+    assert.equal(await otherRow.locator(".nfe-file").count(),1);
     await response.getByRole("button",{name:"Lưu nháp",exact:true}).click();
     await response.locator('[name="root_occurrence"]').waitFor();
+    await firstRow.getByRole("link",{name:"doi-sach-a.pdf",exact:true}).waitFor();
+    await otherRow.getByRole("link",{name:"doi-sach-b.pdf",exact:true}).waitFor();
+    assert.equal(await firstRow.getByRole("link",{name:"doi-sach-b.pdf",exact:true}).count(),0);
+    const replacePicker = responder.waitForEvent("filechooser");
+    await firstRow.locator(".nfe-file").filter({hasText:"doi-sach-a.pdf"}).getByRole("button",{name:"Thay",exact:true}).click();
+    await (await replacePicker).setFiles({name:"doi-sach-a-thay.pdf",mimeType:"application/pdf",buffer:pdf("doi-sach-a-thay.pdf").buffer});
+    await response.getByRole("button",{name:"Lưu nháp",exact:true}).click();
+    await firstRow.getByRole("link",{name:"doi-sach-a-thay.pdf",exact:true}).waitFor();
+    await responder.setViewportSize({width:1440,height:1000});
+    await firstRow.locator(".nfe-file img").evaluate(img=>img.decode().catch(()=>{}));
+    await response.locator(".nfe-table-wrap").screenshot({path:path.join(screenshots,"02-bang-doi-sach.png")});
+    await responder.setViewportSize({width:430,height:920});
+    assert.ok(await response.locator(".nfe-table-wrap").evaluate(node=>node.scrollWidth>node.clientWidth));
+    assert.ok(await responder.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await capture(responder,"02-tra-loi-doi-sach");
     await response.getByRole("button",{name:"Gửi duyệt",exact:true}).click();
     await work.locator("summary").first().getByText("Chờ duyệt",{exact:true}).waitFor();
@@ -256,9 +309,34 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
     await openIssue(firstIssue(handler));
     await firstIssue(handler).getByRole("button",{name:"Bắt đầu thực hiện",exact:true}).click();
     await firstIssue(handler).locator("summary").first().getByText("Đang thực hiện",{exact:true}).waitFor();
-    await firstIssue(handler).locator('[data-work] [name="note"]').fill("Đã xác nhận đủ nhãn và hướng dẫn QC");
+    const effectNote = firstIssue(handler).locator('[data-work] [name="note"]');
+    await effectNote.fill("Đã xác nhận đủ nhãn và hướng dẫn QC");
+    await transfer(effectNote,"paste",[file("xac-nhan.png")]);
+    await firstIssue(handler).locator('[data-form-evidence="effect"] img').waitFor();
+    await effectNote.locator("xpath=ancestor::section[1]").screenshot({path:path.join(screenshots,"07-xac-nhan-hieu-qua.png")});
     await firstIssue(handler).getByRole("button",{name:"Xác nhận hoàn thành",exact:true}).click();
     await firstIssue(handler).locator("summary").first().getByText("Hoàn thành",{exact:true}).waitFor();
+    await firstIssue(handler).locator('[data-form-evidence="effect"] img').waitFor();
+    assert.equal(await firstIssue(handler).locator('[data-form-evidence="effect"] [data-ef-remove]').count(),0);
+    await openQc();
+    await firstIssue(qc).locator('[data-form-evidence="effect"] img').waitFor();
+    if (offline) {
+      const popupPromise = qc.waitForEvent("popup");
+      await qc.getByRole("button",{name:"In báo cáo",exact:true}).click();
+      const report = await popupPromise;
+      report.setDefaultTimeout(15000);
+      await report.getByRole("heading",{name:"Xác nhận hiệu quả",exact:true}).first().waitFor();
+      await report.evaluate(()=>{window.print=()=>{document.documentElement.dataset.printTest="ok";};});
+      await report.getByRole("button",{name:"In báo cáo",exact:true}).click();
+      await report.waitForFunction(()=>document.documentElement.dataset.printTest==="ok",null,{timeout:15000});
+      await report.emulateMedia({media:"print"});
+      await report.waitForFunction(()=>getComputedStyle(document.querySelector(".nfe-table")).borderCollapse==="collapse",null,{timeout:15000});
+      await report.waitForFunction(()=>[...document.querySelectorAll(".nfe-file img")].some(img=>img.naturalWidth>0),null,{timeout:10000});
+      assert.equal(await report.getByRole("columnheader",{name:"Ảnh/File",exact:true}).count(),2);
+      assert.ok(await report.getByRole("link",{name:"doi-sach-a-thay.pdf",exact:true}).count());
+      await capture(report,"08-in-bao-cao");
+      await report.close();
+    }
     await pendingIssue(handler).locator("summary").first().getByText("Chưa trả lời",{exact:true}).waitFor();
     await qc.goto(appUrl);
     await qc.getByRole("button",{name:"Danh sách phiếu",exact:true}).click();

@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const { PGlite } = require(process.env.MES_PGLITE_PATH || "@electric-sql/pglite");
 const schema = fs.readFileSync("supabase/migration_phase_ncp_multi_issue_staging.sql","utf8");
 const catalogMigration = fs.readFileSync("supabase/migration_phase_ncp_entry_catalogs.sql","utf8");
+const evidenceMigration = fs.readFileSync("supabase/migration_phase_ncp_form_evidence.sql","utf8");
 const ids = {
   qc:"10000000-0000-0000-0000-000000000001", named:"10000000-0000-0000-0000-000000000002",
   handling:"10000000-0000-0000-0000-000000000003", outsider:"10000000-0000-0000-0000-000000000004",
@@ -35,9 +36,11 @@ const ids = {
          when 'Bavia - Đánh bóng' then array['Bavia','Đánh bóng']
          when 'Gia công - Sơn' then array['Gia Công','Cắt viền','Đánh bóng Kẽm','Sơn']
          when 'QC' then array['QC','IQC','IPQC','OQC'] else array[unit] end $$;
-      create table duc_ncp(id_ncp text primary key,trang_thai text);
+      create table duc_ncp(id_ncp text primary key,trang_thai text,rc_trang_thai_duyet text);
+      insert into duc_ncp values ('LEGACY-1','dang_loc','nhap');
       create function has_role(variadic names text[]) returns boolean language sql stable as
         $$ select exists(select 1 from user_roles where user_id=auth.uid() and role=any(names)) $$;
+      create function ncp_anh_duoc_sua(text) returns boolean language sql as $$ select has_role('qc_manager') $$;
       create function duc_ten_nguoi_hien_tai(text) returns text language sql stable as
         $$ select full_name from user_roles where user_id=auth.uid() $$;
       create table cv_thong_bao(id bigint generated always as identity, nguoi_nhan uuid, loai text,
@@ -52,7 +55,10 @@ const ids = {
         $$ update cv_thong_bao set da_xu_ly=true where can_xu_ly and
           left(khoa,length(p_prefix))=p_prefix and khoa is distinct from p_keep $$;
       create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
-      create table storage.objects(name text,bucket_id text,owner uuid); alter table storage.objects enable row level security;
+      create table storage.objects(name text primary key,bucket_id text,owner uuid,owner_id text,created_at timestamptz default clock_timestamp());
+      alter table storage.objects enable row level security;
+      grant usage on schema storage to authenticated;
+      grant select,insert,delete on storage.objects to authenticated;
       create table cron.jobs(jobid serial, name text, schedule text, command text);
       create view cron.job as select jobid, name as jobname from cron.jobs;
       create function cron.unschedule(int) returns boolean language sql as $$ delete from cron.jobs where jobid=$1 returning true $$;
@@ -67,6 +73,8 @@ const ids = {
     await db.exec(schema); // Bản đã phát hành chạy lại được.
     await db.exec(catalogMigration);
     await db.exec(catalogMigration);
+    await db.exec(evidenceMigration);
+    await db.exec(evidenceMigration);
     assert.equal((await db.query("select count(*)::int n from cron.jobs where name='ncp_m_nhac_han'")).rows[0].n,1);
     const run = async (sql,params=[]) => (await db.query(sql,params)).rows;
     const be = async uid => {
@@ -108,12 +116,31 @@ const ids = {
     assert.equal((await run("select ncp_m_file_access($1,'attach') ok",[a.id+"/test.pdf"]))[0].ok,true);
     assert.equal((await run("select ncp_m_file_access($1,'read') ok",[b.id+"/test.pdf"]))[0].ok,false);
     await assert.rejects(()=>run("select ncp_m_work($1,1,'approve','{}')",[a.id]),/quyền/);
+    const rowId = "10000000-0000-0000-0000-000000000099";
+    const relatedPath = a.id + "/action-" + rowId + "--response.pdf";
+    const causePath = a.id + "/occurrence--cause.png";
+    const addObject = (path,owner) => run("insert into storage.objects(name,bucket_id,owner_id) values($1,$2,$3)",[path,"ncp-issue-evidence",owner]);
+    const visibleObjects = folder => run("select * from ncp_form_evidence($1)",[folder]);
+    await addObject(relatedPath,ids.named);
+    await addObject(causePath,ids.named);
+    assert.equal((await visibleObjects(a.id)).length,2);
+    await be(ids.outsider);
+    assert.equal((await visibleObjects(a.id)).length,0);
+    await assert.rejects(() => addObject(a.id + "/escape--bad.pdf",ids.outsider),/row-level security/);
+    await be(ids.handling);
+    await assert.rejects(() => addObject(a.id + "/occurrence--bad.pdf",ids.handling),/row-level security/);
+    assert.deepEqual((await visibleObjects(a.id)).map(row => row.can_delete),[false,false]);
+    await be(ids.named);
+    assert.ok((await visibleObjects(a.id)).every(row => row.can_delete));
     const answer = { root_occurrence:"Nguyên nhân A",root_escape:"Nguyên nhân lọt",
-      actions:{ps_tam_thoi:[{content:"Bổ sung nhãn",owners:[ids.handling],evaluation:"Theo dõi 2 ca"}]} };
+      actions:{ps_tam_thoi:[{row_id:rowId,content:"Bổ sung nhãn",owners:[ids.handling],evaluation:"Theo dõi 2 ca"}]} };
     const action = async (version,name,payload={}) => (await run("select ncp_m_work($1,$2,$3,$4) n",[a.id,version,name,payload]))[0].n;
     assert.equal(await action(1,"draft",answer),2);
+    await assert.rejects(() => action(2,"draft",{...answer,actions:{ps_tam_thoi:[]}}),/Xóa minh chứng/);
+    await assert.rejects(() => action(2,"draft",{...answer,actions:{ps_tam_thoi:[answer.actions.ps_tam_thoi[0],answer.actions.ps_tam_thoi[0]]}}),/bị trùng/);
     await assert.rejects(()=>action(1,"submit",answer),/Tải lại/);
     assert.equal(await action(2,"submit",answer),3);
+    assert.ok((await visibleObjects(a.id)).every(row => !row.can_delete));
     await be("");
     assert.equal((await run("select count(*)::int n from cv_thong_bao where not da_xu_ly and khoa like 'ncp-m:%:reply:%'"))[0].n,0);
     await be(ids.qc);
@@ -125,11 +152,16 @@ const ids = {
     await be(ids.named);
     await assert.rejects(()=>action(6,"close",{note:"đã xử lý"}),/quyền/);
     await be(ids.handling);
+    await addObject(a.id + "/effect--ket-qua.pdf",ids.handling);
     assert.equal(await action(6,"start"),7);
     assert.equal(await action(7,"close",{note:"Đã kiểm chứng"}),8);
     assert.equal((await run("select status from ncp_m_issue where id=$1",[b.id]))[0].status,"draft");
     await be(ids.qc);
     assert.equal(await action(8,"reopen",{note:"Tái phát"}),9);
+    assert.equal((await run("delete from storage.objects where name=$1 returning name",[relatedPath])).length,0);
+    assert.equal((await run("select count(*)::int n from storage.objects where name=$1",[relatedPath]))[0].n,1);
+    await addObject("legacy/LEGACY-1/occurrence--anh.png",ids.qc);
+    assert.equal((await visibleObjects("legacy/LEGACY-1")).length,1);
     assert.deepEqual((await run("select action from ncp_m_event where issue_id=$1 order by id",[a.id])).map(e=>e.action),
       ["opened","draft","submit","return","submit","approve","start","close","reopen"]);
     await be("");
@@ -169,7 +201,7 @@ const ids = {
     const count = (await run("select count(*)::int as n from ncp_m_issue"))[0].n;
     await db.exec(catalogMigration);
     assert.equal((await run("select count(*)::int as n from ncp_m_issue"))[0].n,count);
-    console.log("PASS NCP PostgreSQL: transaction and retry, assignments, RLS and photo scope, optional quantities, approvals, history, cron and reminder deduplication.");
+    console.log("PASS NCP PostgreSQL: transaction and retry, assignments, RLS and photo scope, optional quantities, scoped evidence and deletion policies, approvals, history, cron and reminder deduplication.");
   } finally {
     await db.close();
   }
