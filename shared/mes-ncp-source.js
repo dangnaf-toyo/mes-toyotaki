@@ -43,6 +43,7 @@ const MesNcpSource = (() => {
   openNcpNewModal = async () => {
     await previousOpen();
     requestId = crypto.randomUUID();
+    resetIsolationEvidence();
     await ncpNewImages.reset();
     el("ncp-source-type").value = "machine";
     for (const id of ["ncp-source-product", "ncp-source-department", "ncp-source-customer"]) el(id).value = "";
@@ -124,7 +125,7 @@ const MesNcpSource = (() => {
         throw Error("Chọn máy và số khuôn cho nguồn máy đúc");
       if (source() === "department" && !payload.department) throw Error("Nhập bộ phận/công đoạn phát sinh");
       if (source() === "customer" && !payload.customer) throw Error("Chọn khách hàng");
-      const response = { data: await ncpNewImages.create("source", payload) };
+      const response = { data: await createIsolationWithEvidence("source", payload) };
       if (response.error || response.data?.ok === false) throw Error(response.error?.message || response.data.error);
       closeNcpModal("ncp-modal-new");
       await loadNcpList();
@@ -134,57 +135,4 @@ const MesNcpSource = (() => {
       busy = false;
     }
   };
-  const filter = document.createElement("div");
-  filter.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin:8px 0";
-  filter.innerHTML =
-    '<label>Lọc nguồn <select id="ncp-source-filter"><option value="">Tất cả</option><option value="machine">Máy đúc/IPQC</option><option value="department">Công đoạn/bộ phận</option><option value="customer">Khách hàng</option><option value="unknown">Chưa ghi nhận</option></select></label><label>Lọc bộ phận <input id="ncp-department-filter"></label>';
-  el("ncp-legacy").querySelector(".ncp-han-loc").after(filter);
-  for (const id of ["ncp-source-filter", "ncp-department-filter"])
-    el(id).addEventListener("input", () => renderNcpList());
-  const type = (c) => c.source_type || (c.ma_may ? "machine" : "unknown");
-  const labels = {
-    machine: "Máy đúc/IPQC",
-    department: "Công đoạn/bộ phận",
-    customer: "Khách hàng",
-    unknown: "Chưa ghi nhận",
-  };
-  const previousRender = renderNcpList;
-  renderNcpList = () => {
-    const all = state.ncpList;
-    state.ncpList = all.filter(
-      (c) =>
-        (!el("ncp-source-filter").value || type(c) === el("ncp-source-filter").value) &&
-        (!el("ncp-department-filter").value ||
-          String(c.source_department || "")
-            .toLowerCase()
-            .includes(el("ncp-department-filter").value.toLowerCase())),
-    );
-    try {
-      previousRender();
-      for (const id of ["ncp-open-tbody", "ncp-closed-tbody"]) {
-        const body = el(id),
-          head = body.closest("table").querySelector("thead tr");
-        if (!head.querySelector("[data-source-head]")) {
-          const th = document.createElement("th");
-          th.dataset.sourceHead = "";
-          th.textContent = "Nguồn / bộ phận / khách hàng";
-          head.append(th);
-        }
-        for (const row of body.children) {
-          const link = row.querySelector('a[href*="ncp-detail.html?id="]');
-          if (!link) continue;
-          const c = state.ncpList.find((c) => c.id_ncp === new URL(link.href).searchParams.get("id"));
-          if (!c) continue;
-          const cell = document.createElement("td");
-          cell.textContent = [labels[type(c)], c.source_department, c.source_customer_code, c.source_customer_name]
-            .filter(Boolean)
-            .join(" · ");
-          row.append(cell);
-        }
-      }
-    } finally {
-      state.ncpList = all;
-    }
-  };
-  return { display };
 })();
