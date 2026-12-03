@@ -1102,8 +1102,18 @@ let planSel = {}, planR = [];
 function planRows() {
   const K = ((D && D.kh) || []).filter(k => Number(k.kh_ngay) > 0);
   const trong = MAY().filter(m => !m.tram);
-  return K.map(k => ({ k, may: trong.filter(m => (m.ma_sp_dung || []).includes(k.ma_sp)),
-    dangChay: MAY().filter(m => m.tram && m.tram.ma_sp === k.ma_sp).map(m => m.ma_may) }));
+  // T435: dây chuyền (bật) chạy mã này → 1 ô chọn = máy cuối (máy chủ tự mở các máy giữa), máy trong dây chuyền không hiện rời
+  const DC = ((D && D.day_chuyen) || []).filter(c => c.bat && (c.ds_may || []).length > 1);
+  return K.map(k => {
+    const dcs = DC.filter(c => {
+      const cuoi = MAY().find(m => m.ma_may === c.ds_may[c.ds_may.length - 1]);
+      return cuoi && ((c.ds_ma_sp || []).length ? c.ds_ma_sp.includes(k.ma_sp) : (cuoi.ma_sp_dung || []).includes(k.ma_sp));
+    });
+    const trongDc = new Set(dcs.flatMap(c => c.ds_may));
+    const may = dcs.map(c => trong.find(m => m.ma_may === c.ds_may[c.ds_may.length - 1]) && { ma_may: c.ds_may[c.ds_may.length - 1], dc: c }).filter(Boolean)
+      .concat(trong.filter(m => !trongDc.has(m.ma_may) && (m.ma_sp_dung || []).includes(k.ma_sp)));
+    return { k, may, dangChay: MAY().filter(m => m.tram && m.tram.ma_sp === k.ma_sp).map(m => m.ma_may) };
+  });
 }
 function planCount() {
   const n = Object.values(planSel).reduce((s, x) => s + x.size, 0);
@@ -1119,7 +1129,7 @@ function renderPlan() {
   $('#plSub').textContent = $('#fCa').value + ' · ' + dmy($('#fNgay').value);
   $('#plRows').innerHTML = R.length ? R.map((r, i) => {
     const k = r.k, khCa = Math.round(Number(k.kh_ngay) / 2);
-    const chips = r.may.length ? r.may.map(m => '<label style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:6px;padding:3px 7px;margin:2px;font-size:12px;font-weight:600;cursor:pointer"><input type="checkbox" data-pm="' + i + '" value="' + esc(m.ma_may) + '">' + esc(m.ma_may) + '</label>').join('')
+    const chips = r.may.length ? r.may.map(m => '<label style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:6px;padding:3px 7px;margin:2px;font-size:12px;font-weight:600;cursor:pointer"><input type="checkbox" data-pm="' + i + '" value="' + esc(m.ma_may) + '">' + (m.dc ? '⛓ ' + esc(m.dc.ten) + ' <span style="font-weight:500;color:var(--text-muted)">(' + esc(m.dc.ds_may.join(' → ')) + ')</span>' : esc(m.ma_may)) + '</label>').join('')
       : '<span style="color:var(--alarm-fg);font-size:12px;font-weight:600">' + (Number(k.so_may_lam_duoc) ? 'Không còn máy trống làm được mã này' : 'Chưa khai máy nào làm được mã này (Quản lý danh mục → Máy-Line)') + '</span>';
     return '<tr><td style="min-width:150px"><b class="mono" style="white-space:nowrap">' + esc(k.ma_sp) + '</b><div style="font-size:11px;color:var(--text-muted)">' + esc(k.ten_sp || '') + (r.dangChay.length ? ' · đang chạy ' + esc(r.dangChay.join(', ')) : '') + '</div></td>' +
       '<td class="n">' + fmt(k.kh_ngay) + '</td>' +
@@ -1157,12 +1167,16 @@ $('#plSave').onclick = async () => {
   });
   if (!viec.length) { $('#plErr').textContent = 'Chưa chọn máy nào.'; return; }
   $('#plSave').disabled = true;
-  const loi = [];
+  const loi = [], canhBao = [];
   for (const v of viec) {
-    try { await rpc('gc_may_luu', { p_ngay: $('#fNgay').value, p_ca: $('#fCa').value, p_ma_may: v.ma, p_ma_sp: v.sp, p_kh_ca: v.kh, p_nguoi: v.nguoi }); }
+    try {
+      const r = await rpc('gc_may_luu', { p_ngay: $('#fNgay').value, p_ca: $('#fCa').value, p_ma_may: v.ma, p_ma_sp: v.sp, p_kh_ca: v.kh, p_nguoi: v.nguoi });
+      if (r && r.canh_bao && r.canh_bao.length) canhBao.push('Dây chuyền ' + r.day_chuyen + ': ' + r.canh_bao.join('; '));
+    }
     catch (e) { loi.push(v.ma + ': ' + errText(e)); }
   }
   $('#plSave').disabled = false;
+  if (canhBao.length && window.mesBaoLoi) mesBaoLoi(canhBao.join('\n'));
   await taiLai();
   if (loi.length) { planR = renderPlan(); $('#plErr').textContent = 'Đã mở ' + (viec.length - loi.length) + '/' + viec.length + ' máy. Lỗi: ' + loi.join(' · '); return; }
   $('#planModal').hidden = true;
