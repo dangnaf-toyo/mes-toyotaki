@@ -15,9 +15,12 @@ const NcpQuality = (() => {
   const tabs = { dashboard:"Dashboard NCP", list:"Danh sách phiếu", create:"Mở phiếu mới", mine:"Đối sách của tôi" };
   const pageSize = 10;
   const state = { tab:"dashboard", page:0, manager:false, canOpen:false, people:[], cases:[], issues:[], events:[],
-    products:[], departments:[], defects:[], legacy:[], filters:{}, listFilters:{}, dashboardFilters:{}, month:m.date(new Date()).slice(0,7), query:"", matchedQuery:search.query(""),
+    products:[], departments:[], defects:[], legacy:[], legacyStatus:"loading", filters:{}, listFilters:{}, dashboardFilters:{}, month:m.date(new Date()).slice(0,7), query:"", matchedQuery:search.query(""),
     drill:null, detail:null };
   const issuesByCase = new Map();
+  const peopleById = new Map();
+  const casesById = new Map();
+  let legacyRows = [];
   const productByCode = new Map();
   const modelAliases = new Map();
   let host, body, dialog, mountPromise, uid, loadingDetail = 0, lockedForm, searchTimer;
@@ -26,9 +29,9 @@ const NcpQuality = (() => {
   const showTime = value => value ? new Date(value).toLocaleString("vi-VN", { timeZone:"Asia/Ho_Chi_Minh", hour12:false }) : "—";
   const today = () => m.date(new Date());
   const name = person => [person.code, person.name].filter(Boolean).join(" · ");
-  const personName = id => state.people.find(p => p.uid === id)?.name || "Tài khoản MES";
+  const personName = id => peopleById.get(id)?.name || "Tài khoản MES";
   const personLabel = id => {
-    const person = state.people.find(p => p.uid === id);
+    const person = peopleById.get(id);
     return person ? name(person) : "Tài khoản MES";
   };
   const normalize = search.normalize;
@@ -97,12 +100,24 @@ const NcpQuality = (() => {
     '<input name="' + key + '" type="' + type + '" value="' + esc(value) + '" ' + extras + '></label>';
   const area = (key,label,value,attributes = "") => '<label>' + esc(label) + '<textarea name="' + key +
     '" rows="2" ' + attributes + '>' + esc(value) + '</textarea></label>';
-  const marker = (label,tone = "blue") => '<span class="nqm-chip" data-tone="' + tone + '">' + esc(label) + '</span>';
-  const statusChip = status => marker(statuses[status] || status, status === "closed" ? "green" :
-    status === "returned" ? "orange" : status === "cancelled" ? "gray" : "blue");
+  const marker = (label,tone = "blue") => '<span class="nqm-chip" data-tone="' + tone + '" title="' + esc(label) + '">' + esc(label) + '</span>';
+  const statusTones = { draft:"gray",returned:"orange",review:"orange",approved:"orange",implementing:"blue",closed:"green",cancelled:"gray" };
+  const legacyTones = { da_cach_ly:"orange",dang_loc:"blue",cho_quyet_dinh:"orange",dang_sua:"blue",cho_duyet_phe:"orange",dong:"green" };
+  const statusChip = status => marker(statuses[status] || status,statusTones[status] || "blue");
+  function caseBadge(ticket,all) {
+    if (ticket.legacy) {
+      const status = ticket.legacyStatus;
+      return marker(NCP_TRANG_THAI_LABEL[status] || statuses[all[0].status],legacyTones[status] || "gray") +
+        (ticket.legacyApproval === "cho_duyet" && status !== "cho_duyet_phe" ? textLine("Chờ duyệt đối sách","nqm-muted") : "");
+    }
+    const active = uniq(all.filter(i => !m.terminal(i.status)).map(i => i.status));
+    return statusChip(active.length === 1 ? active[0] : caseStatus(all)) +
+      (active.length > 1 && active.includes("review") ? textLine("Có vấn đề chờ duyệt","nqm-muted") : "");
+  }
+  const deadlineTone = key => key === "overdue" ? "red" : key === "soon" ? "orange" : "gray";
   const dueChip = issue => {
-    const key = m.deadline(issue,today());
-    return key ? marker(dueLabels[key],key === "overdue" ? "red" : key === "soon" ? "orange" : "gray") : "";
+    const key = issue.legacyDeadline ? legacyDeadlineKey(issue.legacyDeadline) : m.deadline(issue,today());
+    return key && key !== "none" ? marker(dueLabels[key],deadlineTone(key)) : "";
   };
 
   const peopleChoices = () => state.people.map(p => [p.uid,name(p)]);
@@ -148,7 +163,7 @@ const NcpQuality = (() => {
     input.focus();
   }
   const field = (root,key) => root.querySelector('[name="' + key + '"]')?.value.trim() || "";
-  const caseOf = issue => state.cases.find(c => c.id === issue.case_id) || {};
+  const caseOf = issue => casesById.get(issue.case_id) || {};
   const actionOwners = issue => Object.values(issue.actions || {}).flatMap(rows=>rows.flatMap(row=>row.owners || []));
   const teams = (issue,ticket = caseOf(issue)) => uniq([...(ticket.handlers || []),...(ticket.responders || []),
     ...(issue.handlers || []),...(issue.responders || []),...actionOwners(issue)]);
@@ -165,7 +180,7 @@ const NcpQuality = (() => {
   function ownLegacy() {
     const person = state.people.find(p => p.uid === uid);
     const aliases = person ? [person.code,person.name,person.code + "_" + person.name].filter(Boolean).map(normalize) : [];
-    return state.legacy.map(legacyRow).filter(({all}) => all[0].legacyPeople.some(label => aliases.includes(normalize(label))) ||
+    return legacyRows.filter(({all}) => all[0].legacyPeople.some(label => aliases.includes(normalize(label))) ||
       (all[0].status === "review" && state.manager));
   }
   function refreshTasks() {
@@ -182,6 +197,8 @@ const NcpQuality = (() => {
       read("ncp_m_case","id"),read("ncp_m_issue","id"),
       read("ncp_m_event","id",{ columns:"id,issue_id,at,actor_name,action,old_status,status,snapshot,note" }),
     ]);
+    casesById.clear();
+    for (const ticket of state.cases) casesById.set(ticket.id,ticket);
     issuesByCase.clear();
     for (const issue of state.issues) {
       const items = issuesByCase.get(issue.case_id) || [];
@@ -232,10 +249,12 @@ const NcpQuality = (() => {
       rpc("ncp_m_departments"),MesQcFields.loadDefects(),
     ]);
     state.people = (state.people || []).sort((a,b) => name(a).localeCompare(name(b),"vi"));
+    for (const person of state.people) peopleById.set(person.uid,person);
     state.departments = uniq(state.departments || []);
     state.defects = state.defects.filter(row => row.is_active && (row.processes || []).length && row.ma_loi !== "Z99")
       .sort((a,b) => a.sort_order - b.sort_order || a.code.localeCompare(b.code));
     refreshOptions();
+    legacyRows = state.legacy.map(legacyRow);
     data('[data-tab="create"]').hidden = !state.canOpen;
     await reload();
     setTab("dashboard");
@@ -246,10 +265,10 @@ const NcpQuality = (() => {
     if (mountPromise) return mountPromise;
     host = document.getElementById("ncp-quality");
     if (!host) return;
-    host.innerHTML = '<div class="nqm-tabs">' + Object.entries(tabs).map(([key,label]) =>
+    host.innerHTML = '<nav class="nqm-tabs" aria-label="Điều hướng NCP">' + Object.entries(tabs).map(([key,label]) =>
       button(label,'data-tab="' + key + '" aria-pressed="false"')).join("") +
-      '</div>' +
-      '<p class="nqm-error" data-message role="alert" hidden></p><div data-body>Đang tải phiếu NCP…</div>' +
+      '</nav>' +
+      '<div class="nqm-error" data-message role="alert" hidden></div><div data-body><p class="nqm-empty" role="status">Đang tải phiếu NCP…</p></div>' +
       '<datalist id="nqm-product-codes"></datalist><datalist id="nqm-defects"></datalist><datalist id="nqm-isolation-cases"></datalist><section id="ncp-quality-dialog" class="nqm-detail" hidden></section>';
     body = data("[data-body]");
     dialog = data("#ncp-quality-dialog");
@@ -283,7 +302,7 @@ const NcpQuality = (() => {
     },true);
     mountPromise = start().catch(e => {
       note(e,host);
-      body.textContent = "Chưa tải được NCP. Vui lòng tải lại trang.";
+      body.innerHTML = emptyState("Chưa tải được NCP. Vui lòng tải lại trang.");
     });
     return mountPromise;
   }
@@ -523,7 +542,7 @@ const NcpQuality = (() => {
       '</section><section class="nqm-form-section"><div class="nqm-heading"><h3>B. Danh sách vấn đề</h3>' +
       button("+ Thêm vấn đề","data-add-issue") + '</div><div data-new-issues></div></section>' +
       fold("C. Thông tin bổ sung","data-case-supplement","",caseExtra() + '<div data-new-extras></div>') +
-      '<div class="nqm-actions nqm-save"><button class="btn btn-primary">Lưu phiếu</button></div></form>';
+      '<div class="nqm-actions nqm-save nqm-form-foot"><button class="btn btn-primary">Lưu phiếu</button></div></form>';
     const form = data("[data-create]",body);
     form.dataset.request = crypto.randomUUID();
     addIssue(form);
@@ -634,7 +653,7 @@ const NcpQuality = (() => {
       (forList || !f.answer || (f.answer === "answered") === m.replied(issue.status)) &&
       (!f.dueFrom || issue.due_on && issue.due_on >= f.dueFrom) && (!f.dueTo || issue.due_on && issue.due_on <= f.dueTo) &&
       (!f.approval || f.approval === approval) && (!f.due || f.due === (issue.legacyDeadline ?
-        { chua_co_han:"none",con_han:"on_time",sap_den_han:"soon",hom_nay:"soon",qua_han:"overdue" }[issue.legacyDeadline] : m.deadline(issue,asOf)));
+        legacyDeadlineKey(issue.legacyDeadline) : m.deadline(issue,asOf)));
   }
   function legacyRow(c) {
     const status = c.trang_thai === "dong" ? "closed" :
@@ -643,7 +662,7 @@ const NcpQuality = (() => {
     const ticket = { id:c.id_ncp,number:c.id_ncp,legacy:true,opened_at:c.ngay_tao,opened_name:c.nguoi_mo_case,
       occurred_at:c.thoi_diem_phat_sinh || c.ngay_phat_sinh || c.checkpoint_at,
       customer:c.source_customer_name || c.source_customer_code,searchCustomer:product?.ten_khach_hang,
-      title:c.ten_phieu,legacyStatus:c.trang_thai,
+      title:c.ten_phieu,legacyStatus:c.trang_thai,legacyApproval:c.rc_trang_thai_duyet,
       source:{ customer:"Khách hàng",machine:"IPQC",department:"Nội bộ" }[c.source_type] || c.source_type };
     const issue = { title:c.mo_ta_loi,description:c.noi_dung || c.mo_ta_van_de,
       products:[{ code:c.ma_sp,name:c.ten_sp || product?.ten_sp,model:c.model || c.ma_model || product?.ma_sp_khach_hang }],
@@ -656,22 +675,29 @@ const NcpQuality = (() => {
     const group = ticket.source === "Khách hàng" || (!ticket.source && ticket.customer) ? "Khách hàng" : "Nội bộ";
     return (!source || source === group) && (!answer || (answer === "answered") === issues.every(answered));
   }
+  const legacyDeadlineKey = status => ({chua_co_han:"none",con_han:"on_time",sap_den_han:"soon",hom_nay:"soon",qua_han:"overdue"})[status];
+  function sourceRows() {
+    const modern = state.cases.map(ticket => ({ ticket,all:caseIssues(ticket.id) })).filter(({all}) => all.length);
+    return modern.concat(legacyRows);
+  }
   function listRows() {
     const [from,to] = windowDates(false);
     const now = today();
     const rows = [];
-    for (const ticket of state.cases) {
-      const all = caseIssues(ticket.id);
-      if (!all.length || (!state.drill && ((from && m.date(ticket.opened_at)<from) || (to && m.date(ticket.opened_at)>to)))) continue;
-      if (!state.drill && !matchesCase(ticket,all)) continue;
-      const hit = all.filter(i => state.drill ? state.drill.ids.includes(i.id) : matches(i,ticket,now,true));
-      if (hit.length) rows.push({ ticket,all,hit });
-    }
-    if (!state.drill) for (const c of state.legacy) {
-      const row = legacyRow(c);
-      const {ticket,all:[issue]} = row;
-      if ((from && m.date(ticket.opened_at)<from) || (to && m.date(ticket.opened_at)>to)) continue;
-      if (matchesCase(ticket,row.all) && matches(issue,ticket,now,true)) rows.push(row);
+    for (const {ticket,all} of sourceRows()) {
+      let hit;
+      if (state.drill?.ticketKeys) {
+        if (!state.drill.ticketKeys.has(m.caseKey(ticket))) continue;
+        hit = all;
+      } else if (state.drill) {
+        if (ticket.legacy) continue;
+        hit = all.filter(issue => state.drill.ids.includes(issue.id));
+      } else {
+        const date = m.date(ticket.opened_at);
+        if ((from && date < from) || (to && date > to) || !matchesCase(ticket,all)) continue;
+        hit = all.filter(issue => matches(issue,ticket,now,true));
+      }
+      if (hit.length) rows.push({ticket,all,hit});
     }
     const key = row => row.all.map(i => i.due_on).filter(Boolean).sort()[0] || "9999";
     const newest = (a,b) => String(b.ticket.opened_at).localeCompare(String(a.ticket.opened_at)) ||
@@ -684,49 +710,110 @@ const NcpQuality = (() => {
     if (issues.every(i => m.terminal(i.status))) return "closed";
     return "Đang xử lý";
   }
-  function table(headers,rows) {
-    return '<div class="nqm-scroll"><table><thead><tr>' + headers.map(x => '<th>' + esc(x) + '</th>').join("") +
-      '</tr></thead><tbody>' + rows.map(row => '<tr>' + row.map(cell => '<td>' + cell + '</td>').join("") +
-      '</tr>').join("") + '</tbody></table></div>';
+  const emptyState = (message,attrs = "") => '<p class="nqm-empty" role="status" ' + attrs + ">" + esc(message) + "</p>";
+  function table(headers,rows,kind = "") {
+    const columns = kind ? "<colgroup>" + headers.map(() => "<col>").join("") + "</colgroup>" : "";
+    return '<div class="nqm-scroll ' + kind + '"><table' + (kind ? ' role="table"' : "") + ">" + columns +
+      "<thead><tr>" + headers.map(x => '<th scope="col">' + esc(x) + "</th>").join("") + "</tr></thead><tbody>" +
+      rows.map(row => '<tr role="row">' + row.map((cell,index) =>
+        '<td role="cell"' + (kind ? ' data-label="' + esc(headers[index]) + '"' : "") + ">" + cell + "</td>").join("") +
+        "</tr>").join("") + "</tbody></table></div>";
+  }
+  const overviewStats = [
+    ["total","Tổng phiếu","blue"],["active","Đang xử lý","blue"],["isolated","Đã cách ly/chờ lọc","orange"],
+    ["sorting","Đang lọc lại","blue"],["review","Chờ phê duyệt","orange"],
+    ["overdue","Quá hạn đối sách","red"],["closed","Hoàn thành","green"],
+  ];
+  function renderOverview() {
+    const target = data("[data-ncp-overview]",body);
+    if (!target) return;
+    if (state.legacyStatus !== "ready") {
+      const failed = state.legacyStatus === "error";
+      target.innerHTML = emptyState(failed ? "Chưa tải được phiếu cách ly. Tải lại để xem tổng quan." : "Đang tải tổng quan phiếu NCP…") +
+        (failed ? button("Tải lại","data-reload-legacy") : "");
+      return;
+    }
+    const counts = m.overview(sourceRows(),today());
+    target.innerHTML = '<div class="nqm-panel-head"><h3>Tình trạng phiếu hiện tại</h3>' +
+      '<span class="nqm-muted">Theo quyền xem · phiếu cách ly và phiếu nhiều vấn đề</span></div>' +
+      '<div class="nqm-summary-stats">' + overviewStats.map(([key,label,tone]) =>
+        '<button type="button" class="nqm-summary-stat" data-overview="' + key + '" data-tone="' + tone +
+        '"><span>' + esc(label) + "</span><b>" + counts[key].size + "</b></button>").join("") + "</div>" +
+      '<p class="nqm-panel-note">Mỗi chỉ số đếm mỗi phiếu một lần. Một phiếu có thể thuộc nhiều chỉ số theo dõi.</p>';
+  }
+  const textLine = (value,extra = "") => '<span class="nqm-line ' + extra + '" title="' + esc(value || "") + '">' + esc(value || "—") + "</span>";
+  function compactValues(values,{secondary = "",strong = false} = {}) {
+    if (!values.length && secondary) { values = [secondary]; secondary = ""; }
+    if (!values.length) return textLine("");
+    if (values.length === 1 && values[0].length < 18 && secondary.length < 18) {
+      return textLine(values[0],strong ? "nqm-cell-strong" : "") + (secondary ? textLine(secondary,"nqm-muted") : "");
+    }
+    return '<details class="nqm-cell-details"><summary><span class="nqm-cell-summary">' +
+      textLine(values[0],strong ? "nqm-cell-strong" : "") + (secondary ? textLine(secondary,"nqm-muted") : "") + "</span>" +
+      (values.length > 1 ? '<span class="nqm-more-count" aria-label="' + (values.length-1) + ' mục khác">+' + (values.length-1) + "</span>" : "") +
+      "</summary><ul>" + values.map(value => "<li>" + esc(value) + "</li>").join("") +
+      (secondary ? '<li class="nqm-muted">' + esc(secondary) + "</li>" : "") + "</ul></details>";
+  }
+  function ticketLink(ticket,issue) {
+    if (ticket.legacy) return '<a class="nqm-case-link" href="ncp-detail.html?id=' + encodeURIComponent(ticket.id) + '">' + esc(ticket.number) + "</a>";
+    return '<button type="button" class="nqm-case-link" data-case="' + esc(ticket.id) + '"' +
+      (issue ? ' data-issue="' + esc(issue.id) + '"' : "") + ">" + esc(ticket.number) + "</button>";
+  }
+  function actionMenu(ticket) {
+    const id = esc(ticket.id);
+    const legacyDetail = '<a class="btn btn-outline" href="ncp-detail.html?id=' + encodeURIComponent(ticket.id) + '">Đối sách</a>';
+    const legacyUpdate = button("Cập nhật",'data-legacy-update="' + id + '"');
+    const updating = ticket.legacy && ticket.legacyStatus !== "dong";
+    const primary = ticket.legacy ? (updating ? legacyUpdate : legacyDetail) :
+      button("Xem / Đối sách",'data-case="' + id + '"');
+    const extra = ticket.legacy ? (updating ? legacyDetail : legacyUpdate) +
+      button("In thẻ",'data-legacy-print="' + id + '"') : button("In thẻ",'data-print="' + id + '"');
+    return '<div class="nqm-row-actions">' + primary + '<details class="nqm-row-menu"><summary aria-label="Thao tác khác">⋯</summary><div>' +
+      extra + "</div></details></div>";
+  }
+  function progressRow(label,count,total,tone) {
+    return '<div class="nqm-progress-row" data-tone="' + tone + '"><span>' + esc(label) + "</span><b>" +
+      (total ? count + "/" + total : "—") + "</b>" + (total ? '<progress aria-label="' + esc(label) + '" max="' + total +
+        '" value="' + count + '"></progress>' : "") + "</div>";
+  }
+  function caseDeadline(ticket,issues) {
+    const now = today();
+    const pending = issues.filter(i => ticket.legacy || (!answered(i) && !m.terminal(i.status)));
+    const earliest = pending.filter(i => i.due_on).sort((a,b) => a.due_on.localeCompare(b.due_on))[0];
+    if (!earliest) return textLine("");
+    const key = ticket.legacy ? legacyDeadlineKey(earliest.legacyDeadline) : m.deadline(earliest,now);
+    const label = earliest.legacyDeadline === "hom_nay" ? "Đến hạn hôm nay" : dueLabels[key];
+    return '<div class="nqm-deadline" data-tone="' + deadlineTone(key) + '">' + textLine(showDate(earliest.due_on)) +
+      (key === "overdue" || key === "soon" ? textLine(label,"nqm-deadline-label") : "") + "</div>";
   }
   function renderList() {
     const rows = listRows();
     const pages = Math.max(1,Math.ceil(rows.length/pageSize));
     state.page = Math.min(state.page,pages-1);
-    showView(state.drill ? "drill" : "list",(state.drill ? '<div class="nqm-actions nqm-drill-title">' +
-      '<strong>' + esc(state.drill.label) + '</strong>' + button("Về danh sách","data-clear-drill") + '</div>' : "") +
-      '<div class="nqm-heading nqm-list-head"><div><h3>Toàn bộ phiếu</h3><span>' + rows.length +
-      ' phiếu</span></div><div class="nqm-actions">' + button("Xuất Excel","data-export") +
-      (state.canOpen && !state.drill ? button("Mở phiếu cách ly / từ lần NG","data-open-legacy") : "") +
-      '</div></div>' +
-      (rows.length ? table(["Phiếu","Khách hàng","Model / mã SP","Vấn đề","Phân công","Tiến độ",
-        "Hạn đối sách","Trạng thái","Thao tác"],rows.slice(state.page*pageSize,(state.page+1)*pageSize).map(({ticket,all,hit}) => {
-        const legacy = ticket.legacy;
+    const historyDrill = state.drill && !state.drill.ticketKeys;
+    const label = state.drill ? esc(state.drill.label) : "Toàn bộ phiếu";
+    const headers = ["Phiếu","Sản phẩm / Khách hàng","Vấn đề","Phân công","Tiến độ","Hạn đối sách","Trạng thái","Thao tác"];
+    showView(state.drill ? "drill" : "list",'<section class="nqm-panel nqm-list-panel"><div class="nqm-panel-head">' +
+      '<div><h3>' + label + '</h3> <span class="nqm-count">' + rows.length + ' phiếu</span></div><div class="nqm-actions">' +
+      (state.drill ? button("Về danh sách","data-clear-drill") : "") + button("Xuất Excel","data-export") +
+      (state.canOpen && !state.drill ? button("Mở phiếu cách ly / từ lần NG","data-open-legacy") : "") + "</div></div>" +
+      (rows.length ? table(headers,rows.slice(state.page*pageSize,(state.page+1)*pageSize).map(({ticket,all,hit}) => {
         const issue = all[0];
-        const detail = legacy ? '<a href="ncp-detail.html?id=' + encodeURIComponent(ticket.id) + '">' + esc(ticket.number) + '</a>' :
-          button(ticket.number,'data-case="' + esc(ticket.id) + '"');
-        const actions = legacy ? '<a class="btn btn-outline" href="ncp-detail.html?id=' + encodeURIComponent(ticket.id) +
-          '">Đối sách</a> ' + button("Cập nhật",'data-legacy-update="' + esc(ticket.id) + '"') + ' ' +
-          button("In thẻ",'data-legacy-print="' + esc(ticket.id) + '"') :
-          button("Xem / Đối sách",'data-case="' + esc(ticket.id) + '"') + ' ' + button("In thẻ",'data-print="' + esc(ticket.id) + '"');
-        const issueCells = state.drill ? hit.map(i=>button(i.title,'data-case="' + esc(ticket.id) + '" data-issue="' + esc(i.id) + '"')).join(" ") :
-          (legacy ? esc(issue.title || "—") : esc(all.length)) + (hit.length < all.length ? '<div class="nqm-muted">' + hit.length + ' khớp</div>' : "");
-        const assignees = legacy ? issue.legacyPeople : uniq(all.flatMap(i => teams(i,ticket))).map(personName);
-        const department = uniq(all.flatMap(deptsOf)).join(", ");
-        const deadline = all.filter(i => legacy || (!answered(i) && !m.terminal(i.status))).map(i => i.due_on).filter(Boolean).sort()[0];
-        const overdue = all.filter(i => legacy ? i.legacyDeadline === "qua_han" : m.deadline(i,today()) === "overdue").length;
-        const replies = all.filter(answered).length;
-        const done = all.filter(i => i.status === "closed").length;
-        return [detail + '<div class="nqm-muted">' + esc(showDate(m.date(ticket.opened_at))) + ' · ' +
-          (legacy ? "Cách ly" : "Nhiều vấn đề") + '</div>',
-          esc(ticket.customer || "—"),esc(uniq(all.flatMap(productsOf)).join(", ") || "—"),issueCells,
-          esc(assignees.join(", ") || "—") + (department ? '<div class="nqm-muted">' + esc(department) + '</div>' : ""),
-          '<div>Trả lời ' + replies + '/' + all.length + '</div><div class="nqm-muted">Hoàn thành ' + done + '/' + all.length + '</div>',
-          esc(showDate(deadline)) + (overdue ? '<div>' + marker(overdue + " quá hạn","red") + '</div>' : ""),(legacy ? marker(NCP_TRANG_THAI_LABEL[ticket.legacyStatus] || statuses[issue.status],issue.status === "closed" ? "green" : "blue") :
-            statusChip(caseStatus(all))),actions];
-      })) : "<p>Không có phiếu theo bộ lọc.</p>") +
-      '<div class="nqm-actions">' + button("Trang trước",'data-page="-1"' + (state.page ? "" : " disabled")) +
-      '<span>Trang ' + (state.page+1) + '/' + pages + '</span>' + button("Trang sau",'data-page="1"' + (state.page+1 < pages ? "" : " disabled")) + '</div>');
+        const people = ticket.legacy ? issue.legacyPeople : uniq(all.flatMap(i => teams(i,ticket))).map(personName);
+        const departments = uniq(all.flatMap(deptsOf)).join(", ");
+        const products = uniq(all.flatMap(i => (i.products || []).map(p => uniq([p.model,p.code,p.name]).join(" · "))));
+        const issueCount = ticket.legacy ? "" : all.length + " vấn đề" + (hit.length < all.length ? " · " + hit.length + " khớp" : "");
+        const issues = historyDrill ? hit.map(i => button(i.title,'data-case="' + esc(ticket.id) + '" data-issue="' + esc(i.id) + '"')).join(" ") :
+          compactValues(uniq(hit.map(i => i.title)),{secondary:issueCount,strong:true});
+        return [ticketLink(ticket) + textLine([showDate(m.date(ticket.opened_at)),ticket.legacy ? "Cách ly" : "Nhiều vấn đề"].join(" · "),"nqm-muted"),
+          compactValues(products,{secondary:ticket.customer,strong:true}),issues,compactValues(people,{secondary:departments}),
+          progressRow("Trả lời",all.filter(answered).length,all.length,"blue") + progressRow("Hoàn thành",
+            all.filter(i => i.status === "closed").length,all.length,"green"),
+          caseDeadline(ticket,all),caseBadge(ticket,all),actionMenu(ticket)];
+      }),"nqm-case-table") : emptyState("Không có phiếu theo bộ lọc.")) +
+      '<div class="nqm-actions nqm-pagination">' + button("Trang trước",'data-page="-1"' + (state.page ? "" : " disabled")) +
+      '<span aria-live="polite">Trang ' + (state.page+1) + "/" + pages + "</span>" +
+      button("Trang sau",'data-page="1"' + (state.page+1 < pages ? "" : " disabled")) + "</div></section>");
   }
 
   let drillRows = [];
@@ -740,7 +827,11 @@ const NcpQuality = (() => {
     drillRows = [];
     const [from,endOfWindow] = windowDates(true);
     const to = endOfWindow > today() ? today() : endOfWindow;
-    if (from > to) { showView("dashboard",'<p class="nqm-error">Từ ngày phải trước hoặc bằng đến ngày.</p>'); return; }
+    if (from > to) {
+      showView("dashboard",'<section data-ncp-overview class="nqm-panel"></section><p class="nqm-error">Từ ngày phải trước hoặc bằng đến ngày.</p>');
+      renderOverview();
+      return;
+    }
     const report = m.report(state.issues,state.events,from,to,issue => matches(issue,{
       ...caseOf(issue),customer:issue.customer,source:issue.source,handlers:issue.case_handlers,responders:issue.case_responders,
     },to));
@@ -838,7 +929,9 @@ const NcpQuality = (() => {
       (tone ? ' data-tone="' + tone + '"' : '') + '><span>' + esc(label) + '</span><b>' + esc(value) + '</b>' +
       (unit ? '<small>' + esc(unit) + '</small>' : '') + '</button>';
     const departmentRows = byDepartment.map(d=>[button(d.label,drill("Tiến độ · " + d.label,d.rows)),d.added,d.open,d.done,esc(d.onTime)]);
-    const results = showView("dashboard",'<div class="nqm-metrics nqm-primary-metrics">' + primary.map(renderMetric).join("") +
+    const results = showView("dashboard",'<section class="nqm-panel" data-ncp-overview aria-label="Tình trạng phiếu hiện tại"></section>' +
+      '<div class="nqm-report-head"><h3>Báo cáo theo kỳ</h3><span class="nqm-muted">Phiếu nhiều vấn đề · ' +
+      esc(showDate(from)) + " – " + esc(showDate(to)) + '</span></div><div class="nqm-metrics nqm-primary-metrics">' + primary.map(renderMetric).join("") +
       '</div><div class="nqm-dashboard-charts">' + trend + progress + '</div>' +
       '<details class="nqm-fold nqm-dashboard-more" data-dashboard-more><summary><span>Xem thêm</span></summary><div class="nqm-fold-content">' +
       '<p class="nqm-muted">Thống kê ' + esc(showDate(from)) + ' – ' + esc(showDate(to)) +
@@ -850,6 +943,7 @@ const NcpQuality = (() => {
       '<div class="nqm-chart">' + chart("Theo khách hàng",r=>[r.issue.customer]) + chart("Theo model",r=>modelKeys(r.issue)) +
       chart("Theo người đảm nhiệm",r=>teams(r.issue,{ handlers:r.issue.case_handlers,responders:r.issue.case_responders }).map(personName)) +
       chart("Lỗi thường gặp",r=>[r.issue.title]) + chart("Vấn đề quá hạn",r=>overdue.includes(r) ? [r.issue.title] : []) + '</div></div></details>');
+    renderOverview();
     if (state.manager) loadSettings(data("[data-dashboard-more] > .nqm-fold-content",results));
   }
   async function loadSettings(container) {
@@ -870,14 +964,15 @@ const NcpQuality = (() => {
   function renderMine() {
     body.dataset.view = "mine";
     const list = ownIssues().map(i => ({ issue:i,ticket:caseOf(i) })).concat(ownLegacy().map(row=>({ issue:row.all[0],ticket:row.ticket })));
-    body.innerHTML = list.length ? table(["Số phiếu","Khách hàng","Vấn đề","Model / mã SP","Bộ phận","Hạn","Tiến độ"],
-      list.sort(({issue:a},{issue:b}) => Number(m.terminal(a.status))-Number(m.terminal(b.status)) ||
-        (a.due_on || "9999").localeCompare(b.due_on || "9999")).map(({issue:i,ticket:c}) => {
-        const link = c.legacy ? '<a href="ncp-detail.html?id=' + encodeURIComponent(c.id) + '">' + esc(c.number) + '</a>' :
-          button(c.number,'data-case="' + esc(c.id) + '" data-issue="' + esc(i.id) + '"');
-        return [link,esc(c.customer || "—"),esc(i.title),
-          esc(productsOf(i).join(", ") || "—"),esc(deptsOf(i).join(", ") || "—"),esc(showDate(i.due_on)) + " " + dueChip(i),statusChip(i.status)];
-      })) : "<p>Chưa có nhiệm vụ NCP được giao.</p>";
+    body.innerHTML = '<section class="nqm-panel"><div class="nqm-panel-head"><h3>Đối sách của tôi</h3>' +
+      '<span class="nqm-count">' + list.length + " nhiệm vụ</span></div>" + (list.length ?
+      table(["Số phiếu","Sản phẩm / Khách hàng","Vấn đề","Bộ phận","Hạn","Trạng thái"],
+        list.sort(({issue:a},{issue:b}) => Number(m.terminal(a.status))-Number(m.terminal(b.status)) ||
+          (a.due_on || "9999").localeCompare(b.due_on || "9999")).map(({issue:i,ticket:c}) => [
+          ticketLink(c,i),compactValues(uniq(productsOf(i)),{secondary:c.customer,strong:true}),
+          compactValues([i.title].filter(Boolean),{strong:true}),compactValues(deptsOf(i)),
+          textLine(showDate(i.due_on)) + dueChip(i),c.legacy ? caseBadge(c,[i]) : statusChip(i.status),
+        ]),"nqm-mine-table") : emptyState("Chưa có nhiệm vụ NCP được giao.")) + "</section>";
   }
   function render() {
     note("",host);
@@ -977,7 +1072,7 @@ const NcpQuality = (() => {
       responsePanel(ticket,issue) + workflow(ticket,issue) +
       (isEditor(ticket) && !m.terminal(issue.status) ?
         '<details><summary>Cập nhật hoặc sao chép vấn đề</summary><form data-edit-issue="' + issue.id + '" data-version="' + issue.version + '">' +
-        issueFields(issue) + '<div class="nqm-actions"><button class="btn btn-primary">Lưu cập nhật</button>' +
+        issueFields(issue) + '<div class="nqm-actions nqm-form-foot"><button class="btn btn-primary">Lưu cập nhật</button>' +
         button("Sao chép thành vấn đề mới",'data-clone="' + issue.id + '"') + '</div></form></details>' : "") +
       '<details><summary>Lịch sử xử lý (' + timeline.length + ')</summary>' +
       table(["Thời điểm","Người thực hiện","Thao tác","Ghi chú"],timeline.map(e=>[esc(showTime(e.at)),esc(e.actor_name || "Hệ thống"),
@@ -996,7 +1091,7 @@ const NcpQuality = (() => {
     dialog.innerHTML = '<div class="nqm-actions">' + button("← Danh sách","data-close") + button("In báo cáo",'data-report="' + id + '"',true) + button("In thẻ",'data-print="' + id + '"') +
       '</div><section class="nfe-section nfe-heading"><h2>' + esc(ticket.number) + ' · ' + esc(ticket.customer || "NCP") + '</h2><p>' + esc(ticket.source) + ' · ' +
       esc(ticket.opened_name) + ' · ' + esc(showTime(ticket.opened_at)) + '</p><p>' + esc(ticket.reference || "") + ' ' + esc(ticket.note || "") +
-      '</p></section><p class="nqm-error" data-message role="alert" hidden></p>' +
+      '</p></section><div class="nqm-error" data-message role="alert" hidden></div>' +
       (options.message ? '<p class="nqm-muted">' + esc(options.message) + '</p>' : "") +
       (isEditor(ticket) ? '<details><summary>Cập nhật thông tin và phân công chung</summary><form data-edit-case data-version="' + ticket.version + '">' +
         caseFields(ticket) + fold("Thông tin bổ sung","data-case-supplement",caseSummary(ticket),caseExtra(ticket)) +
@@ -1156,7 +1251,7 @@ const NcpQuality = (() => {
     if (!popup) throw new Error("Trình duyệt đang chặn cửa sổ in.");
     popup.opener = null;
     const issues = caseIssues(id).slice().sort((a,b) => a.ordinal-b.ordinal);
-    const stylesheet = new URL("shared/ncp-form-evidence.css?v=20261202-forms",location.href).href;
+    const stylesheet = new URL("shared/ncp-form-evidence.css?v=20261203-design",location.href).href;
     const [attachments,style] = await Promise.all([
       Promise.allSettled(issues.map(i => evidence.forPrint(i.id))),
       fetch(stylesheet).then(response => response.ok ? response.text() : "").catch(() => ""),
@@ -1202,7 +1297,7 @@ const NcpQuality = (() => {
     popup.opener = null;
     const issues = caseIssues(id).filter(i => i.status !== "cancelled");
     popup.document.write('<!doctype html><html lang="vi"><meta charset="utf-8"><title>' + esc(ticket.number) +
-      '</title><style>body{font:15px Arial}section{border:1px solid;padding:12px;margin:8px;break-inside:avoid}h1{margin:0}</style>' +
+      '</title><style>body{font:15px Inter,Segoe UI,Arial,sans-serif;color:#0F172A}section{border:1px solid #B8C1CC;padding:12px;margin:8px;break-inside:avoid}h1{margin:0;color:#0F172A}</style>' +
       issues.map(i=>'<section><h1>THẺ NCP ' + esc(ticket.number) + ' #' + i.ordinal + '</h1><p>' +
         esc(ticket.customer || "Nội bộ") + ' · ' + esc(i.title) + '</p><p>Model: ' + esc(productsOf(i).join(", ") || "—") +
         '</p><p>SL nghi vấn: ' + esc(i.suspect_qty ?? "Chưa xác định") + ' · Vị trí: ' + esc(i.isolation_location || "—") +
@@ -1231,6 +1326,13 @@ const NcpQuality = (() => {
       }
       if (d.clearFilter != null || d.removeFilter) return clearFilter(d.removeFilter);
       if (d.clearDrill != null) { state.drill = null; return renderList(); }
+      if (d.overview) {
+        const metric = overviewStats.find(([id]) => id === d.overview);
+        if (!metric) return;
+        state.drill = {label:metric[1],ticketKeys:m.overview(sourceRows(),today())[metric[0]]};
+        return setTab("list");
+      }
+      if (d.reloadLegacy != null) return await loadNcpList();
       if (d.drill != null) { state.drill = drillRows[+d.drill]; return setTab("list"); }
       if (d.addCustomer != null) {
         const section = target.closest("[data-case-fields]");
@@ -1368,11 +1470,16 @@ const NcpQuality = (() => {
     }
   }
   return { mount, legacy(rows) {
-    state.legacy = rows || [];
+    state.legacyStatus = rows ? "ready" : "error";
+    if (rows) {
+      state.legacy = rows;
+      legacyRows = rows.map(legacyRow);
+    }
     if (host) data("#nqm-isolation-cases").innerHTML = state.legacy.map(c => '<option value="' + esc(c.id_ncp) + '">' +
       esc(c.ma_sp || c.ma_may || "") + '</option>').join("");
     if (host && uid) refreshTasks();
     if (body && state.tab === "list") renderList();
     if (body && state.tab === "mine") renderMine();
+    if (body && state.tab === "dashboard") renderOverview();
   } };
 })();

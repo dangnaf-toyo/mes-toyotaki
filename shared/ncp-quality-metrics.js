@@ -13,6 +13,28 @@
     if (issue.due_on <= addDays(asOf, 3)) return "soon";
     return "on_time";
   }
+  const caseKey = ticket => (ticket.legacy ? "isolation:" : "case:") + ticket.id;
+  function overview(rows, asOf) {
+    const result = Object.fromEntries(["total","active","isolated","sorting","review","overdue","closed"]
+      .map(key => [key,new Set()]));
+    for (const {ticket,all} of rows) {
+      if (!all.length) continue;
+      const id = caseKey(ticket);
+      result.total.add(id);
+      const isolation = ticket.legacyStatus;
+      const closed = ticket.legacy ? isolation === "dong" : all.every(i => terminal(i.status)) && all.some(i => i.status === "closed");
+      const active = ticket.legacy ? !!isolation && !closed : all.some(i => !terminal(i.status));
+      if (closed) result.closed.add(id);
+      if (active) result.active.add(id);
+      if (ticket.legacy && isolation === "da_cach_ly") result.isolated.add(id);
+      if (ticket.legacy && isolation === "dang_loc") result.sorting.add(id);
+      const review = ticket.legacy ? isolation === "cho_duyet_phe" || ticket.legacyApproval === "cho_duyet" :
+        all.some(i => i.status === "review");
+      if (review) result.review.add(id);
+      if (all.some(i => ticket.legacy ? i.legacyDeadline === "qua_han" : deadline(i,asOf) === "overdue")) result.overdue.add(id);
+    }
+    return result;
+  }
   function report(issues, events, from, to, match = () => true) {
     const byIssue = new Map(issues.map(issue => [issue.id, []]));
     for (const event of events) {
@@ -48,7 +70,7 @@
       completed: rows.reduce((n, row) => n + row.completed.length, 0),
     };
   }
-  const api = { date, addDays, deadline, terminal, replied, report, dayCount };
+  const api = { caseKey, overview, date, addDays, deadline, terminal, replied, report, dayCount };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.NcpQualityMetrics = api;
 })(globalThis);
