@@ -23,3 +23,16 @@ assert.equal(m.date("2026-11-30T17:00:01Z"),"2026-12-01");
 assert.equal(m.report([issue,other],events,"2026-12-01","2026-12-31").end,0);
 assert.equal(m.report([issue,other],events,"2026-11-01","2026-11-30",i=>i.id==="B").cancelled,1);
 console.log("PASS NCP month boundaries UTC+7, history-based carried/closed/reopened/cancelled, on-time and drill-down counts.");
+
+const isolation = {id:"ticket",legacy:true,legacyStatus:"da_cach_ly",legacyApproval:"cho_duyet"};
+const scopes = m.overview([
+  {ticket:{id:"ticket"},all:[{status:"review"},{status:"draft",due_on:"2026-12-01"},{status:"review"}]},
+  {ticket:isolation,all:[{legacyDeadline:"qua_han"}]},
+  {ticket:{id:"done"},all:[{status:"closed"},{status:"cancelled"}]},
+  {ticket:{id:"cancelled"},all:[{status:"cancelled"}]},
+  {ticket:{id:"no-visible-issue"},all:[]},
+],"2026-12-03");
+assert.deepEqual(Object.values(scopes).map(keys=>keys.size),[4,2,1,0,2,2,1]);
+assert.ok(scopes.overdue.has(m.caseKey(isolation)));
+assert.ok(scopes.overdue.has(m.caseKey({id:"ticket"})));
+console.log("PASS NCP overview counts each permitted ticket once, including overdue cases and isolation stages.");

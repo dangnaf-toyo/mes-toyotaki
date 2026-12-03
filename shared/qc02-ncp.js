@@ -391,7 +391,7 @@ const Qc02Ncp = (() => {
   }
   const style = document.createElement("style");
   style.textContent =
-    "#qc02-print{display:none}@page{size:A4;margin:14mm}@media print{body>*{display:none!important}body>#qc02-print{display:block!important}#qc02-print{font:11px Arial,sans-serif;color:#111}#qc02-print h1{font-size:16px;text-align:center}#qc02-print h2{text-align:center;font-size:14px}#qc02-print h3{margin:14px 0 6px;font-size:12px}#qc02-print .qc02-ncp-photos{margin:6px 0 12px}#qc02-print table{width:100%;border-collapse:collapse;margin:6px 0}#qc02-print td,#qc02-print th{border:1px solid #888;padding:5px;white-space:pre-wrap;overflow-wrap:anywhere}#qc02-print tr,#qc02-print img,.qc02-response{break-inside:avoid}#qc02-print img{max-width:75mm!important;max-height:65mm!important}#qc02-print button{display:none}}";
+    "#qc02-print{display:none}@page{size:A4;margin:14mm}@media print{body>*{display:none!important}body>#qc02-print{display:block!important}#qc02-print{font:11px Inter,Segoe UI,Arial,sans-serif;color:#0F172A}#qc02-print h1{font-size:16px;text-align:center}#qc02-print h2{text-align:center;font-size:14px}#qc02-print h3{margin:14px 0 6px;font-size:12px}#qc02-print .qc02-ncp-photos{margin:6px 0 12px}#qc02-print table{width:100%;border-collapse:collapse;margin:6px 0}#qc02-print thead th{color:#0F172A;background:#F5F7FA}#qc02-print td,#qc02-print th{border:1px solid #B8C1CC;padding:5px;white-space:pre-wrap;overflow-wrap:anywhere}#qc02-print tr,#qc02-print img,.qc02-response{break-inside:avoid}#qc02-print img{max-width:75mm!important;max-height:65mm!important}#qc02-print button{display:none}}";
   document.head.append(style);
   return { render, print, printable, photos, fmt };
 })();
