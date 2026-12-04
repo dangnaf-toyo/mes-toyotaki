@@ -70,7 +70,7 @@ const IpqcGcEntry = (() => {
         }
         return { muc_no: m.muc_no, complete: !missing, dat: missing ? null : !ng };
       });
-      return { complete, dat: complete ? allOk : null, filled, total, rows };
+      return { complete, hasNg: !allOk, dat: complete ? allOk : null, filled, total, rows };
     }
     function update() {
       onChange(status());

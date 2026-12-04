@@ -9,13 +9,13 @@ function fixture() {
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(now);
   const stamp = (minutes) => new Date(now - minutes * 60000).toISOString();
   const gc = { id_tram:"ST", ma_may:"MC01", ma_sp:"PART", buoc:2, ca:"Ca ngày",
-    due_at:stamp(32), deadline_at:stamp(-300), trang_thai:"chay" };
+    due_at:stamp(32), deadline_at:stamp(-300), trang_thai:"chay",ngoai_ke_hoach:true };
   const cast = { id_checkpoint:"CAST", trang_thai:"da_kiem", ma_may:"MC01", ma_sp:"CAST-PART",
     ket_qua:"OK", nguoi_kiem:"QC Đúc", loai_kiem:"dinh_ky", thoi_diem_kiem_thuc_te:stamp(5) };
   const saved = {
     id:"GC-SAVED", ma_may:"MC01", ma_sp:"PART", ca:"Ca ngày", ngay_kiem:day, cong_doan:"2",
     ket_qua:"NG", nguoi_kiem:"QC Gia công", started_at:stamp(40), completed_at:stamp(20),
-    due_at:stamp(80), ngoai_quan:"NG", pcs_ng:1, defect_codes:["GC01","GC03"], evidence:["GC-SAVED/photo.jpg"], id_lan:"R1",
+    due_at:stamp(80), ngoai_quan:"NG", pcs_ng:1, defect_codes:["GC01","GC03"], failed_dimensions:["Đường kính"], evidence:["GC-SAVED/photo.jpg"], id_lan:"R1",
   };
   const session = { ...gc, id:"GC-NEW", ngay_kiem:day, started_at:stamp(1) };
   const db = backend({tables:{
@@ -35,7 +35,7 @@ function fixture() {
   db.rpc = async (name,args) => {
     switch (name) {
       case "duc_ipqc_hang_doi": return {data:{}};
-      case "ipqc_gc_queue": return {data:[{...gc,...(started?{started_at:session.started_at,session_id:session.id,cua_toi:true}:{})}]};
+      case "ipqc_gc_queue_v2": return {data:[{...gc,...(started?{started_at:session.started_at,session_id:session.id,cua_toi:true}:{})}]};
       case "ipqc_gc_open_sessions": return {data:started?[session]:[]};
       case "ipqc_gc_start":
         db.beginArgs = args; started = true; return {data:session.id};
@@ -88,6 +88,9 @@ function fixture() {
     await page.locator("[data-result]").first().waitFor();
     assert.equal(await page.locator("#gcMachine").isDisabled(),true);
     assert.equal(await page.locator("#gcFinishInspection").isDisabled(),true);
+    assert.equal(await page.locator("#gcShots").inputValue(),"1");
+    assert.equal(await page.locator("#gcDefects input:checked").count(),0);
+    assert.equal(await page.locator(".gc-card progress").count(),0);
     await page.locator("[data-result]").first().fill("−0,3");
     await page.locator("[data-result]").nth(1).fill("+0.2");
     assert.equal(await page.locator(".measure-ok").count(),1);
@@ -98,7 +101,7 @@ function fixture() {
     await page.getByLabel("Sứt mẻ").check();
     await page.locator("#gcVisualQty").fill("2");
     await page.locator("#gcNgPcs").fill("1");
-    await page.locator("#gcMachineCondition").selectOption("OK");
+    await page.locator("#gcShots").fill("2");
     await page.locator("#gcInspectionNote").fill("Kiểm tra NG trong fixture.");
     assert.equal(await page.locator("[data-decision=OK]").isDisabled(),true);
     await page.locator("#gcAlbum").setInputFiles({name:"proof.png",mimeType:"image/png",
@@ -109,7 +112,8 @@ function fixture() {
     assert.equal(p_id,"GC-NEW");
     assert.equal(p_data.pcs_ng,1);
     assert.equal(p_data.so_mau_ngoai_quan,2);
-    assert.equal(p_data.dieu_kien_may,"OK");
+    assert.equal(p_data.so_shot_kiem,2);
+    assert.equal("dieu_kien_may" in p_data,false);
     assert.equal(p_data.ket_luan,"NG");
     assert.deepEqual(p_data.defect_codes,["GC01","GC03"]);
     assert.deepEqual(p_data.measurement.kq,[
@@ -129,6 +133,8 @@ function fixture() {
     assert.doesNotMatch(await page.locator("#done-tbody").textContent(),/CAST-PART/);
     assert.match(await page.locator("#pending-tbody").textContent(),/OP 2[\s\S]*Quá hạn/);
     assert.match(await page.locator("#qc02-defects").textContent(),/Cào xước.*Sứt mẻ/);
+    assert.match(await page.locator("#qc02-defects").textContent(),/Kích thước · Đường kính/);
+    assert.match(await page.locator("#pending-tbody").textContent(),/Ngoài kế hoạch/);
     await page.locator("#board-model").selectOption("PART");
     assert.equal(await page.locator("#done-count").textContent(),"1");
     assert.equal(await page.locator("#nguoi-tbody tr").count(),1);
@@ -145,7 +151,10 @@ function fixture() {
     assert.match(await detail.locator('td[data-result="ok"]').textContent(),/-0.3OK/);
     assert.match(await detail.locator('td[data-result="ng"]').textContent(),/0.2NG/);
     assert.match(await detail.textContent(),/PCS NG ngoại quan1/);
-    assert.equal(await detail.locator("[data-qc-photo]").count(),1);
+    await detail.getByRole("button",{name:"Ảnh 1",exact:true}).click();
+    await page.locator(".qc-zoom-viewer").getByRole("button",{name:"Phóng to +"}).waitFor();
+    await page.locator(".qc-zoom-viewer").getByRole("button",{name:"Đóng ×"}).click();
+    assert.doesNotMatch(await detail.textContent(),/Điều kiện máy/);
     assert.equal(await detail.getByText("Chuyển NG sang duyệt").count(),0);
     await page.goto("https://mes.test/bieu-do-chat-luong.html?tab=kiemsoat");
     const versions = page.locator('[data-l="revision"]');

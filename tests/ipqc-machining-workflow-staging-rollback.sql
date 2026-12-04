@@ -26,7 +26,8 @@ begin
   insert into master_cnc_routing(ma_sp,buoc,loai_may,cycle_time_s)
     values(model,10,'phay_3_truc',30),(model,20,'phay_3_truc',30);
   perform set_config('request.jwt.claim.sub',person::text,true);
-  select * into strict qa from ipqc_gc_queue() where ma_may=m1;
+  select * into strict qa from ipqc_gc_queue_v2() where ma_may=m1;
+  if not qa.ngoai_ke_hoach then raise exception 'Unplanned open station missing'; end if;
   if qa.buoc is not null or qa.op_options<>array[1,2] then raise exception 'Ambiguous routing was guessed'; end if;
   failed:=false; begin perform ipqc_gc_start(m1,model,10,qa.due_at,'dinh_ky'); exception when raise_exception then failed:=true; end;
   if not failed then raise exception 'Unconfigured operation accepted'; end if;
@@ -36,6 +37,14 @@ begin
   select * into strict qa from ipqc_gc_queue() where ma_may=m1;
   select * into strict qa_end from ipqc_gc_queue() where ma_may=m2;
   if qa.buoc<>1 or qa_end.buoc<>2 then raise exception 'Line tag operation mismatch'; end if;
+  -- A line member with an actual open tag still appears when its station is absent.
+  delete from cd_tram_hien_tai where id_tram=m1;
+  select * into strict qa from ipqc_gc_queue_v2() where ma_may=m1;
+  if qa.buoc<>1 or not qa.ngoai_ke_hoach or qa.trang_thai<>'chay' then raise exception 'Active machine without a station is missing'; end if;
+  insert into cd_tram_hien_tai(id_tram,ngay,ca,cong_doan,ten_tram,ma_sp,kh_ca)
+    values(m1,production_day,shift,'Gia Công',m1,model,40);
+  select * into strict qa from ipqc_gc_queue_v2() where ma_may=m1;
+  if qa.ngoai_ke_hoach then raise exception 'Planned machine marked as unplanned'; end if;
   insert into ipqc_btk(ma_sp,cong_doan,phien_ban,so_mau,dang_dung,trang_thai,ngay_hieu_luc,buoc_gia_cong)
     values(model,'gia_cong',marker,2,true,'da_duyet',day_vn-1,'OP 1') returning id into rev;
   insert into ipqc_btk_muc(id_btk,muc_no,ma_dac_tinh,hang_muc,kieu,danh_nghia,dung_sai_tren,dung_sai_duoi,
@@ -51,12 +60,13 @@ begin
     jsonb_build_object('muc_no',1,'mau',1,'gia_tri','-0.3'),
     jsonb_build_object('muc_no',1,'mau',2,'gia_tri','0.2','ma_cvt','QA-2')));
   input:=jsonb_build_object('measurement',findings,'ngoai_quan','NG','defect_codes',jsonb_build_array('GC01','GC03'),
-    'pcs_ng',1,'so_mau_ngoai_quan',2,'dieu_kien_may','OK','ket_luan','NG','ghi_chu','QA xử lý lỗi',
+    'pcs_ng',1,'so_shot_kiem',1,'ket_luan','NG','ghi_chu','QA xử lý lỗi',
     'evidence',jsonb_build_array(photo));
   failed:=false; begin perform ipqc_gc_finish(jar,input||'{"ket_luan":"OK"}'); exception when raise_exception then failed:=true; end;
   if not failed or exists(select 1 from ipqc_gc_lan where request_id=jar) then raise exception 'Wrong OK conclusion was committed'; end if;
   if ipqc_gc_finish(jar,input)<>'NG' or ipqc_gc_finish(jar,input)<>'NG' then raise exception 'Wrong NG conclusion or retry'; end if;
-  select id_su_co into strict source from ipqc_gc_history where id=jar and so_mau_ngoai_quan=2 and pcs_ng=1 and dieu_kien_may='OK';
+  select id_su_co into strict source from ipqc_gc_history where id=jar and so_shot_kiem=1 and so_mau_ngoai_quan is null and pcs_ng=1 and dieu_kien_may is null
+    and failed_dimensions=array['Kích thước QA'];
   if source is null or (select count(*) from gc_su_co where id=source or dc_goc=source)<>2 then
     raise exception 'Expected existing quality stop flow, including the fixture line'; end if;
   perform set_config('request.jwt.claim.sub',user_other::text,true);
@@ -74,6 +84,11 @@ begin
   if pending.check_type<>'sau_su_co' or pending.incident_id<>source then raise exception 'Post-incident inspection not queued'; end if;
   after_id:=ipqc_gc_start(m1,model,1,pending.due_at,'sau_su_co');
   if not exists(select 1 from ipqc_gc_inspection where id=after_id and id_su_co_nguon=source) then raise exception 'Missing source incident'; end if;
+  input:=input||jsonb_build_object('ket_luan','CANH_BAO','so_shot_kiem',3,'evidence',jsonb_build_array(after_id||'/qa.png'));
+  insert into storage.objects(bucket_id,name) values('ipqc-machining-evidence',after_id||'/qa.png');
+  if ipqc_gc_finish(after_id,input)<>'CANH_BAO' then raise exception 'Warning handling failed'; end if;
+  if not exists(select 1 from ipqc_gc_history where id=after_id and ket_qua='NG' and xu_ly='CANH_BAO' and id_su_co is null and so_shot_kiem=3)
+    then raise exception 'Warning overwrote quality result'; end if;
   if (select count(*) from duc_ipqc_checkpoint)<>cast_count or has_function_privilege('authenticated','ipqc_gc_finish_measurement(uuid,jsonb)','EXECUTE')
     then raise exception 'Casting changed or predecessor is still externally callable'; end if;
 end;
