@@ -42,6 +42,11 @@
     <p id="iqcMultiProgress" class="help">LOT mới</p>
     <p id="iqcLotStartedAt" class="help"></p>`;
   side.querySelector('.iqc-report-extra').before(checks);
+  const detailsActions = document.createElement('div');
+  detailsActions.className = 'iqc-lot-detail-actions';
+  detailsActions.hidden = true;
+  detailsActions.innerHTML = '<button type="button" class="button btn-secondary btn-small" id="iqcSaveLotDetails">Lưu thông tin LOT</button><button type="button" class="button btn-secondary btn-small" id="iqcEditSavedDefects">Lỗi và minh chứng đã lưu</button><span id="iqcLotDetailsStatus" role="status"></span>';
+  side.querySelector('.iqc-report-extra').after(detailsActions);
 
   const section = document.createElement('section');
   section.id = 'iqcMultiEntry';
@@ -98,15 +103,15 @@
     if(!target.childNodes.length)target.textContent='Chưa có bản lưu lịch sử mới; kết quả hiện tại vẫn được giữ trong LOT.';
   }
   let lots = [], rounds = [], defects = [], plans = [], catalog = [], selectedLot = null, editRound = null, requestId = crypto.randomUUID(), saving = false, committedLot = null;
-  let dirtyVisual=false, manualNg=false;
+  let dirtyVisual=false, manualNg=false, editingLotDetails=false, metadataVersion=null, savingDetails=false;
   const access = MesAuth.getSession().then(async (session) => {
     const id=session?.user?.id;
     if(!id)return {};
-    const {data}=await sb.from('user_roles').select('role').eq('user_id',id);
-    return {id,manager:(data||[]).some(x=>['admin','qc_manager'].includes(x.role))};
+    const {data}=await sb.from('user_roles').select('role,chuc_danh').eq('user_id',id);
+    return {id,manager:(data||[]).some(x=>[x.role,x.chuc_danh].some(role=>['admin','qc_manager','giam_doc_sx'].includes(role)))};
   }).catch(()=>({}));
   let viewer={};
-  access.then(value=>{viewer=value;renderHistory();});
+  access.then(value=>{viewer=value;applyLotLock();renderHistory();});
   const timeFields=['iqcMultiDate','iqcMultiEndDate','iqcMultiStart','iqcMultiEnd','iqcMultiPause'];
   const today = () => Time.day(Date.now());
   const timeValue = id => $id(id).value;
@@ -298,22 +303,11 @@
         Math.max(0,t.total-accumulated),legacy?'—':Time.stamp(r.tao_luc),legacy?'—':Time.stamp(r.sua_luc)];
       values.forEach(value=>{tr.insertCell().textContent=value;});
       const actions=tr.insertCell();
-      if(!legacy&&!selectedLot.archived&&(viewer.manager||viewer.id&&viewer.id===r.nguoi_tao)){
+      if(canEditRound(r)){
         const edit=text('button','Sửa');edit.type='button';
         edit.onclick=()=>{
           if(dirtyVisual&&!confirm('Bỏ dữ liệu đang nhập để sửa lần kiểm?'))return;
-          editRound=r;
-          resetStart(r);
-          $id('inspector').value=r.nguoi_kiem;
-          $id('iqcMultiChecked').value=r.so_kiem;
-          $id('iqcMultiNg').value=r.so_ng;
-          const saved=defects.filter(d=>String(d.lan_kiem_id)===String(r.id));
-          manualNg=Number(r.so_ng)!==countDefects(saved);
-          resetDefects(saved);
-          requestId=crypto.randomUUID();
-          dirtyVisual=false;
-          refreshTime();
-          $id('iqcMultiRoundMode').textContent='Đang sửa '+label.toLowerCase();
+          openRound(r,label);
           $id('iqcMultiStatus').textContent='Đang sửa '+label.toLowerCase();
         };
         actions.append(edit);
@@ -339,6 +333,62 @@
     for(const id of ['receivedDate','productCode','productName','lotNo','lotQty'])$id(id).readOnly=locked;
     for(const id of ['supplier','iqcScope','inspectionType'])$id(id).disabled=locked;
   }
+  function canEditRound(round) {
+    return round.loai!=='so_du_cu' && !selectedLot?.archived &&
+      (viewer.manager || (viewer.id && viewer.id===round.nguoi_tao));
+  }
+  function applyLotLock() {
+    if(IqcChemicalEntry.isChemical())return;
+    lockLot(!!selectedLot);
+    const canEditDetails = editingLotDetails && viewer.manager && !selectedLot?.archived;
+    if(canEditDetails){$id('lotQty').readOnly=false;$id('supplier').disabled=false;}
+    $id('location').disabled=!!selectedLot&&!canEditDetails;
+    $id('note').readOnly=!!selectedLot&&!canEditDetails;
+    const canOpenDefects=editingLotDetails&&dashboard.defects.some(d=>String(d.lotId)===String(selectedLot?.id));
+    $id('iqcSaveLotDetails').hidden=!canEditDetails;
+    $id('iqcEditSavedDefects').hidden=!canOpenDefects;
+    detailsActions.hidden=!canEditDetails&&!canOpenDefects;
+    $id('saveBtn').disabled=saving||!!committedLot||(editingLotDetails&&!editRound);
+  }
+  $id('iqcEditSavedDefects').onclick=()=>{
+    const first=dashboard.defects.find(d=>String(d.lotId)===String(selectedLot?.id));
+    if(first)editDefect(first.id);
+  };
+  function openRound(r,label) {
+    editRound=r;
+    resetStart(r);
+    $id('inspector').value=r.nguoi_kiem;
+    $id('iqcMultiChecked').value=r.so_kiem;
+    $id('iqcMultiNg').value=r.so_ng;
+    const saved=defects.filter(d=>String(d.lan_kiem_id)===String(r.id));
+    manualNg=Number(r.so_ng)!==countDefects(saved);
+    resetDefects(saved);
+    requestId=crypto.randomUUID();
+    dirtyVisual=false;
+    refreshTime();
+    $id('iqcMultiRoundMode').textContent='Đang sửa '+label.toLowerCase();
+    $id('saveBtn').textContent='Cập nhật lần kiểm';
+    applyLotLock();
+  }
+  $id('iqcSaveLotDetails').onclick=async()=>{
+    if(!editingLotDetails||!selectedLot||!viewer.manager||savingDetails||saving)return;
+    const qty=Number($id('lotQty').value), status=$id('iqcLotDetailsStatus');
+    if(!Number.isSafeInteger(qty)||qty<1||!$id('supplier').value){status.textContent='Nhập nhà cung cấp và số lượng LOT hợp lệ.';return;}
+    const lotId=selectedLot.id;
+    savingDetails=true;
+    $id('iqcSaveLotDetails').disabled=true;
+    try {
+      const r=await sb.rpc('iqc_sua_thong_tin_lot',{p_id:lotId,p_updated_at:metadataVersion,p_lot:{
+        lot_qty:qty,supplier:$id('supplier').value,note:$id('note').value,location:$id('location').value
+      }});
+      if(r.error)throw r.error;
+      metadataVersion=r.data.updated_at;
+      status.textContent='Đã cập nhật thông tin LOT.';
+      try { await loadDashboard(); }
+      catch(e) { status.textContent='Đã lưu thông tin LOT. Tải lại danh sách để xem số tổng hợp.'; }
+    } catch(e) { status.textContent=e.message||String(e); }
+    finally { savingDetails=false;$id('iqcSaveLotDetails').disabled=false; }
+  };
   const oldGet=IqcApi.getDashboardData.bind(IqcApi);
   IqcApi.getDashboardData=async()=>{
     const [d,rr,dr,pr,cr]=await Promise.all([oldGet(),sbTaiHet(()=>sb.from('iqc_lan_kiem').select('*').order('id')),sbTaiHet(()=>sb.from('iqc_lan_kiem_loi').select('*').order('id')),sbTaiHet(()=>sb.from('iqc_aql_ke_hoach').select('*').order('lot_id')),sbTaiHet(()=>sb.from('iqc_aql_lua_chon').select('*').order('lot_id'))]);
@@ -350,33 +400,54 @@
   };
   async function continueLot(id) {
     const lot=lots.find(l=>String(l.id)===String(id));if(!lot||lot.method==='hoa_hoc')return;
-    const opened=await editLot(id);if(opened===false){$id('iqcMultiLot').value=selectedLot?String(selectedLot.id):'';return false;}selectedLot=lot;lockLot(true);editRound=null;resetStart();$id('iqcMultiLot').value=String(id);resetDefects();
+    const opened=await editLot(id,'continue');if(opened===false){$id('iqcMultiLot').value=selectedLot?String(selectedLot.id):'';return false;}
     const last=rounds.filter(r=>String(r.lot_id)===String(id)&&r.loai!=='so_du_cu').sort((a,b)=>Number(b.id)-Number(a.id))[0];if(last?.nguoi_kiem)$id('inspector').value=last.nguoi_kiem;
     $id('iqcMultiDate').value=today();for(const id of ['iqcMultiChecked','iqcMultiOk','iqcMultiNg'])$id(id).value='';requestId=crypto.randomUUID();renderHistory();$id('formSection').scrollIntoView({behavior:'smooth'});
   }
   const previousEdit=editLot;
-  editLot=async id=>{
+  editLot=async (id,mode='edit')=>{
+    if(savingDetails)return false;
     if(!saving&&!IqcChemicalEntry.isChemical()&&dirtyVisual&&!confirm('Đổi LOT sẽ bỏ dữ liệu chưa lưu. Tiếp tục?'))return false;
     if(!IqcChemicalEntry.isChemical())lockLot(false);
-    await previousEdit(id);
-    const lot=lots.find(l=>String(l.id)===String(id));
-    if(lot&&lot.method!=='hoa_hoc'){selectedLot=lot;lockLot(true);editRound=null;manualNg=false;resetStart();requestId=crypto.randomUUID();$id('iqcMultiLot').value=String(id);$id('iqcMultiChecked').value='';resetDefects();renderHistory();}
-    else {selectedLot=null;if(lot?.method==='hoa_hoc'){chemistryRegister.hidden=true;await loadChemistryHistory(id);}}
+    const fresh=await previousEdit(id);
+    if(!fresh)return false;
+    const lot={...lots.find(l=>String(l.id)===String(id)),...fresh};
+    editingLotDetails=mode==='edit'&&lot.method!=='hoa_hoc';
+    metadataVersion=fresh.updatedAt;
+    $id('iqcLotDetailsStatus').textContent='';
+    if(lot.method!=='hoa_hoc'){
+      selectedLot=lot;editRound=null;manualNg=false;resetStart();requestId=crypto.randomUUID();
+      $id('iqcMultiLot').value=String(id);$id('iqcMultiChecked').value='';resetDefects();
+      applyLotLock();renderHistory();
+      if(editingLotDetails){
+        const history=rounds.filter(r=>String(r.lot_id)===String(id)&&r.loai!=='so_du_cu')
+          .sort((a,b)=>Number(a.id)-Number(b.id));
+        const last=history.filter(canEditRound).at(-1);
+        if(last)openRound(last,'Lần '+(history.indexOf(last)+1));
+        else $id('iqcMultiRoundMode').textContent='Chưa có lần kiểm có thể chỉnh sửa';
+      }
+    } else {
+      selectedLot=null;detailsActions.hidden=true;chemistryRegister.hidden=true;
+      $id('location').disabled=false;$id('note').readOnly=false;$id('saveBtn').disabled=false;
+      await loadChemistryHistory(id);
+    }
     dirtyVisual=false;return true;
   };
   window.addEventListener('iqc-catalog-refreshed',()=>{if(IqcChemicalEntry.isChemical()&&editingId)loadChemistryHistory(editingId).catch(console.error);});
   $id('iqcMultiLot').onchange=async e=>{if(e.target.value)await continueLot(e.target.value);else {if(dirtyVisual&&!confirm('Bỏ dữ liệu chưa lưu để nhập LOT mới?')){e.target.value=selectedLot?String(selectedLot.id):'';return;}resetForm();selectedLot=null;renderHistory();}};
   async function reloadSaved() {
-    const d=await IqcApi.getDashboardData();renderDashboard(d);await continueLot(committedLot);
-    committedLot=null;$id('iqcMultiRetry').hidden=true;$id('saveBtn').disabled=false;
+    const d=await IqcApi.getDashboardData();renderDashboard(d);
+    const opened=editingLotDetails?await editLot(committedLot):await continueLot(committedLot);
+    if(opened===false)throw Error('Không mở được LOT đã lưu');
+    committedLot=null;$id('iqcMultiRetry').hidden=true;applyLotLock();
   }
   $id('iqcMultiRetry').onclick=async()=>{try{await reloadSaved();}catch(e){$id('iqcMultiStatus').textContent='Đã lưu; chưa tải lại được LOT: '+(e.message||e);}};
-  form.addEventListener('reset',e=>{if(e.defaultPrevented)return;selectedLot=null;editRound=null;dirtyVisual=false;manualNg=false;lockLot(false);resetStart();chemistryRegister.hidden=false;requestId=crypto.randomUUID();chemistryRegisterId=crypto.randomUUID();queueMicrotask(()=>{resetDefects();resetStart();if(!$id('inspectionType').value){$id('inspectionType').value='Kiểm tra 100%';$id('inspectionType').dispatchEvent(new Event('change'));}renderHistory();});});
+  form.addEventListener('reset',e=>{if(e.defaultPrevented)return;selectedLot=null;editRound=null;editingLotDetails=false;metadataVersion=null;dirtyVisual=false;manualNg=false;applyLotLock();resetStart();chemistryRegister.hidden=false;requestId=crypto.randomUUID();chemistryRegisterId=crypto.randomUUID();queueMicrotask(()=>{resetDefects();resetStart();if(!$id('inspectionType').value){$id('inspectionType').value='Kiểm tra 100%';$id('inspectionType').dispatchEvent(new Event('change'));}renderHistory();});});
   resetStart();renderHistory();
   loadDefectCatalog().catch(e=>{$id('iqcMultiCatalogStatus').textContent='Không tải được danh mục lỗi IQC: '+(e.message||e);});
   form.addEventListener('submit',async e=>{
     if(IqcChemicalEntry.isChemical())return;
-    e.preventDefault();e.stopImmediatePropagation();if(saving||committedLot)return;
+    e.preventDefault();e.stopImmediatePropagation();if(saving||savingDetails||committedLot||(editingLotDetails&&!editRound))return;
     saving=true;$id('saveBtn').disabled=true;
     try {
       refreshDefectFeedback();
@@ -428,7 +499,7 @@
       if(result.error)throw result.error;
       requestId=crypto.randomUUID();editRound=null;dirtyVisual=false;committedLot=result.data.lot_id;$id('iqcMultiStatus').textContent='Đã lưu lần kiểm.';
       try{await reloadSaved();}catch(err){$id('iqcMultiRetry').hidden=false;$id('iqcMultiStatus').textContent='Đã lưu; chưa tải lại được LOT: '+(err.message||err);}
-    }catch(err){$id('iqcMultiStatus').textContent='Chưa xác nhận được lần lưu: '+(err.message||err)+'. Giữ dữ liệu và thử lại.';}finally{saving=false;$id('saveBtn').disabled=!!committedLot;}
+    }catch(err){$id('iqcMultiStatus').textContent='Chưa xác nhận được lần lưu: '+(err.message||err)+'. Giữ dữ liệu và thử lại.';}finally{saving=false;applyLotLock();}
   },true);
   window.IqcMultiEntry={continueLot,totals,lotTiming,hasUnsaved:()=>!IqcChemicalEntry.isChemical()&&dirtyVisual,getData:()=>({lots,rounds,defects,plans})};
 })();

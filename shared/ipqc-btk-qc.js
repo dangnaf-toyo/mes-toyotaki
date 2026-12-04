@@ -128,7 +128,8 @@
         const laGdsx = role === 'giam_doc_sx' || !!(data && data.chuc_danh === 'giam_doc_sx');   // T211: admin kiêm GĐSX
         const admin = role === 'admin' && typeof IS_PROD !== 'undefined' && !IS_PROD;
         return { uid: s.user.id, role, soan: SOAN.includes(role), kiemTra: admin || role === 'qc_manager', pheDuyet: admin || laGdsx,
-          huyMoi: role === 'qc_manager' || role === 'admin' };
+          huyMoi: role === 'qc_manager' || role === 'admin',
+          xoaBanNhap: admin || role === 'admin' || role === 'qc_manager' || laGdsx };
       } catch (e) { return { uid: null, role: null }; }
     })();
     return quyenP;
@@ -171,7 +172,7 @@
     const nut = [];
     if (tt === 'cho_kiem_tra' && q.kiemTra) nut.push('<button class="btn p" type="button" data-duyet="kiem_tra">✓ Kiểm tra đạt — chuyển GĐ SX</button>', '<button class="btn d" type="button" data-duyet="tra_lai">Trả lại</button>');
     if (tt === 'cho_phe_duyet' && q.pheDuyet) nut.push('<button class="btn p" type="button" data-duyet="phe_duyet">✓ Phê duyệt — áp dụng</button>', '<button class="btn d" type="button" data-duyet="tra_lai">Trả lại</button>');
-    if (q.uid && (r.nguoi_lap_uid === q.uid || q.huyMoi)) nut.push('<button class="btn d" type="button" data-huy>Huỷ bản nháp</button>');
+    if (q.uid && q.xoaBanNhap) nut.push('<button class="btn d" type="button" data-huy>Huỷ bản nháp</button>');
     if (nut.length) h += '<div class="nut">' + nut.join('') + '</div>';
     return h + '</div>';
   }
@@ -1090,33 +1091,47 @@
     function veTongQuan(data, loc) {
       const tq = el.querySelector('[data-tq]'); if (!tq) return;
       const lan = (data.lan || []).filter(loc);
-      if (st.cd === 'duc') {
-        const rows = (data.muc || []).map(m => {
-          const results = lan.filter(l => l.id_btk === data.btk?.id).flatMap(l => (l.kq || []).filter(k => k.muc_no === m.muc_no && typeof k.dat === 'boolean'));
-          const ng = results.filter(k => k.dat === false).length;
-          return '<tr><td>' + esc(st.cd === 'duc' ? noText(m) : m.muc_no) + '</td><td>' + esc(m.hang_muc) + '</td><td>' + results.length + '</td><td>' + (results.length - ng) + '</td><td>' + ng + '</td><td>' +
-            (results.length ? (100 * ng / results.length).toFixed(1) + '%' : 'Chưa kiểm') + '</td></tr>';
-        }).join('');
-        tq.innerHTML = '<b>Tổng quan các hạng mục — phiên bản hiện tại</b><div class="tbl"><table><tr><th>No</th><th>Hạng mục</th><th>Kết quả đo</th><th>OK</th><th>NG</th><th>Tỷ lệ NG</th></tr>' + rows + '</table></div>' +
-          IpqcCastingHistory.html(lan);
-        return;
-      }
+      const casting = st.cd === 'duc';
+      const current = casting ? lan.filter(l => l.id_btk === data.btk?.id) : lan;
       const rows = (data.muc || []).map(m => {
-        if (m.kieu !== 'so') {
-          const kq = []; lan.forEach(l => (l.kq || []).filter(k => k.muc_no === m.muc_no).forEach(k => kq.push(k)));
-          const ng = kq.filter(k => !k.dat).length;
-          return '<tr><td><span class="no">' + esc(st.cd === 'duc' ? noText(m) : m.muc_no) + '</span></td><td>' + esc(m.hang_muc) + '</td><td class="mono">' + kq.length + '</td><td>—</td><td>—</td><td class="mono">NG ' + (kq.length ? (ng / kq.length * 100).toFixed(1) : '0') + '%</td><td>' + (ng ? '<span class="tag ng">Có NG</span>' : '<span class="tag ok">Ổn định</span>') + '</td></tr>';
-        }
-        const r = diemVaViPham(data, m, loc), d = S().soLe(m);
-        const vals = []; r.pts.forEach(p => vals.push(...p.vals));
-        const nl = S().nangLuc(vals, r.sp);
-        const ngoai = vals.filter(v => S().datGiaTri(v, r.sp) === false).length;
-        const gan = r.vp.some(v => v.i >= r.pts.length - 10);
-        const tag = ngoai ? '<span class="tag ng">Có điểm NG</span>' : gan ? '<span class="tag w">Bất thường</span>' : nl.cpk !== null && nl.cpk < 1.33 ? '<span class="tag w">Cpk thấp</span>' : '<span class="tag ok">Ổn định</span>';
-        return '<tr class="clk' + (m.muc_no === st.no ? ' sel' : '') + '" data-chonno="' + m.muc_no + '"><td><span class="no">' + esc(st.cd === 'duc' ? noText(m) : m.muc_no) + '</span></td><td>' + esc(m.hang_muc) + ' <span class="mono" style="color:#475569">' + esc(st.cd==='gia_cong'?IpqcGcStandard.dimension(m):S().chuanText(m)) + '</span></td>' +
-          '<td class="mono">' + r.pts.length + '</td><td class="mono">' + S().fmt(nl.tb, d) + '</td><td class="mono" style="font-weight:700;color:' + (nl.cpk !== null && nl.cpk < 1.33 ? '#B91C1C' : '#166534') + '">' + (nl.cpk === null ? '—' : nl.cpk.toFixed(2)) + '</td><td class="mono">' + ngoai + '</td><td>' + tag + '</td></tr>';
+        const matches = current.map(l => (l.kq || []).filter(k => k.muc_no === m.muc_no));
+        const saved = matches.flat().filter(k => typeof k.dat === 'boolean');
+        const ng = saved.filter(k => !k.dat).length;
+        const numeric = m.kieu === 'so';
+        const measured = saved.filter(k => k.gia_tri != null && Number.isFinite(Number(k.gia_tri)));
+        const scopes = casting ? [...new Set(measured.map(k => k.ma_cvt || ''))] : [''];
+        const series = numeric ? scopes.map(code => diemVaViPham(data, m, loc, st.cd, code)) : [];
+        const vals = series.flatMap(s => s.pts.flatMap(p => p.vals));
+        const sp = S().specMuc(m);
+        const average = S().nangLuc(vals, sp).tb;
+        // CVT are independent positions. Report the lowest available Cpk instead of pooling positions.
+        const cpks = series.map(s => S().nangLuc(s.pts.flatMap(p => p.vals), sp).cpk).filter(v => v !== null);
+        const cpk = cpks.length ? Math.min(...cpks) : null;
+        const ngoai = casting ? measured.filter(k => !k.dat).length : vals.filter(v => S().datGiaTri(v, sp) === false).length;
+        const recent = series.some(s => s.vp.some(v => v.i >= s.pts.length - 10));
+        const enough = series.length && series.every(s => s.pts.length >= 5 && s.lim?.ucl > s.lim?.lcl);
+        const tags = [];
+        if (ngoai || ng) tags.push('<span class="tag ng">Có điểm NG</span>');
+        if (recent) tags.push('<span class="tag w">SPC bất thường</span>');
+        if (cpk !== null && cpk < 1.33) tags.push('<span class="tag w">Cpk thấp</span>');
+        if (numeric && !enough) tags.push('<span class="tag no">Chưa đủ dữ liệu</span>');
+        if (!tags.length) tags.push(numeric ? '<span class="tag ok">Ổn định</span>' :
+          saved.length ? '<span class="tag ok">OK</span>' : '<span class="tag no">Chưa kiểm</span>');
+        const sessions = casting
+          ? matches.filter(group => group.some(k => numeric ? k.gia_tri != null && Number.isFinite(Number(k.gia_tri)) : typeof k.dat === 'boolean')).length
+          : numeric ? series[0].pts.length : saved.length;
+        const link = numeric ? ' class="clk' + (m.muc_no === st.no ? ' sel' : '') + '" data-chonno="' + m.muc_no + '"' : '';
+        const dimension = numeric ? ' <span class="mono">' + esc(casting ? S().chuanText(m) : IpqcGcStandard.dimension(m)) + '</span>' : '';
+        const counts = casting ? '<td>' + saved.length + '</td><td>' + (saved.length - ng) + '</td><td>' + ng + '</td><td>' +
+          (saved.length ? (100 * ng / saved.length).toFixed(1) + '%' : 'Chưa kiểm') + '</td>' : '';
+        return '<tr' + link + '><td><span class="no">' + esc(casting ? noText(m) : m.muc_no) + '</span></td><td>' + esc(m.hang_muc) + dimension +
+          '</td><td class="mono">' + sessions + '</td><td class="mono">' + S().fmt(average, S().soLe(m)) +
+          '</td><td class="mono" style="font-weight:700;color:' + (cpk !== null && cpk < 1.33 ? '#B91C1C' : '#166534') + '">' + (cpk === null ? '—' : cpk.toFixed(2)) +
+          '</td><td class="mono">' + (numeric ? ngoai : '—') + '</td>' + counts + '<td>' + tags.join(' ') + '</td></tr>';
       }).join('');
-      tq.innerHTML = '<div class="ttl"><span class="sp">Tổng quan các hạng mục — ' + esc(st.ma) + '</span></div><div class="tbl"><table style="min-width:600px"><tr><th>No</th><th>Hạng mục</th><th>Số lần</th><th>X̄</th><th>Cpk</th><th>Ngoài TC</th><th>Trạng thái</th></tr>' + rows + '</table></div>';
+      tq.innerHTML = '<div class="ttl"><span class="sp">Tổng quan các hạng mục — ' + esc(st.ma) + '</span></div><div class="tbl"><table style="min-width:600px"><tr><th>No</th><th>Hạng mục</th><th>Số lần đo</th><th>X̄</th><th>Cpk</th><th>Ngoài TC</th>' +
+        (casting ? '<th>Kết quả đo</th><th>OK</th><th>NG</th><th>Tỷ lệ NG</th>' : '') + '<th>Trạng thái</th></tr>' + rows + '</table></div>' +
+        (casting ? '<p class="hint">Số liệu theo phiên bản hiện tại. Cpk là giá trị thấp nhất trong các nhóm CVT hoặc mẫu cũ có thể tính. SPC được đánh giá riêng cho từng nhóm.</p>' + IpqcCastingHistory.html(lan) : '');
     }
 
     async function veGioiHan(m, lim, d) {

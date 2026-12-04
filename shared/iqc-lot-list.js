@@ -34,7 +34,12 @@
       button('Xem',()=>openDetail(String(lot.id)));
       if(lot.method!=='hoa_hoc'){button('Tiếp tục kiểm',async()=>{await IqcMultiEntry.continueLot(lot.id);activate('form');});button('Lịch sử',async()=>{await IqcMultiEntry.continueLot(lot.id);activate('form');document.getElementById('iqcMultiHistory').scrollIntoView({block:'nearest'});});}
       else button('Tiếp tục kiểm',async()=>{await editLot(lot.id);activate('form');});
-      if(lot.method!=='hoa_hoc')button('Sửa',()=>IqcLotActions.edit(lot.id));else button('Sửa',async()=>{await editLot(lot.id);activate('form');});body.append(tr);
+      if(!lot.archived){
+        button('Sửa',()=>IqcLotActions.edit(lot.id));
+        button('Xóa',()=>deleteLotUI(lot.id,lot.lotNo));
+        actions.lastElementChild.setAttribute('data-iqc-delete','');
+      }
+      body.append(tr);
     }
   }
   for(const id of ['iqcLotQuick','iqcLotSupplier','iqcLotStartDate','iqcLotEndDate','iqcLotProgress'])document.getElementById(id).addEventListener('input',render);
@@ -43,7 +48,7 @@
   document.getElementById('iqcDashboardTab').onclick=()=>showPage('stats');
   const oldRender=renderDashboard;renderDashboard=function(d){oldRender(d);data=d.lots||[];render();};
   const oldShow=showPage;showPage=function(p){oldShow(p);if(p==='iqc')activate('list');};
-  const oldEdit=editLot;editLot=async function(id){const result=await oldEdit(id);if(result!==false)activate('form');return result;};
+  const oldEdit=editLot;editLot=async function(id,mode){const result=await oldEdit(id,mode);if(result!==false)activate('form');return result;};
   const oldDefect=openDefect;openDefect=function(){oldDefect();activate('form');};
   const oldEditDefect=editDefect;editDefect=function(id){oldEditDefect(id);activate('form');};
   if(IqcWorkspace.getSnapshot()){data=IqcWorkspace.getSnapshot().lots||[];render();}

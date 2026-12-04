@@ -170,10 +170,12 @@
   const oldEdit = editLot;
   editLot = async function (id) {
     showPage("iqc");
-    await oldEdit(id);
+    const lot = await oldEdit(id);
+    if (!lot) return false;
     activeLot = id;
     closeDefect();
     context();
     optional.open = true;
+    return lot;
   };
 })();

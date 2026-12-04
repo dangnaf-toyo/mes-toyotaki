@@ -659,6 +659,7 @@
           flex-wrap: wrap;
         }
       }
+      :root:not([data-iqc-can-delete]) [data-iqc-delete] { display: none; }
     </style>
   </head>
   <body>
@@ -1182,6 +1183,7 @@
 
         const normalizeDefect = (row = {}, lotMap = new Map()) => ({
           id: row.id,
+          updatedAt: row.updated_at,
           lotId: row.lot_id,
           lotNo: lotMap.get(row.lot_id)?.lotNo || "",
           defectType: row.defect_type || "NG khác",
@@ -1362,8 +1364,9 @@
 
           async deleteLot(id) {
             await requireAuth();
-            const { error } = await sb.from("iqc_lots").delete().eq("id", id);
+            const { error, data } = await sb.from("iqc_lots").delete().eq("id", id).select("id").maybeSingle();
             if (error) throw error;
+            if (!data) throw new Error("Không xóa được LOT hoặc LOT không còn tồn tại.");
             return { ok: true };
           },
 
@@ -1396,33 +1399,26 @@
 
           async deleteDefect(id) {
             await requireAuth();
-            const { error } = await sb.from("iqc_defects").delete().eq("id", id);
+            const { error, data } = await sb.from("iqc_defects").delete().eq("id", id).select("id").maybeSingle();
             if (error) throw error;
+            if (!data) throw new Error("Không xóa được lỗi hoặc lỗi không còn tồn tại.");
             return { ok: true };
           },
 
-          async replaceLotDefects(lotId, itemsJson) {
+          async saveLotDefects(lotId, items) {
             await requireAuth();
-            const items = JSON.parse(itemsJson || "[]");
-            const { error: delErr } = await sb.from("iqc_defects").delete().eq("lot_id", lotId);
-            if (delErr) throw delErr;
             const rows = items.map((item) => ({
-              lot_id: lotId,
+              id: item.id || null,
+              updated_at: item.updatedAt || null,
               defect_type: item.defectType || "NG khác",
               defect_name: item.defectName || "",
               defect_qty: toNumber(item.defectQty, 0),
               note: item.note || "",
               images: item.images || "",
             }));
-            if (rows.length) {
-              const { error: insErr } = await sb.from("iqc_defects").insert(rows);
-              if (insErr) throw insErr;
-            }
-            return {
-              expectedCount: rows.length,
-              actualCount: rows.length,
-              totalQty: rows.reduce((sum, row) => sum + toNumber(row.defect_qty, 0), 0),
-            };
+            const { data, error } = await sb.rpc("iqc_luu_loi_lot", { p_lot_id: lotId, p_rows: rows });
+            if (error) throw error;
+            return data;
           },
 
           async uploadImage(dataUrl, name, type) {
@@ -1595,6 +1591,11 @@
         completingLot = null,
         currentPage = "iqc",
         statsRefreshTimer = null;
+      let iqcCanDelete = false;
+      MesAuth.getMyRow?.().then(row => {
+        iqcCanDelete = [row?.role, row?.chuc_danh].some(role => ["admin", "qc_manager", "giam_doc_sx"].includes(role));
+        document.documentElement.toggleAttribute("data-iqc-can-delete", iqcCanDelete);
+      }).catch(console.error);
       const $ = (id) => document.getElementById(id),
         val = (id) => $(id).value;
       function esc(x) {
@@ -1678,7 +1679,7 @@
             l.status !== "Đã kiểm tra"
               ? `<button class="button btn-success btn-small" onclick="openComplete('${esc(l.id)}')">Hoàn thành kiểm tra</button>`
               : "";
-          tb.innerHTML += `<tr><td>${esc(l.receivedDate)}</td><td>${esc(l.sampledDate)}</td><td>${esc(l.pickupDate)}</td><td>${esc(l.supplier)}</td><td>${esc(l.scope || "—")}</td><td>${esc(l.inspectorName || l.inspector)}</td><td>${esc(l.productCode)}</td><td>${esc(l.productName)}</td><td><button type="button" class="button btn-secondary btn-small" onclick="openDetail('${esc(l.id)}')">${esc(l.lotNo)}</button></td><td>${l.method === "hoa_hoc" ? "—" : l.lotQty}</td><td>${esc(l.inspectionType)}</td><td>${l.method === "hoa_hoc" ? "—" : l.sampleQty}</td><td>${esc(l.aql || "—")}</td><td>${esc(l.location)}</td><td>${st}</td><td class="timer ${l.completedMs ? "done" : ""}" data-start="${l.startMs || ""}" data-end="${l.completedMs || ""}" data-min="${l.inspectionMinutes || 0}" data-status="${esc(l.status || "")}">${timerText(l)}</td><td>${res}</td><td class="ok">${l.inspectionType === "Kiểm tra 100%" ? l.okQty : "—"}</td><td class="ng">${l.inspectionType === "Kiểm tra 100%" ? l.ngQty : "—"}</td><td>${l.inspectionType === "Kiểm tra 100%" ? Number(l.okPercent).toFixed(2) + "%" : "—"}</td><td>${l.inspectionType === "Kiểm tra 100%" ? Number(l.ngPercent).toFixed(2) + "%" : "—"}</td><td class="note-cell">${esc(l.note || "")}</td><td><button class="button btn-secondary btn-small" onclick="editLot('${esc(l.id)}')">Sửa</button> <button class="button btn-danger btn-small" onclick="deleteLotUI('${esc(l.id)}','${esc(l.lotNo)}')">Xoá</button> ${action}</td></tr>`;
+          tb.innerHTML += `<tr><td>${esc(l.receivedDate)}</td><td>${esc(l.sampledDate)}</td><td>${esc(l.pickupDate)}</td><td>${esc(l.supplier)}</td><td>${esc(l.scope || "—")}</td><td>${esc(l.inspectorName || l.inspector)}</td><td>${esc(l.productCode)}</td><td>${esc(l.productName)}</td><td><button type="button" class="button btn-secondary btn-small" onclick="openDetail('${esc(l.id)}')">${esc(l.lotNo)}</button></td><td>${l.method === "hoa_hoc" ? "—" : l.lotQty}</td><td>${esc(l.inspectionType)}</td><td>${l.method === "hoa_hoc" ? "—" : l.sampleQty}</td><td>${esc(l.aql || "—")}</td><td>${esc(l.location)}</td><td>${st}</td><td class="timer ${l.completedMs ? "done" : ""}" data-start="${l.startMs || ""}" data-end="${l.completedMs || ""}" data-min="${l.inspectionMinutes || 0}" data-status="${esc(l.status || "")}">${timerText(l)}</td><td>${res}</td><td class="ok">${l.inspectionType === "Kiểm tra 100%" ? l.okQty : "—"}</td><td class="ng">${l.inspectionType === "Kiểm tra 100%" ? l.ngQty : "—"}</td><td>${l.inspectionType === "Kiểm tra 100%" ? Number(l.okPercent).toFixed(2) + "%" : "—"}</td><td>${l.inspectionType === "Kiểm tra 100%" ? Number(l.ngPercent).toFixed(2) + "%" : "—"}</td><td class="note-cell">${esc(l.note || "")}</td><td><button class="button btn-secondary btn-small" onclick="editLot('${esc(l.id)}')">Sửa</button> <button class="button btn-danger btn-small" data-iqc-delete onclick="deleteLotUI('${esc(l.id)}','${esc(l.lotNo)}')">Xoá</button> ${action}</td></tr>`;
         });
         renderDefects(d.defects);
         populateDefectLots();
@@ -1737,8 +1738,10 @@
         try {
           const lot = await IqcApi.getLot(id);
           fillLot(lot);
+          return lot;
         } catch (e) {
           alert(e.message || "Lỗi tải LOT");
+          return false;
         }
       }
       function fillLot(l) {
@@ -1985,6 +1988,7 @@
         const row = document.createElement("div");
         row.className = "defect-row";
         row.dataset.id = data.id || "";
+        row.dataset.updatedAt = data.updatedAt || "";
         row.dataset.images = data.images || "";
         const isApp = data.defectType === "NG ngoại quan";
         let selectedApp = "";
@@ -2001,6 +2005,19 @@
         } else extra = data.defectName || "";
         row.innerHTML = `<div class="defect-row-grid"><div><label>Loại NG</label><select class="d-type"><option ${data.defectType === "NG kích thước" ? "selected" : ""}>NG kích thước</option><option ${data.defectType === "NG ngoại quan" ? "selected" : ""}>NG ngoại quan</option><option ${data.defectType === "NG khác" ? "selected" : ""}>NG khác</option></select></div><div class="d-appearance-wrap ${isApp ? "" : "hidden"}"><label>Lỗi ngoại quan</label><select class="d-appearance">${appearanceOptionsHtml(selectedApp)}</select></div><div><label class="d-name-label">Chi tiết lỗi</label><input class="d-name" placeholder="${data.defectType === "NG khác" ? "Nhập chi tiết lỗi" : "Chi tiết thêm (nếu cần)"}" value="${esc(extra)}"></div><div><label>Số lượng (PCS)</label><input type="number" min="1" class="d-qty" value="${data.defectQty || ""}"></div><div><label>Ghi chú</label><input class="d-note" value="${esc(data.note || "")}"></div><button type="button" class="button btn-secondary btn-small remove-defect" onclick="removeDefectRow(this.closest('.defect-row'))">Xoá</button></div><div style="margin-top:8px"><label style="font-size:11px;font-weight:700;color:var(--text-muted)">Ảnh lỗi</label><input type="file" class="d-images" multiple accept="image/*"></div>`;
         wrap.appendChild(row);
+        if (data.id) row.querySelector(".remove-defect").setAttribute("data-iqc-delete", "");
+        if (data.images) {
+          const saved = document.createElement("div");
+          for (const [i,url] of data.images.split("|").filter(Boolean).entries()) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "button btn-secondary btn-small";
+            button.textContent = "Xem ảnh " + (i + 1);
+            button.onclick = () => Qc02View.photo(url);
+            saved.append(button);
+          }
+          row.querySelector(".d-images").after(saved);
+        }
         updateDefectRowCount();
         const type = row.querySelector(".d-type");
         const appSel = row.querySelector(".d-appearance");
@@ -2041,11 +2058,16 @@
       function editDefect(id) {
         const d = dashboard.defects.find((x) => String(x.id) === String(id));
         if (!d) return alert("Không tìm thấy lỗi.");
-        const all = dashboard.defects.filter((x) => String(x.lotId) === String(d.lotId));
-        defectEditingId = d.lotId;
-        populateDefectLots(d.lotId);
+        editLotDefects(d.lotId);
+      }
+      function editLotDefects(id) {
+        const all = dashboard.defects.filter((x) => String(x.lotId) === String(id));
+        if (!all.length) return;
+        defectEditingId = id;
+        populateDefectLots(id);
+        $("defectLot").disabled = true;
         $("defectModalTitle").innerText =
-          "✏️ Sửa / thêm toàn bộ lỗi — LOT " + d.lotNo + " (" + all.length + " lỗi đã lưu)";
+          "✏️ Sửa / thêm toàn bộ lỗi — LOT " + all[0].lotNo + " (" + all.length + " lỗi đã lưu)";
         $("defectRows").innerHTML = "";
         loadAppearanceOptions(() => {
           if (all.length) all.forEach((x) => addDefectRow(x));
@@ -2061,6 +2083,7 @@
           updateDefectRowCount();
           return;
         }
+        if (!iqcCanDelete) return;
         const name = row.querySelector(".d-name")?.value || row.querySelector(".d-appearance")?.value || "lỗi này";
         if (!confirm("Xóa lỗi đã lưu này khỏi hệ thống?\n" + name)) return;
         (async () => {
@@ -2076,6 +2099,7 @@
       }
       function closeDefect() {
         $("defectModal").classList.add("hidden");
+        $("defectLot").disabled = false;
         defectEditingId = null;
       }
       function collectDefectRows() {
@@ -2086,7 +2110,7 @@
           const name = type === "NG ngoại quan" ? app + (extra ? " — " + extra : "") : extra;
           return {
             id: row.dataset.id || "",
-            existingImages: row.dataset.images || "",
+            updatedAt: row.dataset.updatedAt,
             row,
             type,
             name,
@@ -2138,11 +2162,13 @@
 
           const newUrls = await uploadDefectFiles(r.files);
           items.push({
+            id: r.id,
+            updatedAt: r.updatedAt,
             defectType: r.type,
             defectName: r.name,
             defectQty: r.qty,
             note: r.note,
-            images: newUrls.length ? newUrls.join("|") : r.existingImages || "",
+            images: newUrls.join("|"),
           });
         }
 
@@ -2153,12 +2179,12 @@
         btns.forEach((b) => (b.disabled = true));
 
         try {
-          const res = await IqcApi.replaceLotDefects(lotId, JSON.stringify(items));
+          const res = await IqcApi.saveLotDefects(lotId, items);
           btns.forEach((b) => (b.disabled = false));
-          if (Number(res.actualCount) !== Number(res.expectedCount)) {
+          if (Number(res.actualCount) !== countBefore) {
             alert(
               "CẢNH BÁO: Gửi " +
-                res.expectedCount +
+                countBefore +
                 " loại nhưng Sheet đọc lại " +
                 res.actualCount +
                 " loại. Hãy chụp thông báo này gửi lại.",
@@ -2197,7 +2223,7 @@
               )
               .join(" ");
             const t = lotTotals[String(d.lotId)] || { qty: 0, items: 0 };
-            tb.innerHTML += `<tr><td>${esc(d.lotNo)}</td><td><b>${esc(d.defectType)}</b></td><td>${esc(d.defectName)}</td><td class="ng">${d.defectQty}</td><td class="ng">${Number(d.defectPercent).toFixed(2)}%</td><td><b>${t.qty} PCS</b> / ${t.items} loại</td><td>${imgs}</td><td>${esc(d.time)}</td><td><button class="button btn-secondary btn-small" onclick="editDefect('${esc(d.id)}')">Sửa</button> <button class="button btn-danger btn-small" onclick="deleteDefectUI('${esc(d.id)}','${esc(d.lotNo)}','${esc(d.defectName)}')">Xoá</button></td></tr>`;
+            tb.innerHTML += `<tr><td>${esc(d.lotNo)}</td><td><b>${esc(d.defectType)}</b></td><td>${esc(d.defectName)}</td><td class="ng">${d.defectQty}</td><td class="ng">${Number(d.defectPercent).toFixed(2)}%</td><td><b>${t.qty} PCS</b> / ${t.items} loại</td><td>${imgs}</td><td>${esc(d.time)}</td><td><button class="button btn-secondary btn-small" onclick="editDefect('${esc(d.id)}')">Sửa</button> <button class="button btn-danger btn-small" data-iqc-delete onclick="deleteDefectUI('${esc(d.id)}','${esc(d.lotNo)}','${esc(d.defectName)}')">Xoá</button></td></tr>`;
           });
         const overview = $("defectOverview");
         const entries = Object.values(lotTotals);
@@ -2218,6 +2244,7 @@
             .join("");
       }
       async function deleteDefectUI(id, lotNo, name) {
+        if (!iqcCanDelete) return;
         if (!confirm(`Xóa lỗi "${name}" của LOT ${lotNo}?\nDữ liệu lỗi này sẽ bị xóa khỏi hệ thống.`)) return;
         try {
           await IqcApi.deleteDefect(id);
@@ -2228,6 +2255,7 @@
         }
       }
       async function deleteLotUI(id, lotNo) {
+        if (!iqcCanDelete) return;
         if (
           !confirm(
             `XÓA TOÀN BỘ LOT ${lotNo}?\n\nThao tác này sẽ xóa cả LOT và toàn bộ các lỗi đã nhập cho LOT này. Không thể hoàn tác.`,
@@ -2399,7 +2427,7 @@
                 )
                 .join(
                   "",
-                )}</td><td><button class="button btn-secondary btn-small" onclick="closeDetail();editDefect('${esc(x.id)}')">Sửa</button> <button class="button btn-danger btn-small" onclick="closeDetail();deleteDefectUI('${esc(x.id)}','${esc(l.lotNo)}','${esc(x.defectName)}')">Xoá</button></td></tr>`,
+                )}</td><td><button class="button btn-secondary btn-small" onclick="closeDetail();editDefect('${esc(x.id)}')">Sửa</button> <button class="button btn-danger btn-small" data-iqc-delete onclick="closeDetail();deleteDefectUI('${esc(x.id)}','${esc(l.lotNo)}','${esc(x.defectName)}')">Xoá</button></td></tr>`,
           )
           .join("");
         const sums = (d.defectSummary || [])
@@ -2538,16 +2566,16 @@
     <script src="shared/mes-iqc-workspace.js?v=20261130-time"></script>
     <link rel="stylesheet" href="shared/mes-iqc-report.css?v=20261028">
     <link rel="stylesheet" href="shared/iqc-compact.css?v=20261130-ok-ng">
-    <script src="shared/mes-iqc-report.js?v=20261028-quantity-label"></script>
-    <script src="shared/iqc-chemical-entry.js?v=iqc-compact-1"></script>
+    <script src="shared/mes-iqc-report.js?v=20261204-quality"></script>
+    <script src="shared/iqc-chemical-entry.js?v=20261204-quality"></script>
     <script src="shared/iqc-inspection-totals.js?v=iqc-multiday-1"></script>
     <script src="shared/iqc-lot-status.js?v=iqc-progressive-1"></script>
-    <script src="shared/iqc-multiday-entry.js?v=20261130-ok-ng"></script>
+    <script src="shared/iqc-multiday-entry.js?v=20261204-quality"></script>
     <script src="shared/iqc-aql-plan.js?v=iqc-selection-1"></script>
     <script src="shared/iqc-aql-selection.js?v=iqc-selection-1"></script>
-    <script src="shared/iqc-lot-actions.js?v=iqc-progressive-1"></script>
+    <script src="shared/iqc-lot-actions.js?v=20261204-quality"></script>
     <script src="shared/iqc-multiday-dashboard.js?v=20261130-time"></script>
     <script src="shared/iqc-aql-config.js?v=iqc-selection-1"></script>
-    <script src="shared/iqc-lot-list.js?v=20261130-time"></script>
+    <script src="shared/iqc-lot-list.js?v=20261204-quality"></script>
   </body>
 </html>

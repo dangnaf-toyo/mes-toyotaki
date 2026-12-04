@@ -207,6 +207,11 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     assert.match(await history.locator("[data-inspection=OLD-REVISION] [data-item='2']").textContent(), /^2Old diameter/);
     assert.match(await history.textContent(), /Chưa có mã CVT/);
     assert.match(await history.textContent(), /999/);
+    const overview = page.locator('#charts [data-tq] > .tbl');
+    assert.match(await overview.locator('tr').first().textContent(), /Số lần đo.*X̄.*Cpk.*Ngoài TC.*OK.*NG.*Tỷ lệ NG/);
+    const overviewRow = overview.locator('[data-chonno="2"]');
+    assert.deepEqual((await overviewRow.locator("td").allTextContents()).slice(2, 10), ["2", "115.92", "—", "1", "5", "4", "1", "20.0%"]);
+    assert.match(await overviewRow.textContent(), /Có điểm NG.*Chưa đủ dữ liệu/);
     await page.locator("[data-l=cvt]").selectOption("69");
     await page.waitForFunction(() => document.querySelector("[data-trai] svg")?.textContent.includes("116.15"));
     assert.ok(!(await page.locator("[data-trai] svg").first().textContent()).includes("999.00"));
@@ -522,6 +527,33 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     ]);
     await signed.locator("[data-header]").fill("PIN-07");
     assert.equal(await page.evaluate(() => signedCtl.duLieu().kq[0].ma_cvt), "PIN-07");
+    await page.evaluate(async () => {
+      const el = document.createElement("div");
+      el.id = "spc-casting";
+      document.body.append(el);
+      const values = [
+        [9.9,10.1,10.0,9.9,10.1,10.0,9.9,10.1],
+        [10.45,10.8,10.6,10.9,10.5,10.8,10.6,10.9],
+        [10,10.01,9.99,10,10.01,9.99,10,10.3],
+        [11.2],
+        [10],
+      ];
+      dataset.muc = values.map((_, i) => ({
+        muc_no: i+1, hang_muc: "Test SPC " + (i+1), kieu:"so", danh_nghia:10, dung_sai_tren:1, dung_sai_duoi:1
+      }));
+      dataset.gioi_han = [{muc_no:3,cl:10,ucl:10.1,lcl:9.9,n_lan:30}];
+      dataset.lan = values[0].map((_, i) => ({
+        id_checkpoint:"SPC"+i,id_btk:1,ma_may:"M1",thoi_diem:new Date(Date.now()-i*86400000).toISOString(),
+        kq:values.flatMap((row,j)=>row[i]==null?[]:[{
+          muc_no:j+1, mau:1, ma_cvt:j===2?null:"PIN-A", gia_tri:row[i], dat:row[i]<=11
+        }])
+      }));
+      await IpqcBtkQc.mountChart(el);
+    });
+    const trends = page.locator("#spc-casting [data-tq] > .tbl");
+    for (const [no, label] of [[1,"Ổn định"],[2,"Cpk thấp"],[3,"SPC bất thường"],[4,"Có điểm NG"],[5,"Chưa đủ dữ liệu"]]) {
+      assert.match(await trends.locator(`[data-chonno="${no}"]`).textContent(), new RegExp(label));
+    }
     assert.match(await page.locator("#single").textContent(), /P-1001/);
     assert.deepEqual(errors, []);
     console.log(
