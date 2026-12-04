@@ -98,6 +98,191 @@ const IpqcGiaCong = (() => {
   }
   document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => changeTab(b.dataset.tab)));
   const stepOf = (b) => String(b?.buoc_gia_cong || "").trim();
+  const identity = ["gcMeasureProduct", "gcInspectionDate", "gcMachine", "gcShift", "gcMeasureStep"];
+  const canWrite = () => ["admin", "qc_manager", "giam_doc_sx", "ipqc"].includes(rights.role) || rights.pheDuyet;
+  const M = IpqcMachiningMonitor;
+  let session = null, stationResolution = null, files = [], queueSerial = 0, switching = false, defectRows = [];
+  const pendingLabels = { doing: "Đang kiểm", stop: "Máy dừng", late: "Quá hạn", due: "Đến hạn", soon: "Sắp đến hạn", wait: "Chờ đến hạn" };
+  function sessionClock() {
+    if (!session) return;
+    const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(session.started_at)) / 1000));
+    const duration = [Math.floor(elapsed / 3600), Math.floor(elapsed / 60) % 60, elapsed % 60]
+      .map((n) => String(n).padStart(2, "0")).join(":");
+    $("gcSessionClock").textContent = M.operation(session.buoc) + " · " + duration;
+  }
+  async function loadQueue() {
+    const serial = ++queueSerial;
+    try {
+      const [stations, active] = await Promise.all([
+        M.due(), canWrite() ? rpc("ipqc_gc_open_sessions") : [],
+      ]);
+      if (serial !== queueSerial) return;
+      const rows = (stations || []).map((r) => M.pending(r));
+      table($("gcActive"), ["Máy", "Model", "Công đoạn", "Ca", "Hạn kiểm", "Tiến độ", ""],
+        rows.map((r) => [r.ma_may, r.ma_sp, M.operation(r.buoc), r.ca,
+          Date.parse(r.due_at) < Date.parse(r.deadline_at) || r.started_at ? stamp(r.due_at) : "Ca kết thúc trước hạn",
+          pendingLabels[r.st] + (r.nguoi_kiem ? " · " + r.nguoi_kiem : ""), ""]));
+      if (!rows.length) $("gcActive").textContent = "Chưa có máy Gia công mở trạm trong ca hiện tại.";
+      [...$("gcActive").querySelectorAll("tbody tr")].forEach((tr, index) => {
+        const r = rows[index];
+        tr.dataset.state = r.st;
+        if (!canWrite() || (r.session_id ? !r.cua_toi : r.st === "stop")) return;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = r.session_id ? "Tiếp tục" : "Bắt đầu kiểm";
+        button.onclick = () => switchSession(async () => r.session_id || rpc("ipqc_gc_begin", {
+          p_tram: r.id_tram, p_model: r.ma_sp, p_operation: r.buoc, p_due: r.due_at,
+        }), button);
+        tr.lastElementChild.append(button);
+      });
+      const resumed = (active || []).filter((row) => !rows.some((r) => r.session_id === row.id));
+      $("gcResume").hidden = !resumed.length;
+      $("gcResume").replaceChildren(...resumed.map((row) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "Tiếp tục " + row.ma_may + " · " + row.ma_sp;
+        button.onclick = () => switchSession(() => row.id, button);
+        return button;
+      }));
+    } catch (error) {
+      if (serial === queueSerial) $("gcActive").textContent = "Không tải được danh sách máy: " + error.message;
+    }
+  }
+  function hasUnsaved() {
+    return measureEntry?.status().filled || (session &&
+      ($("gcAppearance").value || $("gcInspectionNote").value || files.length || $("gcWarning").checked));
+  }
+  async function switchSession(getId, button) {
+    if (measureSaving || switching) return;
+    switching = true;
+    button.disabled = true;
+    try {
+      if (hasUnsaved() && !confirm("Chuyển lần kiểm sẽ bỏ nội dung chưa lưu trên màn hình. Tiếp tục?")) return;
+      const id = await getId();
+      if (session?.id === id) return;
+      const [next, catalog, standard] = await Promise.all([
+        M.checked(sb.from("ipqc_gc_inspection").select("id,ma_may,ma_sp,ca,ngay_kiem,buoc,started_at").eq("id", id).single()),
+        defectRows.length ? defectRows : M.defects(),
+        rpc("ipqc_gc_session_standard", { p_id: id }),
+      ]);
+      defectRows = catalog;
+      session = next;
+      stationResolution = standard.status;
+      $("gcMeasureProduct").value = session.ma_sp;
+      $("gcInspectionDate").value = session.ngay_kiem;
+      $("gcMachine").value = session.ma_may;
+      $("gcShift").value = session.ca;
+      setSessionMode();
+      await loadMeasureStandard(true, standard);
+      $("gcMeasureForm").scrollIntoView({ block: "start" });
+    } catch (error) {
+      fail(error);
+    } finally {
+      switching = false;
+      button.disabled = false;
+      updateVisual();
+      loadQueue();
+    }
+  }
+  function setSessionMode() {
+    const active = !!session;
+    $("gcMeasureTitle").textContent = active ? "Kiểm định kỳ — " + session.ma_may + " · " + session.ma_sp : "IPQC Gia công – Nhập kết quả";
+    for (const id of ["gcVisual", "gcSessionInfo", "gcFinishInspection"]) $(id).hidden = !active;
+    $("gcSaveMeasure").hidden = active;
+    for (const id of identity) $(id).disabled = active;
+    $("gcAppearance").value = $("gcNgPcs").value = $("gcInspectionNote").value = "";
+    $("gcWarning").checked = false;
+    const groups = new Map();
+    for (const row of defectRows) {
+      if (!groups.has(row.nhom)) groups.set(row.nhom, []);
+      groups.get(row.nhom).push(row);
+    }
+    $("gcDefects").innerHTML = [...groups].map(([group, rows]) => '<fieldset><legend>Nhóm ' + E(group) + '</legend>' +
+      rows.map((r) => '<label class="checkline"><input type="checkbox" value="' + E(r.code) + '"> ' + E(r.ten) + '</label>').join("") +
+      '</fieldset>').join("");
+    files.forEach((file) => URL.revokeObjectURL(file.url));
+    files = [];
+    renderEvidence();
+    updateVisual();
+    sessionClock();
+  }
+  function updateVisual() {
+    const ng = $("gcAppearance").value === "NG";
+    $("gcDefects").hidden = $("gcPcsField").hidden = !ng;
+    $("gcNgPcs").disabled = !ng;
+    $("gcFinishInspection").disabled = !session || switching || measureSaving || measureLoading ||
+      !$("gcAppearance").value || (ng && !$("gcDefects").querySelector(":checked")) ||
+      ($("gcWarning").checked && !$("gcInspectionNote").value.trim()) ||
+      !(stationResolution === "none" || (stationResolution === "ok" && measureEntry?.status().complete));
+  }
+  function renderEvidence() {
+    $("gcEvidence").replaceChildren(...files.map((file, index) => {
+      const item = document.createElement("span");
+      item.className = "gc-files";
+      const image = document.createElement("img");
+      image.src = file.url;
+      image.alt = file.file.name;
+      const preview = document.createElement("a");
+      preview.href = file.url;
+      preview.target = "_blank";
+      preview.rel = "noopener";
+      preview.setAttribute("aria-label", "Xem ảnh " + (index + 1));
+      preview.append(image);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Bỏ ảnh";
+      remove.onclick = () => {
+        if (measureSaving) return;
+        URL.revokeObjectURL(file.url);
+        files.splice(index, 1);
+        renderEvidence();
+      };
+      item.append(preview, remove);
+      return item;
+    }));
+  }
+  async function uploadEvidence() {
+    for (const entry of files) {
+      if (entry.uploaded) continue;
+      await M.checked(sb.storage.from(M.bucket).upload(entry.path, entry.file, { contentType: entry.file.type }));
+      entry.uploaded = true;
+    }
+    return files.map((entry) => entry.path);
+  }
+  function openManual() {
+    if (switching || measureSaving) return;
+    if (hasUnsaved() && !confirm("Về nhập tay sẽ bỏ nội dung chưa lưu trên màn hình. Tiếp tục?")) return;
+    resetSession().catch(fail);
+  }
+  async function resetSession() {
+    session = stationResolution = null;
+    $("gcMeasureProduct").value = "";
+    $("gcInspectionDate").value = today();
+    setSessionMode();
+    await loadMeasureStandard(true);
+    await loadQueue();
+  }
+  $("gcReloadQueue").onclick = loadQueue;
+  $("gcManualMode").onclick = openManual;
+  $("gcVisual").addEventListener("input", updateVisual);
+  for (const [picker, trigger] of [["gcCamera", "gcCameraButton"], ["gcAlbum", "gcAlbumButton"]]) {
+    $(trigger).onclick = () => $(picker).click();
+    $(picker).onchange = (event) => {
+      const selected = [...event.target.files];
+      event.target.value = "";
+      if (!session || measureSaving || !selected.length) return;
+      if (files.length + selected.length > 12 ||
+          selected.some((file) => !/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type) || file.size > 10485760)) {
+        notify("Chọn tối đa 12 ảnh JPEG, PNG, WebP hoặc HEIC/HEIF, mỗi ảnh tối đa 10 MB.", true);
+        return;
+      }
+      files.push(...selected.map((file) => ({
+        file, path: session.id + "/" + crypto.randomUUID() + "." + file.type.split("/")[1],
+        url: URL.createObjectURL(file),
+      })));
+      renderEvidence();
+    };
+  }
   function measureStep() {
     const v = $("gcMeasureStep").value;
     return $("gcMeasureStepWrap").hidden || !v ? null : v.slice(2);
@@ -109,7 +294,7 @@ const IpqcGiaCong = (() => {
       list.map((s) => '<option value="s:' + E(s) + '">' + E(s || "Không ghi bước") + "</option>").join("");
     $("gcMeasureStep").value = chosen === null ? "" : "s:" + chosen;
   }
-  async function loadMeasureStandard(forceReset = false) {
+  async function loadMeasureStandard(forceReset = false, sessionStandard = null) {
     const serial = ++measureSerial,
       model = $("gcMeasureProduct").value.trim(),
       day = $("gcInspectionDate").value,
@@ -130,10 +315,9 @@ const IpqcGiaCong = (() => {
     measureLoading = true;
     $("gcMeasureInput").disabled = true;
     try {
-      const resolved =
-        model && day
-          ? await rpc("ipqc_gc_tieu_chuan_theo_ngay", { p_ma_sp: model, p_ngay_kiem: day, p_buoc: step })
-          : { status: "none", message: model ? "Chọn ngày kiểm." : "Chọn Model." };
+      const resolved = sessionStandard || (model && day
+        ? await rpc("ipqc_gc_tieu_chuan_theo_ngay", { p_ma_sp: model, p_ngay_kiem: day, p_buoc: step })
+        : { status: "none", message: model ? "Chọn ngày kiểm." : "Chọn Model." });
       if (serial !== measureSerial) return;
       const selected = resolved.status === "ok" ? resolved.btk : null;
       if (!forceReset && selected && String(selected.id) === String(measureStandard?.id) && measureEntry) {
@@ -151,6 +335,7 @@ const IpqcGiaCong = (() => {
         return;
       }
       renderSteps(resolved.buoc || [], selected ? stepOf(selected) : null);
+      $("gcMeasureInput").hidden = !!session && !selected;
       measureStandard = null;
       measureImport?.reset();
       $("gcResultConfirmation").hidden = true;
@@ -162,7 +347,7 @@ const IpqcGiaCong = (() => {
       measureDay = day;
       if (!selected) {
         $("gcMeasureInfo").textContent =
-          resolved.status === "chon_buoc"
+          session ? resolved.message : resolved.status === "chon_buoc"
             ? "Chọn bước gia công."
             : model && day
               ? "Chưa có tiêu chuẩn."
@@ -174,6 +359,7 @@ const IpqcGiaCong = (() => {
             ? "Model này có nhiều bước gia công đang có hiệu lực."
             : "";
         $("gcMeasureRows").replaceChildren();
+        $("gcMeasureSummary").textContent = "";
         return;
       }
       measureRows = resolved.muc || [];
@@ -187,7 +373,7 @@ const IpqcGiaCong = (() => {
       $("gcMeasureInfo").title =
         selected.ma_sp + " · Revision " + selected.phien_ban + " · Hiệu lực " + selected.ngay_hieu_luc;
       measureEntry = IpqcGcEntry.mount($("gcMeasureRows"), measureRows, selected, updateMeasureStatus);
-      const canMeasure = ["admin", "qc_manager", "ipqc"].includes(rights.role);
+      const canMeasure = canWrite();
       measureEntry.setDisabled(!canMeasure);
       $("gcAddSample").disabled = !canMeasure;
     } finally {
@@ -199,6 +385,7 @@ const IpqcGiaCong = (() => {
           measureStandard?.ma_sp !== $("gcMeasureProduct").value.trim() ||
           measureDay !== $("gcInspectionDate").value;
         if (measureEntry) updateMeasureStatus(measureEntry.status());
+        updateVisual();
       }
     }
   }
@@ -216,7 +403,8 @@ const IpqcGiaCong = (() => {
       measureSaving ||
       measureLoading ||
       !state.complete ||
-      !["admin", "qc_manager", "ipqc"].includes(rights.role);
+      !canWrite();
+    updateVisual();
   }
   $("gcAddSample").onclick = () => measureEntry?.addSample();
   $("gcMeasureProduct").onchange = () => {
@@ -227,15 +415,13 @@ const IpqcGiaCong = (() => {
   $("gcMeasureForm").onsubmit = async (event) => {
     event.preventDefault();
     if (
-      !measureStandard ||
-      measureSaving ||
-      measureLoading ||
-      measureStandard.ma_sp !== $("gcMeasureProduct").value.trim() ||
-      measureDay !== $("gcInspectionDate").value
+      !canWrite() || measureSaving || measureLoading || switching ||
+      (session ? $("gcFinishInspection").disabled : (!measureStandard ||
+      measureStandard.ma_sp !== $("gcMeasureProduct").value.trim() || measureDay !== $("gcInspectionDate").value))
     )
       return;
     measureSaving = true;
-    const inputStates = [...$("gcMeasureForm").querySelectorAll("input,select,button")].map((el) => [
+    const inputStates = [...$("gcMeasureForm").querySelectorAll("input,select,button,textarea")].map((el) => [
       el,
       el.disabled,
     ]);
@@ -243,8 +429,8 @@ const IpqcGiaCong = (() => {
     const button = $("gcSaveMeasure");
     button.disabled = true;
     try {
-      const kq = measureEntry.payload();
-      const payload = {
+      const kq = measureEntry?.payload();
+      const payload = kq ? {
         ma_sp: measureStandard.ma_sp,
         id_btk: measureStandard.id,
         ma_may: $("gcMachine").value,
@@ -253,7 +439,20 @@ const IpqcGiaCong = (() => {
         co_mau_thuc_te: measureEntry.sampleCounts(),
         ...(await measureImport.prepareSave()),
         kq,
-      };
+      } : null;
+      if (session) {
+        const ng = $("gcAppearance").value === "NG";
+        const verdict = await rpc("ipqc_gc_finish", { p_id: session.id, p_data: {
+          measurement: payload, ngoai_quan: $("gcAppearance").value,
+          defect_codes: ng ? [...$("gcDefects").querySelectorAll(":checked")].map((input) => input.value) : [],
+          pcs_ng: ng && $("gcNgPcs").value !== "" ? Number($("gcNgPcs").value) : null,
+          canh_bao: $("gcWarning").checked, ghi_chu: $("gcInspectionNote").value,
+          evidence: await uploadEvidence(),
+        } });
+        notify("Đã kết thúc kiểm tra · " + (verdict === "CANH_BAO" ? "Cảnh báo" : verdict));
+        await resetSession();
+        return;
+      }
       const signature = JSON.stringify(payload);
       if (measureRequest?.signature !== signature) measureRequest = { id: crypto.randomUUID(), signature };
       const id = await rpc("ipqc_gc_luu_do", { p_data: { ...payload, request_id: measureRequest.id } });
@@ -268,8 +467,9 @@ const IpqcGiaCong = (() => {
     } finally {
       measureSaving = false;
       for (const [el, disabled] of inputStates) if (el.isConnected) el.disabled = disabled;
-      button.disabled =
-        !measureEntry?.status().complete || !["admin", "qc_manager", "ipqc"].includes(rights.role);
+      for (const id of identity) $(id).disabled = !!session;
+      button.disabled = !measureEntry?.status().complete || !canWrite();
+      updateVisual();
     }
   };
   function filteredResults() {
@@ -355,7 +555,7 @@ const IpqcGiaCong = (() => {
           stamp(r.thoi_diem),
           m.ma_dac_tinh || k.muc_no,
           m.hang_muc,
-          k.mau,
+          k.ma_cvt || (r.cong_doan === "gia_cong" ? "CVT " + k.mau : k.mau),
           k.gia_tri ?? (k.dat ? "OK" : "NG"),
           limits.lsl,
           limits.usl,
@@ -384,7 +584,7 @@ const IpqcGiaCong = (() => {
         "Tạo lúc",
         "Mã đặc tính",
         "Tên",
-        "Mẫu",
+        "CVT / Mẫu",
         "Giá trị",
         "LSL",
         "USL",
@@ -455,7 +655,7 @@ const IpqcGiaCong = (() => {
         values.push({
           x: Number(k.gia_tri),
           tg: dayLabel(inspectionDay(r)),
-          nhan: dayLabel(inspectionDay(r)) + " · mẫu " + k.mau + " · " + (k.dat ? "OK" : "NG"),
+          nhan: dayLabel(inspectionDay(r)) + " · " + (k.ma_cvt || (r.cong_doan === "gia_cong" ? "CVT " : "Mẫu ") + k.mau) + " · " + (k.dat ? "OK" : "NG"),
           mau: k.dat ? "#0f5fa5" : "#b91c1c",
         }),
       );
@@ -552,6 +752,7 @@ const IpqcGiaCong = (() => {
           "Đặc tính": m.ma_dac_tinh || k.muc_no,
           Tên: m.hang_muc,
           Mẫu: k.mau,
+          CVT: k.ma_cvt || (r.cong_doan === "gia_cong" ? "CVT " + k.mau : ""),
           "Giá trị": k.gia_tri,
           LSL: limits.lsl,
           USL: limits.usl,
@@ -593,9 +794,12 @@ const IpqcGiaCong = (() => {
       await loadMeasureStandard();
       changeTab("measure");
     }
-    setInterval(() => ($("clock").textContent = stamp(new Date())), 1000);
+    loadQueue();
+    setInterval(() => { $("clock").textContent = stamp(new Date()); sessionClock(); }, 1000);
     setInterval(() => {
+      if (document.hidden) return;
       if (!document.querySelector('[data-panel="dashboard"]').hidden) loadDashboard().catch(fail);
+      else loadQueue();
     }, 60000);
   }
   measureImport = IpqcResultImport.mount({
