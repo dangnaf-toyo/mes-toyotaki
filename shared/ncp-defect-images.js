@@ -38,7 +38,7 @@ const NcpDefectImages = (() => {
     } finally { bitmap.close(); }
   }
   function mount(root, { persisted = false, onUrls = () => {} } = {}) {
-    let pending = [], saved = [], editable = false, busy = false, caseId = null;
+    let pending = [], saved = [], editable = false, canDelete = false, busy = false, caseId = null;
     let requestId = crypto.randomUUID(), generation = 0, processing = false, history = [];
     root.classList.add('ncp-defect-images');
     const title = document.createElement('label'); title.textContent = 'Hình ảnh lỗi';
@@ -75,14 +75,16 @@ const NcpDefectImages = (() => {
             pick.onchange = () => choose([...pick.files], item); pick.click();
           }); replace.disabled = busy || processing; card.append(replace);
         }
-        const remove = button('Xóa ảnh', async () => {
+        if (!isSaved || canDelete) {
+          const remove = button('Xóa ảnh', async () => {
           if (isSaved) {
             if (!confirm('Xóa ảnh khỏi phiếu? Thao tác sẽ được lưu vào lịch sử.')) return;
             lock(true);
             try { await check(sb.rpc('ncp_anh_xoa',{p_id:item.id})); await refresh(); setStatus('Đã xóa ảnh và ghi lịch sử.'); }
             catch(e) { setStatus(message(e),true); } finally { lock(false); }
           } else { pending = pending.filter(x => x !== item); URL.revokeObjectURL(item.url); render(); }
-        }); remove.disabled = busy || processing; card.append(remove);
+          }); remove.disabled = busy || processing; card.append(remove);
+        }
       }
       return card;
     }
@@ -131,13 +133,14 @@ const NcpDefectImages = (() => {
       return images;
     }
     async function refresh() {
-      const [rows,allowed,events]=await Promise.all([
+      const [rows,allowed,events,manager]=await Promise.all([
         check(sb.from('ncp_hinh_anh').select('*').eq('id_ncp',caseId).is('xoa_luc',null).order('them_luc',{nullsFirst:true})),
         check(sb.rpc('ncp_anh_duoc_sua',{p_id_ncp:caseId})),
-        check(sb.from('ncp_hinh_anh_lich_su').select('*').eq('id_ncp',caseId).order('thoi_diem',{ascending:false}))
+        check(sb.from('ncp_hinh_anh_lich_su').select('*').eq('id_ncp',caseId).order('thoi_diem',{ascending:false})),
+        check(sb.rpc('ncp_m_action_manager'))
       ]);
       saved=await Promise.all(rows.map(async row => ({...row,url:await getUrl(row)})));
-      editable=!!allowed; history=events;
+      editable=!!allowed; canDelete=!!manager; history=events;
       logBody.replaceChildren(...history.map(e => {
         const p=document.createElement('p'); p.textContent=new Date(e.thoi_diem).toLocaleString('vi-VN')+' · '+(e.ten_nguoi||'Tài khoản')+' · '+(e.thao_tac==='xoa'?'Xóa':'Thêm')+' · '+e.ten_file; return p;
       }));

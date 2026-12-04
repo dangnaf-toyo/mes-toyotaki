@@ -4,6 +4,7 @@ const { PGlite } = require(process.env.MES_PGLITE_PATH || "@electric-sql/pglite"
 const schema = fs.readFileSync("supabase/migration_phase_ncp_multi_issue_staging.sql","utf8");
 const catalogMigration = fs.readFileSync("supabase/migration_phase_ncp_entry_catalogs.sql","utf8");
 const evidenceMigration = fs.readFileSync("supabase/migration_phase_ncp_form_evidence.sql","utf8");
+const actionMigration = fs.readFileSync("supabase/migration_phase_ncp_action_assignees.sql","utf8");
 const ids = {
   qc:"10000000-0000-0000-0000-000000000001", named:"10000000-0000-0000-0000-000000000002",
   handling:"10000000-0000-0000-0000-000000000003", outsider:"10000000-0000-0000-0000-000000000004",
@@ -201,6 +202,91 @@ const ids = {
     const count = (await run("select count(*)::int as n from ncp_m_issue"))[0].n;
     await db.exec(catalogMigration);
     assert.equal((await run("select count(*)::int as n from ncp_m_issue"))[0].n,count);
+    await db.exec(`
+      alter table user_roles add column chuc_danh text;
+      update user_roles set role='ky_thuat' where user_id='${ids.outsider}';
+      insert into user_roles values('10000000-0000-0000-0000-000000000006','GD','Giám đốc','cong_nhan','giam_doc_sx');
+      create or replace function has_role(variadic names text[]) returns boolean language sql stable as
+        $$select exists(select 1 from user_roles where user_id=auth.uid() and (role=any(names) or chuc_danh=any(names)))$$;
+      alter table duc_ncp add column last_updated_at timestamptz default now(),
+        add column hinh_anh_phat_sinh_json jsonb default '[]', add column hinh_anh_luu_xuat_json jsonb default '[]',
+        add column doi_sach_ps_tam_thoi_json jsonb default '[]',add column doi_sach_ps_lau_dai_json jsonb default '[]',
+        add column doi_sach_lx_tam_thoi_json jsonb default '[]',add column doi_sach_lx_lau_dai_json jsonb default '[]';
+      grant select on duc_ncp to authenticated;
+      create table ncp_doi_sach(id uuid primary key,id_ncp text references duc_ncp(id_ncp),nhom_cu text,vi_tri_cu int,
+        da_luu_tru boolean default false,van_de text,loai text,nguoi_phu_trach text,noi_dung_tra_loi text,
+        han_tra_loi timestamptz,cap_nhat_luc timestamptz default now());
+      create function touch_countermeasure() returns trigger language plpgsql as
+        $$begin new.cap_nhat_luc=clock_timestamp();return new;end$$;
+      create trigger touch_countermeasure before update on ncp_doi_sach for each row execute function touch_countermeasure();
+      insert into ncp_doi_sach(id,id_ncp,noi_dung_tra_loi) values('10000000-0000-0000-0000-000000000111','LEGACY-1','Nội dung cũ');
+      create function cv_pd_ds_ten(text) returns uuid[] language sql as $$select '{}'::uuid[]$$;
+      create function duc_ten_nguoi_hien_tai() returns text language sql as $$select 'QA'::text$$;
+      create function ncp_anh_xoa(uuid) returns void language plpgsql as
+        $$declare a record; begin a:=row('LEGACY-1');
+          if not public.ncp_anh_duoc_sua(a.id_ncp) then raise exception 'denied';end if;
+        end$$;
+      create function duc_ncp_update_root_cause(p_id_ncp text,p_nguoi_dam_nhiem_doi_sach text,
+        p_nguyen_nhan_phat_sinh text,p_nguyen_nhan_luu_xuat text,p_hinh_anh_phat_sinh jsonb,p_hinh_anh_luu_xuat jsonb,
+        p_doi_sach_ps_tam_thoi jsonb,p_doi_sach_ps_lau_dai jsonb,p_doi_sach_lx_tam_thoi jsonb,p_doi_sach_lx_lau_dai jsonb,
+        p_user text,p_han_tra_loi_doi_sach date) returns jsonb language sql as $$select '{"ok":true}'::jsonb$$;
+    `);
+    await db.exec(actionMigration);
+    await db.exec(actionMigration);
+    await be(ids.qc);
+    const row1 = { row_id:request(),content:"Đối sách một",owners:[ids.named,ids.handling],roles:["ky_thuat"] };
+    const row2 = { row_id:request(),content:"Đối sách hai",owners:[ids.handling],roles:[] };
+    const payload = {actions:{ps_tam_thoi:[row1,row2]}};
+    const flow = async(v,cmd,data={}) => (await run("select ncp_m_work($1,$2,$3,$4) v",[b.id,v,cmd,data]))[0].v;
+    const save = async(id,expect,value,complete=false) =>
+      (await run("select ncp_m_action_save($1,$2,$3,$4,$5) result",[b.id,id,expect,value,complete]))[0].result;
+    const draft = await flow(1,"draft",payload);
+    await be(ids.outsider);
+    assert.equal((await run("select count(*)::int n from ncp_m_issue where id=$1",[b.id]))[0].n,1);
+    const edited = await save(row1.row_id,row1,"Sửa cùng vai trò");
+    await assert.rejects(()=>save(row2.row_id,row2,"Không được sửa"),/quyền/);
+    await be(ids.named);
+    await assert.rejects(()=>save(row1.row_id,row1,"Bản cũ không được ghi đè"),/vừa được cập nhật/);
+    await be(ids.handling);
+    const separate = await save(row2.row_id,row2,"Sửa dòng độc lập");
+    await be(ids.qc);
+    const submitted = await flow(separate.version,"submit",{actions:{ps_tam_thoi:[edited.entry,separate.entry]}});
+    await be(ids.outsider);
+    await assert.rejects(()=>save(row1.row_id,edited.entry,"Phiếu đang duyệt"),/đang khóa/);
+    await be(ids.qc);
+    await flow(submitted,"approve");
+    await be(ids.outsider);
+    const evidencePath=b.id+"/action-"+row1.row_id+"--ket-qua.pdf";
+    await addObject(evidencePath,ids.outsider);
+    assert.equal((await run("delete from storage.objects where name=$1 returning name",[evidencePath])).length,0);
+    const complete=await save(row1.row_id,edited.entry,"Đã thực hiện",true);
+    assert.equal(complete.entry.content,"Sửa cùng vai trò");
+    assert.ok(complete.entry.completed_at);
+    await be(ids.named);
+    assert.deepEqual((await save(row1.row_id,edited.entry,"Hoàn thành lần hai",true)).entry,complete.entry);
+    const history=await run("select action,account,full_name,before_data,after_data from ncp_action_audit where issue_id=$1 and row_id=$2 order by id",[b.id,row1.row_id]);
+    assert.deepEqual(history.map(row=>row.action),["add","edit","evidence_add","complete"]);
+    assert.equal(history[1].account,"EMP003");
+    assert.equal(history[1].before_data.content,row1.content);
+    assert.equal(history[3].after_data.implementation,"Đã thực hiện");
+    await assert.rejects(()=>run("delete from ncp_action_audit"),/permission denied/);
+    await assert.rejects(()=>run("update ncp_action_audit set account='bad'"),/permission denied/);
+    await be("10000000-0000-0000-0000-000000000006");
+    assert.equal((await run("delete from storage.objects where name=$1 returning name",[evidencePath])).length,1);
+    const reopened = await be(ids.qc).then(()=>flow(complete.version,"request_update",{note:"Xem xét"}));
+    const savedByDirector=(await be("10000000-0000-0000-0000-000000000006").then(()=>flow(reopened,"draft",{actions:{ps_tam_thoi:[separate.entry]}})));
+    assert.ok(savedByDirector>reopened);
+    const legacyId="10000000-0000-0000-0000-000000000111";
+    const legacyInfo = async () => (await run("select ncp_legacy_action_info($1) v",[legacyId]))[0].v;
+    const legacySave = async(expected,mode,data) => (await run("select ncp_legacy_action_save($1,$2,$3,$4) v",[legacyId,expected,mode,data]))[0].v;
+    const assigned = await legacySave((await legacyInfo()).cap_nhat_luc,"plan",{content:"Phiếu cũ",owners:[ids.named],roles:["ky_thuat"]});
+    await be(ids.outsider);
+    assert.equal((await legacyInfo()).can_implement,true);
+    await assert.rejects(()=>legacySave(assigned.cap_nhat_luc,"delete",{}),/không có quyền/);
+    const legacyDone=await legacySave(assigned.cap_nhat_luc,"complete",{implementation:"Đã làm"});
+    assert.ok(legacyDone.completed_at);
+    assert.deepEqual((await run("select action from ncp_action_audit where legacy_id='LEGACY-1' order by id")).map(row=>row.action),["edit","complete"]);
+    assert.ok(draft>1);
     console.log("PASS NCP PostgreSQL: transaction and retry, assignments, RLS and photo scope, optional quantities, scoped evidence and deletion policies, approvals, history, cron and reminder deduplication.");
   } finally {
     await db.close();

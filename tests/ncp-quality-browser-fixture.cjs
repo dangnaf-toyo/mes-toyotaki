@@ -5,19 +5,24 @@ const ids = {
   qc:"10000000-0000-0000-0000-000000000001", named:"10000000-0000-0000-0000-000000000002",
   handling:"10000000-0000-0000-0000-000000000003", outsider:"10000000-0000-0000-0000-000000000004",
 };
-const tables = new Set(["ncp_m_case","ncp_m_issue","ncp_m_event","ncp_m_settings","user_roles","cv_thong_bao","duc_ncp_theo_doi","master_products","quality_defect_catalog","duc_ipqc_checkpoint"]);
-const procedures = new Set(["ncp_m_manager","ncp_m_open_role","ncp_m_people","ncp_form_evidence","ncp_m_departments","ncp_m_create","ncp_m_update_case","ncp_m_write_issue","ncp_m_work","ncp_m_save_settings"]);
+const tables = new Set(["ncp_m_case","ncp_m_issue","ncp_m_event","ncp_m_settings","user_roles","cv_thong_bao","duc_ncp_theo_doi","master_products","quality_defect_catalog","duc_ipqc_checkpoint","ncp_action_audit"]);
+const procedures = new Set(["ncp_m_manager","ncp_m_open_role","ncp_m_people","ncp_form_evidence","ncp_m_departments","ncp_m_create","ncp_m_update_case","ncp_m_write_issue","ncp_m_work","ncp_m_save_settings","ncp_m_action_context","ncp_m_action_manager","ncp_m_action_save"]);
 const ident = key => {
   if (typeof key !== "string" || !/^[a-z_][a-z0-9_]*$/.test(key)) throw new Error("Invalid fixture field.");
   return '"' + key + '"';
 };
 async function fixture() {
   const db = new PGlite();
-  const setup = fs.readFileSync("tests/ncp-quality-postgres.cjs","utf8").split("await db.exec(`")[1].split("`);")[0];
+  const testSource = fs.readFileSync("tests/ncp-quality-postgres.cjs","utf8");
+  const setup = testSource.split("await db.exec(`")[1].split("`);")[0];
   await db.exec(setup.replace(/\$\{ids\.(\w+)\}/g,(_,key)=>ids[key]));
   await db.exec(fs.readFileSync("supabase/migration_phase_ncp_multi_issue_staging.sql","utf8"));
   await db.exec(fs.readFileSync("supabase/migration_phase_ncp_entry_catalogs.sql","utf8"));
   await db.exec(fs.readFileSync("supabase/migration_phase_ncp_form_evidence.sql","utf8"));
+  const legacyStart = "alter table user_roles add column chuc_danh text;";
+  const legacy = legacyStart + testSource.split(legacyStart)[1].split("`);")[0];
+  await db.exec(legacy.replace(/\$\{ids\.(\w+)\}/g,(_,key)=>ids[key]));
+  await db.exec(fs.readFileSync("supabase/migration_phase_ncp_action_assignees.sql","utf8"));
   await db.exec("alter table cv_thong_bao add column created_at timestamptz default now(); grant select on user_roles,cv_thong_bao to authenticated;");
   await db.exec("alter table cv_thong_bao enable row level security; create policy mine on cv_thong_bao for select to authenticated using (nguoi_nhan=auth.uid());");
   await db.exec(`
@@ -91,7 +96,7 @@ async function fixture() {
   };
   const accounts = {
     ref:"jcjbleugnclzsghfpmvk",reference:"NCP-QA-BROWSER",
-    qc:{uid:ids.qc},responder:{uid:ids.named},handler:{uid:ids.handling},
+    qc:{uid:ids.qc},responder:{uid:ids.named},handler:{uid:ids.handling},role:{uid:ids.outsider},
   };
   const remind = async () => {
     await queue;

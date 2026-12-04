@@ -176,7 +176,7 @@ details.panel>summary{cursor:pointer;font-weight:700;font-size:13px;min-height:3
 .qc02-record-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.qc02-record-group{min-width:0;background:var(--bg-sunken);padding:14px;border-radius:8px}.qc02-record-group table{width:100%;border-collapse:collapse;table-layout:fixed}.qc02-record-group th,.qc02-record-group td{padding:8px;border-bottom:1px solid var(--border);overflow-wrap:anywhere;white-space:pre-wrap;text-align:left}.qc02-record-group th:first-child,.qc02-record-group td:first-child{width:38%}@media(max-width:760px){.qc02-record-grid{grid-template-columns:1fr}}
 </style>
 <link rel="stylesheet" href="shared/ncp-defect-images.css?v=T228">
-<link rel="stylesheet" href="shared/ncp-form-evidence.css?v=20261203-design">
+<link rel="stylesheet" href="shared/ncp-form-evidence.css?v=20261204-action-audit">
 </head>
 <body>
 <div class="overlay" id="overlay">Đang xử lý...</div>
@@ -274,12 +274,13 @@ details.panel>summary{cursor:pointer;font-weight:700;font-size:13px;min-height:3
 <script src="shared/mes-qc-fields.js?v=T418"></script>
 <script src="shared/qc02-view.js?v=qc-sessions-20261019"></script>
 <script src="shared/qc02-data.js?v=T404"></script>
-<script src="shared/ncp-form-evidence.js?v=20261202-forms"></script>
+<script src="shared/ncp-form-evidence.js?v=20261204-action-audit"></script>
 <script src="shared/qc02-ncp.js?v=T436"></script>
-<script src="shared/ncp-defect-images.js?v=T228"></script>
+<script src="shared/ncp-defect-images.js?v=20261204-action-audit"></script>
 <script>
 const state = {
-  id: null, case: null, locked: false, currentUserEmail: '', mayAttach: false,
+  id: null, case: null, locked: false, currentUserEmail: '', mayAttach: false, actionManager: false,
+  tracked: new Map(), actionPermissions: new Map(),
   images: { phat_sinh: [], luu_xuat: [] },
   doiSach: { ps_tam_thoi: [], ps_lau_dai: [], lx_tam_thoi: [], lx_lau_dai: [] },
   cachLy: [], pendingTask: null, taskRequest: 0, holdingTask: false,
@@ -294,6 +295,10 @@ const legacyFolder = () => 'legacy/' + state.id;
 legacyActionTable.innerHTML = NcpFormEvidence.columns() + NcpFormEvidence.headings() + DS_KEYS.map(key =>
   '<tbody id="ds-' + key + '-list"></tbody>').join('');
 NcpFormEvidence.mount(document.querySelector('.app') || document.body);
+document.addEventListener('toggle',event=>{
+  if(event.target.open && event.target.dataset.historyCase)
+    NcpFormEvidence.loadHistory(event.target,event.target.dataset.historyCase,true);
+},true);
 
 
 function escapeHtml(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -397,6 +402,13 @@ async function load(){
   const tracked = await sb.from('ncp_doi_sach').select('id,nhom_cu,vi_tri_cu')
     .eq('id_ncp',state.id).eq('da_luu_tru',false);
   if(tracked.error){showPageMessage('⚠️','Chưa tải được đối sách','Vui lòng tải lại trang.',tracked.error);return;}
+  state.tracked = new Map((tracked.data || []).map(row=>[row.id,row]));
+  const [manager,permissions] = await Promise.all([
+    sb.rpc('ncp_m_action_manager'),
+    Promise.all([...state.tracked.keys()].map(async id=>[id,(await sb.rpc('ncp_legacy_action_info',{p_row:id})).data])),
+  ]);
+  state.actionManager = manager.data === true;
+  state.actionPermissions = new Map(permissions);
   DS_KEYS.forEach(key => {
     state.doiSach[key] = jsonArr(data['doi_sach_' + key + '_json']).map((x,index) => Object.assign({
       noi_dung: '', nguoi_thuc_hien: '', thoi_han: '', danh_gia: '', hinh_anh: []
@@ -408,6 +420,11 @@ async function load(){
   state.mayAttach = !!mayAttach;
   await loadCachLy();
   renderAll();
+  document.getElementById('legacy-deleted-history')?.remove();
+  const removed = document.createElement('div');
+  removed.id = 'legacy-deleted-history';
+  removed.innerHTML = NcpFormEvidence.historyMarkup(null,state.id);
+  legacyActionTable.closest('.nfe-table-wrap').after(removed);
   await Promise.all([ncpCaseImages.load(state.id),NcpFormEvidence.refresh(document,legacyFolder())]);
 }
 
@@ -508,10 +525,14 @@ function renderCauseImages(key){
   document.getElementById('img-' + key).innerHTML = state.images[key].map((u, i) => `
     <div class="img-thumb">
       <img src="${escapeHtml(u)}" data-qc-photo>
-      ${state.locked ? '' : `<button type="button" onclick="removeCauseImage('${key}',${i})">✕</button>`}
+      ${state.locked || !state.actionManager ? '' : `<button type="button" onclick="removeCauseImage('${key}',${i})">✕</button>`}
     </div>`).join('');
 }
-function removeCauseImage(key, i){ state.images[key].splice(i, 1); renderCauseImages(key); }
+function removeCauseImage(key, i){
+  if (!state.locked && state.actionManager && confirm('Xóa ảnh minh chứng này?')) {
+    state.images[key].splice(i,1); renderCauseImages(key);
+  }
+}
 
 // ===================== Đối sách =====================
 function addDoiSach(key){
@@ -520,8 +541,9 @@ function addDoiSach(key){
 }
 function removeDoiSach(key,idx){
   const row = legacyActionTable.querySelector('[data-legacy-action="' + key + '"][data-index="' + idx + '"]');
-  if (NcpFormEvidence.hasSaved(row)) return showError('Chưa bỏ được dòng đối sách','Xóa minh chứng của dòng trước.');
-  if ((NcpFormEvidence.hasPending(row) || state.doiSach[key][idx].hinh_anh?.length) && !confirm('Bỏ dòng và các ảnh đi kèm?')) return;
+  const exists = state.tracked.has(state.doiSach[key][idx].id_doi_sach);
+  if (exists && (!state.actionManager || !confirm('Bỏ đối sách khi lưu? Lịch sử và minh chứng được giữ lại.'))) return;
+  if (!exists && NcpFormEvidence.hasPending(row) && !confirm('Bỏ dòng và các tệp chưa lưu?')) return;
   state.doiSach[key].splice(idx,1);
   renderDoiSachList(key);
 }
@@ -532,8 +554,12 @@ window.addEventListener('ncp-doi-sach-saved',event=>{
   if(!key||data.id_ncp!==state.id)return;
   const item=state.doiSach[key]?.find(x=>x.id_doi_sach===id);
   if(!item)return;
-  item.noi_dung=data.noi_dung_tra_loi||'';
-  item.nguoi_thuc_hien=data.nguoi_phu_trach||'';
+  if(data.deleted)state.doiSach[key]=state.doiSach[key].filter(x=>x.id_doi_sach!==id);
+  else {
+    state.actionPermissions.set(id,data);
+    if('noi_dung_tra_loi' in data)item.noi_dung=data.noi_dung_tra_loi||'';
+    if('nguoi_phu_trach' in data)item.nguoi_thuc_hien=data.nguoi_phu_trach||'';
+  }
   renderDoiSachList(key);
 });
 
@@ -554,21 +580,36 @@ function autoGrowDs(el){ el.style.height = 'auto'; el.style.height = el.scrollHe
 function dsCardHtml(key,idx,item){
   const dis = state.locked ? 'disabled' : '';
   const ro = state.locked ? 'readonly' : '';
+  const stored = state.tracked.has(item.id_doi_sach);
+  const permission = state.actionPermissions.get(item.id_doi_sach);
+  const mayAttach = (state.mayAttach && !state.locked) || !!permission?.can_implement;
   return `<tr data-evidence-area data-legacy-action="${key}" data-index="${idx}"><td></td>
     <td><textarea ${ro} aria-label="Nội dung đối sách" data-legacy-field="noi_dung">${escapeHtml(item.noi_dung)}</textarea></td>
     <td><input type="text" autocomplete="off" ${ro} list="qc02-employees" aria-label="Người thực hiện" value="${escapeHtml(item.nguoi_thuc_hien)}" data-legacy-field="nguoi_thuc_hien"></td>
     <td><input type="date" lang="vi" ${dis} aria-label="Thời hạn" value="${escapeHtml(String(item.thoi_han || '').slice(0,10))}" data-legacy-field="thoi_han"></td>
     <td data-evidence-area><div class="ds-row-img">${dsImgThumbsHtml(item.hinh_anh,key,idx)}</div>
-      ${NcpFormEvidence.markup('action-' + item.id_doi_sach,state.mayAttach && !state.locked)}</td>
+      ${NcpFormEvidence.markup('action-' + item.id_doi_sach,mayAttach)}
+      ${state.locked && mayAttach ? '<button type="button" class="btn btn-outline" data-save-legacy-evidence>Lưu ảnh/file</button>' : ''}</td>
     <td><textarea ${ro} aria-label="Đánh giá hiệu quả" data-legacy-field="danh_gia">${escapeHtml(item.danh_gia)}</textarea>
-      ${state.locked ? '' : '<button type="button" class="btn-remove" data-remove-legacy-action aria-label="Bỏ dòng">×</button>'}</td>
+      ${permission?.completed_at ? '<small>Đã hoàn thành</small>' : ''}
+      ${stored ? NcpFormEvidence.historyMarkup(item.id_doi_sach,state.id) : ''}
+      ${state.locked || (stored && !state.actionManager) ? '' : '<button type="button" class="btn-remove" data-remove-legacy-action aria-label="Bỏ dòng">×</button>'}</td>
   </tr>`;
 }
-legacyActionTable.addEventListener('click',event => {
+legacyActionTable.addEventListener('click',async event => {
   const add = event.target.closest('[data-add-legacy-action]');
   const row = event.target.closest('[data-legacy-action]');
   if (add) addDoiSach(add.dataset.addLegacyAction);
   if (row && event.target.closest('[data-remove-legacy-action]')) removeDoiSach(row.dataset.legacyAction,Number(row.dataset.index));
+  const save=event.target.closest('[data-save-legacy-evidence]');
+  if (row && save) {
+    save.disabled=true;
+    try{
+      NcpFormEvidence.finish(await NcpFormEvidence.stage(row,legacyFolder()));
+      await NcpFormEvidence.refresh(row,legacyFolder());
+    }catch(e){showError('Chưa lưu được minh chứng',e);}
+    finally{save.disabled=false;}
+  }
 });
 legacyActionTable.addEventListener('input',event => {
   const row = event.target.closest('[data-legacy-action]');
@@ -582,10 +623,14 @@ function dsImgThumbsHtml(urls, key, idx){
   return (urls || []).map((u, i) => `
     <div class="img-thumb">
       <img src="${escapeHtml(u)}" data-qc-photo>
-      ${state.locked ? '' : `<button type="button" onclick="removeDsImage('${key}',${idx},${i})">✕</button>`}
+      ${state.locked || !state.actionManager ? '' : `<button type="button" onclick="removeDsImage('${key}',${idx},${i})">✕</button>`}
     </div>`).join('');
 }
-function removeDsImage(key, idx, imgIdx){ state.doiSach[key][idx].hinh_anh.splice(imgIdx, 1); renderDoiSachList(key); }
+function removeDsImage(key, idx, imgIdx){
+  if (!state.locked && state.actionManager && confirm('Xóa ảnh minh chứng này?')) {
+    state.doiSach[key][idx].hinh_anh.splice(imgIdx,1); renderDoiSachList(key);
+  }
+}
 // ===================== Lưu / Gửi duyệt / Duyệt / Mở lại =====================
 function collectParams(){
   const p = {
@@ -595,62 +640,45 @@ function collectParams(){
     p_nguyen_nhan_luu_xuat: document.getElementById('f-nn-luu-xuat').value.trim(),
     p_hinh_anh_phat_sinh: state.images.phat_sinh,
     p_hinh_anh_luu_xuat: state.images.luu_xuat,
-    p_user: state.currentUserEmail,
+    p_han_tra_loi_doi_sach: document.getElementById('f-han-tra-loi').value || null,
   };
   DS_KEYS.forEach(key => { p['p_doi_sach_' + key] = state.doiSach[key]; });
   return p;
 }
 
+async function persistLegacyPlan(){
+  const result=await sb.rpc('ncp_legacy_plan_save',{p_payload:collectParams(),p_expected:state.case.last_updated_at});
+  if(result.error || result.data?.ok===false)throw result.error || new Error(result.data.error);
+  state.case.last_updated_at=result.data.last_updated_at;
+  for(const [key,rows] of Object.entries(state.doiSach)){
+    for(const [index,item] of rows.entries()) state.tracked.set(item.id_doi_sach,{id:item.id_doi_sach,nhom_cu:key,vi_tri_cu:index+1});
+  }
+  const files=await NcpFormEvidence.stage(document,legacyFolder());
+  NcpFormEvidence.finish(files);
+}
 async function saveDraft(){
   if (!(await ensureAuth())) return;
   showOverlay('Đang lưu...');
-  let files;
-  try { files = await NcpFormEvidence.stage(document,legacyFolder()); }
-  catch(e) { hideOverlay(); return showError('Chưa lưu được minh chứng',e); }
-  const p = collectParams();
-  const { data, error } = await sb.rpc('duc_ncp_update_root_cause', {
-    p_id_ncp: p.p_id_ncp, p_nguoi_dam_nhiem_doi_sach: p.p_nguoi_dam_nhiem_doi_sach,
-    p_nguyen_nhan_phat_sinh: p.p_nguyen_nhan_phat_sinh, p_nguyen_nhan_luu_xuat: p.p_nguyen_nhan_luu_xuat,
-    p_hinh_anh_phat_sinh: p.p_hinh_anh_phat_sinh, p_hinh_anh_luu_xuat: p.p_hinh_anh_luu_xuat,
-    p_doi_sach_ps_tam_thoi: p.p_doi_sach_ps_tam_thoi, p_doi_sach_ps_lau_dai: p.p_doi_sach_ps_lau_dai,
-    p_doi_sach_lx_tam_thoi: p.p_doi_sach_lx_tam_thoi, p_doi_sach_lx_lau_dai: p.p_doi_sach_lx_lau_dai,
-    p_han_tra_loi_doi_sach: document.getElementById('f-han-tra-loi').value || null,
-    p_user: p.p_user,
-  });
-  hideOverlay();
-  if (error) return showError('Chưa lưu được nháp', error);
-  if (data && data.ok === false) return showError('Chưa lưu được nháp', data.error);
-  NcpFormEvidence.finish(files);
-  await NcpFormEvidence.refresh(document,legacyFolder());
-  alert('✓ Đã lưu nháp');
+  try{
+    await persistLegacyPlan();
+    for(const key of DS_KEYS)renderDoiSachList(key);
+    await NcpFormEvidence.refresh(document,legacyFolder());
+    alert('✓ Đã lưu nháp');
+  }catch(e){showError('Chưa hoàn tất lưu nháp hoặc minh chứng',e);}
+  finally{hideOverlay();}
 }
 
 async function submitForApproval(){
   if (!(await ensureAuth())) return;
   if (!confirm('Gửi phê duyệt toàn bộ Nguyên nhân & Đối sách của phiếu này?')) return;
   showOverlay('Đang lưu & gửi phê duyệt...');
-  let files;
-  try { files = await NcpFormEvidence.stage(document,legacyFolder()); }
-  catch(e) { hideOverlay(); return showError('Chưa lưu được minh chứng',e); }
-  const p = collectParams();
-  const { data: d1, error: e1 } = await sb.rpc('duc_ncp_update_root_cause', {
-    p_id_ncp: p.p_id_ncp, p_nguoi_dam_nhiem_doi_sach: p.p_nguoi_dam_nhiem_doi_sach,
-    p_nguyen_nhan_phat_sinh: p.p_nguyen_nhan_phat_sinh, p_nguyen_nhan_luu_xuat: p.p_nguyen_nhan_luu_xuat,
-    p_hinh_anh_phat_sinh: p.p_hinh_anh_phat_sinh, p_hinh_anh_luu_xuat: p.p_hinh_anh_luu_xuat,
-    p_doi_sach_ps_tam_thoi: p.p_doi_sach_ps_tam_thoi, p_doi_sach_ps_lau_dai: p.p_doi_sach_ps_lau_dai,
-    p_doi_sach_lx_tam_thoi: p.p_doi_sach_lx_tam_thoi, p_doi_sach_lx_lau_dai: p.p_doi_sach_lx_lau_dai,
-    p_han_tra_loi_doi_sach: document.getElementById('f-han-tra-loi').value || null,
-    p_user: p.p_user,
-  });
-  if (e1) return showError('Chưa gửi được phê duyệt', e1);
-  if (d1 && d1.ok === false) return showError('Chưa gửi được phê duyệt', d1.error);
-
-  const { data: d2, error: e2 } = await sb.rpc('duc_ncp_submit_root_cause_for_approval', { p_id_ncp: state.id, p_user: state.currentUserEmail });
-  hideOverlay();
-  if (e2) return showError('Chưa gửi được phê duyệt', e2);
-  if (d2 && d2.ok === false) return showError('Chưa gửi được phê duyệt', d2.error);
-  NcpFormEvidence.finish(files);
-  load();
+  try{
+    await persistLegacyPlan();
+    const {data,error}=await sb.rpc('duc_ncp_submit_root_cause_for_approval',{p_id_ncp:state.id,p_user:state.currentUserEmail});
+    if(error || data?.ok===false)throw error || new Error(data.error);
+    await load();
+  }catch(e){showError('Chưa gửi được phê duyệt',e);}
+  finally{hideOverlay();}
 }
 
 async function approve(ketQua){
@@ -894,6 +922,6 @@ async function printQc02Ncp(){
   return Qc02Ncp.print(c,state.checkpoint,state.ipqcEvidence,state.images,state.doiSach,state.cachLy,files);
 }
 </script>
-<script src="shared/ncp-doi-sach-board.js?v=T431"></script>
+<script src="shared/ncp-doi-sach-board.js?v=20261204-action-audit"></script>
 </body>
 </html>
