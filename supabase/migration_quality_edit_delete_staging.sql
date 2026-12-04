@@ -1,3 +1,4 @@
+-- Trạng thái: đã chạy staging (đồng đội) + prod 04/12/2026 (T441, sau khi review). Tên file giữ nguyên để khớp lịch sử.
 begin;
 
 -- Keep the existing read scope and restrictive chemical LOT policies.
