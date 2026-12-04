@@ -602,14 +602,15 @@ const IqcChemicalEntry = (() => {
   editLot = async (id) => {
     if (busy) {
       status("Đang lưu báo cáo. Đợi hoàn tất trước khi mở báo cáo khác.");
-      return;
+      return false;
     }
     const record = await IqcApi.getLot(id);
     if (record.method !== "hoa_hoc") {
       mode(false);
-      await previousEdit(id);
+      const opened = await previousEdit(id);
+      if (opened === false) return false;
       if (record.itemKind === "nvl") el("productCode").value = "[NVL] " + record.materialCode;
-      return;
+      return opened;
     }
     await refreshCatalog();
     clear();
@@ -652,6 +653,7 @@ const IqcChemicalEntry = (() => {
     await fileLink(el("iqcChemFileLink"), fileMeta);
     showPage("iqc");
     section.scrollIntoView({ block: "start" });
+    return record;
   };
   const previousDetail = openDetail;
   openDetail = async (id) => {

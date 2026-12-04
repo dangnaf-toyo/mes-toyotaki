@@ -29,15 +29,15 @@ const OqcReportAccess = (() => {
     return (
       '<button type="button" class="btn secondary" onclick="editRow(' +
       id +
-      ')">Sửa</button> <button type="button" class="btn secondary" onclick="OqcReportAccess.remove(' +
+      ')">Sửa</button>' + (info.can_delete ? ' <button type="button" class="btn secondary" onclick="OqcReportAccess.remove(' +
       id +
-      ')">Xoá</button>'
+      ')">Xoá</button>' : '')
     );
   }
   async function remove(id) {
     if (busy.has(id)) return;
     const row = dataRows.find((r) => r.id === id);
-    if (!canManage(row)) return alert("Chỉ người nhập báo cáo, QC Manager hoặc Admin được sửa/xóa.");
+    if (!info?.can_delete || !canManage(row)) return alert("Bạn không có quyền xóa báo cáo này.");
     if (
       !confirm(
         "Xóa báo cáo OQC #" +

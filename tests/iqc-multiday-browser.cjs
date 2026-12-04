@@ -52,7 +52,7 @@ const base=legacy.slice(legacy.indexOf('function backend()'),legacy.indexOf('\n(
   }
   await page.setViewportSize({width:1366, height:768});
   await page.locator('#saveBtn').click();await page.waitForFunction(()=>sb.tables.iqc_lots.some(x=>x.lot_no==='LOT-100'));
-  assert.equal(await page.evaluate(()=>sb.tables.iqc_lan_kiem.length),0);await page.waitForFunction(()=>document.querySelector('#iqcMultiProgress').textContent.includes('Chưa kiểm'));
+  assert.equal(await page.evaluate(()=>sb.tables.iqc_lan_kiem.length),0);await page.waitForFunction(()=>document.querySelector('#iqcMultiProgress').textContent.includes('Chưa kiểm'),null,{timeout:7000}).catch(async e=>{throw Error(JSON.stringify({errors,dialogs,state:await page.evaluate(()=>({status:document.getElementById('iqcMultiStatus').textContent,progress:document.getElementById('iqcMultiProgress').textContent,selected:document.getElementById('iqcMultiLot').value}))}),{cause:e});});
   async function time(day,start,end,pause=0,endDay='') {
     for(const [id,v] of Object.entries({Date:day,Start:start,End:end,Pause:String(pause),EndDate:endDay}))await page.locator('#iqcMulti'+id).fill(v);
   }
@@ -152,6 +152,30 @@ const base=legacy.slice(legacy.indexOf('function backend()'),legacy.indexOf('\n(
   assert.match(await page.locator('#iqcLotStartedAt').textContent(),/Bắt đầu LOT/);await page.locator('#iqcMultiChecked').fill('6000');assert.equal(await okInput.inputValue(),'6000');await time('2026-11-27','08:00','10:00');await page.locator('#saveBtn').click();
   await page.waitForFunction(()=>document.querySelector('#iqcMultiProgress').textContent.includes('Đã kiểm 10000'));await page.locator('#iqcListTab').click();await page.locator('#iqcLotQuick').fill('LOT-100');
   assert.match(await page.locator('#iqcLotRows').textContent(),/Hoàn thành/);assert.notEqual(await page.locator('#iqcLotRows tr td').nth(9).textContent(),'');await page.locator('#iqcLotProgress').selectOption('Hoàn thành');assert.equal(await page.locator('#iqcLotRows tr').count(),1);await page.locator('#iqcLotProgress').selectOption('');
+  await page.evaluate(()=>{
+    const prev=sb.rpc;
+    sb.rpc=async(name,args)=>{
+      if(name!=='iqc_sua_thong_tin_lot')return prev(name,args);
+      const row=sb.tables.iqc_lots.find(l=>l.id===args.p_id);
+      Object.assign(row,args.p_lot,{updated_at:new Date().toISOString()});
+      return {data:row,error:null};
+    };
+  });
+  await page.locator('#iqcLotRows').getByRole('button',{name:'Sửa',exact:true}).click();
+  await page.waitForFunction(()=>document.getElementById('iqcMultiRoundMode').textContent.includes('lần 3'));
+  assert.equal(await page.locator('#lotNo').inputValue(),'LOT-100');
+  assert.equal(await page.locator('#lotNo').evaluate(el=>el.readOnly),true);
+  assert.equal(await page.locator('#iqcMultiChecked').inputValue(),'6000');
+  assert.match(await page.locator('#iqcMultiStart').inputValue(),/^08:00/);
+  await page.locator('#note').fill('Ghi chú LOT đã cập nhật');
+  await page.locator('#iqcSaveLotDetails').click();
+  await page.waitForFunction(()=>document.getElementById('iqcLotDetailsStatus').textContent.startsWith('Đã cập nhật'));
+  assert.deepEqual(await page.evaluate(()=>[
+    sb.tables.iqc_lots.filter(x=>x.lot_no==='LOT-100').length,
+    sb.tables.iqc_lots.find(x=>x.lot_no==='LOT-100').note,
+    sb.tables.iqc_lan_kiem.length,
+  ]),[1,'Ghi chú LOT đã cập nhật',3]);
+  assert.equal(await page.locator('#iqcMultiChecked').inputValue(),'6000');
 
   await page.evaluate(()=>showPage('iqc'));await page.locator('#iqcNewTab').click();await page.locator('#productCode').fill('AL-01');await page.waitForFunction(()=>!document.querySelector('#iqc-chemical-entry').hidden);
   await page.locator('#lotNo').fill('CHEM-NEW');await page.locator('#iqcChemLotQty').fill('500');await page.locator('#iqcChemRegister').click();
