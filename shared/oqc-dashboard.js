@@ -67,8 +67,7 @@ const OqcDashboard = (() => {
   scopeLabel.htmlFor = "oqcDashboardScope";
   const scopeSelect = node("select");
   scopeSelect.id = "oqcDashboardScope";
-  for (const [value, label] of OqcScope.filters)
-    scopeSelect.add(new Option(label, value));
+  for (const [value, label] of OqcScope.filters) scopeSelect.add(new Option(label, value));
   scopeSelect.value = "FULL_POST_MACHINING";
   scopeField.append(scopeLabel, scopeSelect);
   // T140: bộ lọc Thống kê OQC dồn 1 hàng (tự xuống dòng khi hẹp); Phạm vi đứng trước nút Xem/Xuất Excel.
@@ -91,21 +90,22 @@ const OqcDashboard = (() => {
     filterBar.insertBefore(scopeField, filterButtons);
   } else filterBar.append(scopeField);
   const outsourced = node("div");
-  outsourced.className="field";
-  outsourced.innerHTML='<label for="oqcOutsourceProcess">Công đoạn gia công ngoài</label><select id="oqcOutsourceProcess"><option value="">Chọn công đoạn</option><option value="ma">Mạ</option><option value="in">In</option><option value="anode">Anode</option></select>';
+  outsourced.className = "field";
+  outsourced.innerHTML =
+    '<label for="oqcOutsourceProcess">Công đoạn gia công ngoài</label><select id="oqcOutsourceProcess"><option value="">Chọn công đoạn</option><option value="ma">Mạ</option><option value="in">In</option><option value="anode">Anode</option></select>';
   const inputScopeField = $("inspectionScope").closest(".field");
-  inputScopeField.classList.add('oqc-input-scope');
+  inputScopeField.classList.add("oqc-input-scope");
   // Keep it inside the scope field when the compact workspace moves that field.
   inputScopeField.append(outsourced);
-  const syncOutside=()=>{
-    outsourced.hidden=$("inspectionScope").value!=="POST_OUTSOURCED_MACHINING";
-    outsourced.style.display=outsourced.hidden?'none':'';
-    const original = editing && dataRows.find(r=>r.id===editing);
-    const legacy = original?.context?.inspection_scope === OqcScope.outsourced &&
-      !original.cong_doan_gia_cong_ngoai;
+  const syncOutside = () => {
+    outsourced.hidden = $("inspectionScope").value !== "POST_OUTSOURCED_MACHINING";
+    outsourced.style.display = outsourced.hidden ? "none" : "";
+    const original = editing && dataRows.find((r) => r.id === editing);
+    const legacy = original?.context?.inspection_scope === OqcScope.outsourced && !original.cong_doan_gia_cong_ngoai;
     $("oqcOutsourceProcess").required = !outsourced.hidden && !legacy;
   };
-  $("inspectionScope").addEventListener("change",syncOutside);syncOutside();
+  $("inspectionScope").addEventListener("change", syncOutside);
+  syncOutside();
   const clearModels = $("clearModels");
   clearModels.className = "oqc-clear-models";
   clearModels.textContent = "×";
@@ -131,7 +131,8 @@ const OqcDashboard = (() => {
     '<label for="oqcInspectionHours">Số giờ kiểm tra</label><input id="oqcInspectionHours" type="text" inputmode="decimal" placeholder="Ví dụ: 1,5" autocomplete="off"><small>Thời gian thực tế/người dành cho báo cáo này; người chưa ghi giờ riêng dùng thời gian này.</small>';
   const countField = node("div");
   countField.className = "field";
-  countField.innerHTML = '<label for="oqcInspectorCount">Số người kiểm tra</label><input id="oqcInspectorCount" type="number" min="1" step="1" value="1" required>';
+  countField.innerHTML =
+    '<label for="oqcInspectorCount">Số người kiểm tra</label><input id="oqcInspectorCount" type="number" min="1" step="1" value="1" required>';
   $("inspectorCode").closest(".field").querySelector("label").textContent = "Người kiểm tra chính";
   $("inspectorCode").closest(".field").after(countField, hourField);
   const guidance = node("p");
@@ -290,12 +291,11 @@ const OqcDashboard = (() => {
     try {
       await MesAuth.requireAuth();
       info = await rpc("oqc_dashboard_info");
-      if (info?.version !== "oqc-dashboard-20261021") throw backendError("Hệ thống OQC không đúng phiên bản (" + info?.version + ")");
+      if (info?.version !== "oqc-dashboard-20261021")
+        throw backendError("Hệ thống OQC không đúng phiên bản (" + info?.version + ")");
       if (info.inspection_scope_version !== 2) throw backendError("Máy chủ thiếu phần phạm vi kiểm / thứ tự lỗi OQC.");
-      if (info.planning_config_version !== 1)
-        throw backendError("Máy chủ thiếu phần cấu hình giờ/hiệu suất OQC.");
-      if (info.report_input_version !== 1)
-        throw backendError("Máy chủ thiếu phần nhập giờ kiểm và NG tự tính.");
+      if (info.planning_config_version !== 1) throw backendError("Máy chủ thiếu phần cấu hình giờ/hiệu suất OQC.");
+      if (info.report_input_version !== 1) throw backendError("Máy chủ thiếu phần nhập giờ kiểm và NG tự tính.");
       [employees, versions, configs] = await Promise.all([
         Qc02Data.employees(),
         read("oqc_work_standard_version"),
@@ -320,7 +320,8 @@ const OqcDashboard = (() => {
   })();
   const baseRender = renderStats,
     baseLoad = loadStats;
-  style.textContent += '#modelSummary table{min-width:1250px}#modelSummary th,#modelSummary td{white-space:nowrap}#modelSummary td:nth-last-child(2){min-width:190px;max-width:230px;white-space:normal}#rows td:nth-last-child(3){min-width:190px;max-width:230px;white-space:normal}#rows td:nth-last-child(2),#modelSummary td:last-child{min-width:80px;white-space:nowrap}';
+  style.textContent +=
+    "#modelSummary table{min-width:1250px}#modelSummary th,#modelSummary td{white-space:nowrap}#modelSummary td:nth-last-child(2){min-width:190px;max-width:230px;white-space:normal}#rows td:nth-last-child(3){min-width:190px;max-width:230px;white-space:normal}#rows td:nth-last-child(2),#modelSummary td:last-child{min-width:80px;white-space:nowrap}";
   setPeriod = function (value) {
     if (value === "custom") return;
     const end = today(),
@@ -370,7 +371,7 @@ const OqcDashboard = (() => {
             work = match(w, r) ? w : null;
           return { ...r, context, work, images: [...new Set([...(r.images || []), ...(work?.images || [])])] };
         });
-      const records = annotated.filter(r => OqcScope.matches(r, scope));
+      const records = annotated.filter((r) => OqcScope.matches(r, scope));
       const filters = MesOqcHistory.filters(),
         products = MesOqcHistory.products(),
         plans = [];
@@ -481,7 +482,8 @@ const OqcDashboard = (() => {
   }
   let modelScope, modelProcess;
   const scopeText = (scope, process) => OqcScope.label(scope, process);
-  const defectPercent = (ng,total) => Number(total)>0 ? (Number(ng||0)/Number(total)*100).toFixed(2)+'%' : '—';
+  const defectPercent = (ng, total) =>
+    Number(total) > 0 ? ((Number(ng || 0) / Number(total)) * 100).toFixed(2) + "%" : "—";
   function renderDashboard() {
     const s = M.summary(snapshot.records, snapshot.plans);
     cards($("cards"), s);
@@ -510,12 +512,26 @@ const OqcDashboard = (() => {
         value(g.productivity, "Thiếu giờ công thực tế"),
         efficiency(g),
         scopeText(g.scope, g.outsideProcess),
-        defectPercent(g.ng,g.reportTotal),
+        defectPercent(g.ng, g.reportTotal),
       ];
     });
     table(
       $("modelSummary"),
-      ["Mã/tên sản phẩm", "Kế hoạch", "Đã kiểm", "% hoàn thành", "OK", "NG", "Giờ công", "Lượt nhân lực", "QC định danh", "PCS/người/giờ", "Hiệu suất", "Phạm vi kiểm", "% lỗi"],
+      [
+        "Mã/tên sản phẩm",
+        "Kế hoạch",
+        "Đã kiểm",
+        "% hoàn thành",
+        "OK",
+        "NG",
+        "Giờ công",
+        "Lượt nhân lực",
+        "QC định danh",
+        "PCS/người/giờ",
+        "Hiệu suất",
+        "Phạm vi kiểm",
+        "% lỗi",
+      ],
       rows,
     );
     $("modelSummary").title =
@@ -529,12 +545,23 @@ const OqcDashboard = (() => {
   }
   function renderModel(code, scope, process) {
     if (!snapshot) return;
-    const records = snapshot.records.filter((r) => r.product_code === code &&
-      (scope===undefined || (r.context?.inspection_scope||'')===scope) &&
-      (process===undefined || OqcScope.process(scope,r.cong_doan_gia_cong_ngoai)===process)),
-      plans = snapshot.plans.filter((p) => p.product_code === code && (scope===undefined || scope==='FULL_POST_MACHINING'));
+    const records = snapshot.records.filter(
+        (r) =>
+          r.product_code === code &&
+          (scope === undefined || (r.context?.inspection_scope || "") === scope) &&
+          (process === undefined || OqcScope.process(scope, r.cong_doan_gia_cong_ngoai) === process),
+      ),
+      plans = snapshot.plans.filter(
+        (p) => p.product_code === code && (scope === undefined || scope === "FULL_POST_MACHINING"),
+      );
     $("oqcModelTitle").textContent =
-      code + " · " + scopeText(scope, process) + " · " + MesQcFields.date(snapshot.from) + " – " + MesQcFields.date(snapshot.to);
+      code +
+      " · " +
+      scopeText(scope, process) +
+      " · " +
+      MesQcFields.date(snapshot.from) +
+      " – " +
+      MesQcFields.date(snapshot.to);
     cards($("oqcModelMetrics"), M.summary(records, plans));
     OqcDefectCharts.render($("oqcModelDefects"), records, $("oqcTrendUnit").value, MesQcFields.defectName, {
       pcs: true,
@@ -556,7 +583,7 @@ const OqcDashboard = (() => {
           M.reportHours(r) == null ? "Chưa ghi nhận" : fmt(M.reportHours(r)),
           b,
           OqcScope.recordLabel(r),
-          defectPercent(r.ng_qty,r.total_qty),
+          defectPercent(r.ng_qty, r.total_qty),
         ];
       }),
     );
@@ -757,12 +784,15 @@ const OqcDashboard = (() => {
   function laborTotal() {
     try {
       const all = reportLabor();
-      const hours = M.reportHours({ work: { labor: all },
+      const hours = M.reportHours({
+        work: { labor: all },
         so_nguoi_kiem: Number($("oqcInspectorCount").value),
-        gio_kiem_thuc_te: parseHours($("oqcInspectionHours").value) });
-      $("oqcLaborTotal").textContent = hours == null
-        ? "Chưa có giờ kiểm tra — chưa đủ dữ liệu tính hiệu suất."
-        : "Giờ công đã nhập: " + fmt(hours) + " giờ-người.";
+        gio_kiem_thuc_te: parseHours($("oqcInspectionHours").value),
+      });
+      $("oqcLaborTotal").textContent =
+        hours == null
+          ? "Chưa có giờ kiểm tra — chưa đủ dữ liệu tính hiệu suất."
+          : "Giờ công đã nhập: " + fmt(hours) + " giờ-người.";
     } catch (e) {
       $("oqcLaborTotal").textContent = e.message;
     }
@@ -832,7 +862,8 @@ const OqcDashboard = (() => {
     $("date").value = today();
     $("inspectionScope").value = "FULL_POST_MACHINING";
     $("oqcReportPhotos").value = "";
-    $("oqcOutsourceProcess").value = "";syncOutside();
+    $("oqcOutsourceProcess").value = "";
+    syncOutside();
     renderLabor();
     renderPhotos();
     calcWork();
@@ -841,7 +872,8 @@ const OqcDashboard = (() => {
   const oldEdit = editRow;
   editRow = function (id) {
     if (saveBusy) return;
-    if(!OqcReportAccess.canManage(dataRows.find(r=>r.id===id)))return alert('Bạn không có quyền sửa báo cáo này.');
+    if (!OqcReportAccess.canManage(dataRows.find((r) => r.id === id)))
+      return alert("Bạn không có quyền sửa báo cáo này.");
     oldEdit(id);
     const r = dataRows.find((r) => r.id === id);
     if (!r) return;
@@ -861,7 +893,8 @@ const OqcDashboard = (() => {
     request = null;
     $("oqcReportPhotos").value = "";
     MesOqcScope.selectValue(r.context?.inspection_scope);
-    $("oqcOutsourceProcess").value=r.cong_doan_gia_cong_ngoai||"";syncOutside();
+    $("oqcOutsourceProcess").value = r.cong_doan_gia_cong_ngoai || "";
+    syncOutside();
     $("inspectionScope").disabled =
       !info?.can_actual || !r.context || !MesOqcScope.current.includes(r.context.inspection_scope);
     $("ng").value = r.ng_qty;
@@ -916,9 +949,15 @@ const OqcDashboard = (() => {
         throw Error("Số lượng từng lỗi phải nguyên, không âm và không vượt NG.");
       const count = Number($("oqcInspectorCount").value);
       if (!Number.isInteger(count) || count < 1) throw Error("Số người kiểm tra phải là số nguyên dương.");
-      const outside=$("inspectionScope").value==="POST_OUTSOURCED_MACHINING"?$("oqcOutsourceProcess").value||null:null;
-      const oldRow=editing&&dataRows.find(r=>r.id===editing);
-      if($("inspectionScope").value==="POST_OUTSOURCED_MACHINING"&&!outside&&!(oldRow?.context?.inspection_scope==="POST_OUTSOURCED_MACHINING"&&!oldRow.cong_doan_gia_cong_ngoai))throw Error("Chọn công đoạn gia công ngoài: Mạ, In hoặc Anode.");
+      const outside =
+        $("inspectionScope").value === "POST_OUTSOURCED_MACHINING" ? $("oqcOutsourceProcess").value || null : null;
+      const oldRow = editing && dataRows.find((r) => r.id === editing);
+      if (
+        $("inspectionScope").value === "POST_OUTSOURCED_MACHINING" &&
+        !outside &&
+        !(oldRow?.context?.inspection_scope === "POST_OUTSOURCED_MACHINING" && !oldRow.cong_doan_gia_cong_ngoai)
+      )
+        throw Error("Chọn công đoạn gia công ngoài: Mạ, In hoặc Anode.");
       const allLabor = reportLabor();
       if (allLabor.length > count) throw Error("Số người kiểm tra không được ít hơn số người đã ghi giờ riêng.");
       const codes = new Set();
@@ -960,7 +999,9 @@ const OqcDashboard = (() => {
           ...MesOqcHistory.customerPayload($("code").value, original),
           scope: $("inspectionScope").value || null,
           // T153: lần sơn chỉ gửi cho phạm vi "Kiểm tra sau sơn"
-          ...($("inspectionScope").value === "POST_PAINTING" && $("oqcLanSon") ? { lan_son: $("oqcLanSon").value } : {}),
+          ...($("inspectionScope").value === "POST_PAINTING" && $("oqcLanSon")
+            ? { lan_son: $("oqcLanSon").value }
+            : {}),
           cong_doan_gia_cong_ngoai: outside,
           so_nguoi_kiem: count,
           inspection_hours: parseHours($("oqcInspectionHours").value),
@@ -1110,56 +1151,91 @@ const OqcDashboard = (() => {
         ]),
     );
   }
-  const standardHeaders = ["Model", "Tên sản phẩm", "Công đoạn", "Giây/PCS", "PCS/giờ",
-    "Giờ làm việc", "Hiệu suất (%)", "PCS/người/ngày", "Ngày áp dụng", "Phiên bản"];
+  const standardHeaders = [
+    "Model",
+    "Tên sản phẩm",
+    "Công đoạn",
+    "Giây/PCS",
+    "PCS/giờ",
+    "Giờ làm việc",
+    "Hiệu suất (%)",
+    "PCS/người/ngày",
+    "Ngày áp dụng",
+    "Phiên bản",
+  ];
   function standardRegister() {
-    const products = new Map(MesOqcHistory.products().map(p => [p.ma_sp, p.ten_sp]));
+    const products = new Map(MesOqcHistory.products().map((p) => [p.ma_sp, p.ten_sp]));
     const now = today();
     const eligible = new Map();
-    const ordered = [...versions].sort((a, b) => b.effective_from.localeCompare(a.effective_from) || Number(b.id) - Number(a.id));
+    const ordered = [...versions].sort(
+      (a, b) => b.effective_from.localeCompare(a.effective_from) || Number(b.id) - Number(a.id),
+    );
     for (const v of ordered) {
       if (v.effective_from <= now && !eligible.has(v.product_code)) eligible.set(v.product_code, v.id);
     }
-    return ordered.map(v => {
+    return ordered.map((v) => {
       const active = eligible.get(v.product_code) === v.id;
       const config = configAt(active ? now : v.effective_from);
       const result = M.capa(v.steps, config);
-      const data = [v.product_code, products.get(v.product_code) || "", v.steps.length, Number(v.seconds_per_piece),
-        result.hourly ?? null, config ? Number(config.planning_hours) : null,
-        config ? Number(config.target_efficiency) * 100 : null, result.daily ?? null, v.effective_from, "v" + v.id];
+      const data = [
+        v.product_code,
+        products.get(v.product_code) || "",
+        v.steps.length,
+        Number(v.seconds_per_piece),
+        result.hourly ?? null,
+        config ? Number(config.planning_hours) : null,
+        config ? Number(config.target_efficiency) * 100 : null,
+        result.daily ?? null,
+        v.effective_from,
+        "v" + v.id,
+      ];
       return { v, active, future: v.effective_from > now, data };
     });
   }
-  const searchKey = text => text.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
+  const searchKey = (text) => text.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
   function renderStandardRegister() {
     const q = searchKey($("oqcStandardSearch").value.trim());
     const filter = $("oqcStandardFilter").value;
     const sortable = Number($("oqcStandardSort").value);
     const rows = standardRegister()
-      .filter(r => (filter === "all" || (filter === "active" ? r.active : r.future)) &&
-        searchKey(r.data.slice(0, 2).join(" ")).includes(q))
-      .sort((a, b) => sortable === 3 ? b.data[3] - a.data[3] :
-        sortable === 8 ? b.data[8].localeCompare(a.data[8]) :
-        String(a.data[sortable]).localeCompare(String(b.data[sortable]), "vi", { numeric: true }));
-    table($("oqcStandardRows"), [...standardHeaders, "Thao tác"], rows.map(({ v, data }) => {
-      const button = node("button", info?.can_standard ? "Xem / sửa" : "Xem");
-      button.type = "button";
-      button.className = "btn secondary";
-      button.onclick = () => {
-        if (!Array.from($("oqcCapaModel").options).some(o => o.value === v.product_code)) {
-          $("oqcCapaModel").add(new Option(v.product_code, v.product_code));
-        }
-        $("oqcCapaModel").value = v.product_code;
-        $("oqcCapaEffective").value = v.effective_from;
-        loadCapa(v);
-        $("oqcCapaModel").focus();
-      };
-      return [...data.map((value, i) => {
-        if (value == null) return "—";
-        if (i === 6) return pct(value);
-        return typeof value === "number" ? fmt(value, i === 3 ? 6 : 2) : value;
-      }), button];
-    }));
+      .filter(
+        (r) =>
+          (filter === "all" || (filter === "active" ? r.active : r.future)) &&
+          searchKey(r.data.slice(0, 2).join(" ")).includes(q),
+      )
+      .sort((a, b) =>
+        sortable === 3
+          ? b.data[3] - a.data[3]
+          : sortable === 8
+            ? b.data[8].localeCompare(a.data[8])
+            : String(a.data[sortable]).localeCompare(String(b.data[sortable]), "vi", { numeric: true }),
+      );
+    table(
+      $("oqcStandardRows"),
+      [...standardHeaders, "Thao tác"],
+      rows.map(({ v, data }) => {
+        const button = node("button", info?.can_standard ? "Xem / sửa" : "Xem");
+        button.type = "button";
+        button.className = "btn secondary";
+        button.onclick = () => {
+          if (!Array.from($("oqcCapaModel").options).some((o) => o.value === v.product_code)) {
+            $("oqcCapaModel").add(new Option(v.product_code, v.product_code));
+          }
+          $("oqcCapaModel").value = v.product_code;
+          $("oqcCapaEffective").value = v.effective_from;
+          loadCapa(v);
+          $("oqcCapaModel").focus();
+        };
+        return [
+          ...data.map((value, i) => {
+            if (value == null) return "—";
+            if (i === 6) return pct(value);
+            return typeof value === "number" ? fmt(value, i === 3 ? 6 : 2) : value;
+          }),
+          button,
+        ];
+      }),
+    );
     $("oqcStandardResult").textContent = rows.length ? fmt(rows.length) + " định mức" : "Chưa có định mức phù hợp.";
   }
   $("oqcOpenCapa").onclick = async () => {
@@ -1217,7 +1293,8 @@ const OqcDashboard = (() => {
   OqcWorkspace.mount({ formPanel, formDialog, capaDialog, showView });
   const register = node("section");
   register.className = "oqc-standard-register";
-  register.innerHTML = '<h3>Định mức theo model</h3><div class="oqc-toolbar">' +
+  register.innerHTML =
+    '<h3>Định mức theo model</h3><div class="oqc-toolbar">' +
     '<label>Tìm model <input id="oqcStandardSearch" type="search" placeholder="Mã model, tên sản phẩm"></label>' +
     '<label>Phiên bản <select id="oqcStandardFilter"><option value="active">Đang hiệu lực</option>' +
     '<option value="future">Chờ hiệu lực</option><option value="all">Tất cả phiên bản</option></select></label>' +
@@ -1226,15 +1303,19 @@ const OqcDashboard = (() => {
     '<button type="button" id="oqcStandardExport" class="btn secondary">Xuất Excel toàn bộ</button></div>' +
     '<p id="oqcStandardResult" role="status"></p><div class="oqc-data-scroll" id="oqcStandardRows"></div>';
   capaDialog.querySelector(".body").prepend(register);
-  style.textContent += ".oqc-standard-register{margin-bottom:12px}.oqc-standard-register table{min-width:900px}.oqc-standard-register label{display:grid;gap:3px}.oqc-standard-register .oqc-toolbar{align-items:end}.oqc-standard-register td:last-child{white-space:nowrap}";
+  style.textContent +=
+    ".oqc-standard-register{margin-bottom:12px}.oqc-standard-register table{min-width:900px}.oqc-standard-register label{display:grid;gap:3px}.oqc-standard-register .oqc-toolbar{align-items:end}.oqc-standard-register td:last-child{white-space:nowrap}";
   $("oqcStandardSearch").oninput = renderStandardRegister;
   $("oqcStandardFilter").onchange = renderStandardRegister;
   $("oqcStandardSort").onchange = renderStandardRegister;
   $("oqcStandardExport").onclick = () => {
     const rows = standardRegister();
     const workbook = XLSX.utils.book_new();
-    for (const [label, list] of [["Đang hiệu lực", rows.filter(r => r.active)], ["Tất cả phiên bản", rows]]) {
-      const sheet = XLSX.utils.aoa_to_sheet([standardHeaders, ...list.map(r => r.data)]);
+    for (const [label, list] of [
+      ["Đang hiệu lực", rows.filter((r) => r.active)],
+      ["Tất cả phiên bản", rows],
+    ]) {
+      const sheet = XLSX.utils.aoa_to_sheet([standardHeaders, ...list.map((r) => r.data)]);
       XLSX.utils.book_append_sheet(workbook, sheet, label);
     }
     XLSX.writeFile(workbook, "dinh-muc-kiem-tra-oqc.xlsx");

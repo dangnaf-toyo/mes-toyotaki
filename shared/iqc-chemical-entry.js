@@ -294,12 +294,26 @@ const IqcChemicalEntry = (() => {
     if (list) IqcMaterialCatalog.options(list);
     const selected = IqcMaterialCatalog.resolve(typed);
     if (!selected) {
-      catalogStatus.textContent = typed.trim() ? "Chưa có mã trong danh mục hoặc mã chưa duy nhất. Chọn gợi ý phù hợp." : "";
+      catalogStatus.textContent = typed.trim()
+        ? "Chưa có mã trong danh mục hoặc mã chưa duy nhất. Chọn gợi ý phù hợp."
+        : "";
       return;
     }
-    const changed = !item || selected.kind !== item.kind || selected.code !== item.code || selected.group !== item.group || selected.grade !== item.grade;
-    if (!changed) { el("productName").value = selected.name; item = selected; return; }
-    if ((dirty || reading || pendingFile) && !confirm("Đổi mã hoặc phân loại sẽ bỏ kết quả hóa học chưa lưu. Tiếp tục?")) {
+    const changed =
+      !item ||
+      selected.kind !== item.kind ||
+      selected.code !== item.code ||
+      selected.group !== item.group ||
+      selected.grade !== item.grade;
+    if (!changed) {
+      el("productName").value = selected.name;
+      item = selected;
+      return;
+    }
+    if (
+      (dirty || reading || pendingFile) &&
+      !confirm("Đổi mã hoặc phân loại sẽ bỏ kết quả hóa học chưa lưu. Tiếp tục?")
+    ) {
       el("productCode").value = item ? IqcMaterialCatalog.display(item) : "";
       return;
     }
@@ -311,7 +325,8 @@ const IqcChemicalEntry = (() => {
     mode(!!on);
     if (item) el("productName").value = item.name;
     if (item?.supplier) {
-      if (![...el("supplier").options].some((o) => o.value === item.supplier)) el("supplier").add(new Option(item.supplier, item.supplier));
+      if (![...el("supplier").options].some((o) => o.value === item.supplier))
+        el("supplier").add(new Option(item.supplier, item.supplier));
       el("supplier").value = item.supplier;
     }
     if (item?.kind === "nvl") {
@@ -503,7 +518,13 @@ const IqcChemicalEntry = (() => {
     try {
       await IqcMaterialCatalog.load(true);
       const selected = IqcMaterialCatalog.resolve(el("productCode").value);
-      if (!selected || selected.kind !== item?.kind || selected.code !== item?.code || selected.group !== item?.group || selected.grade !== item?.grade)
+      if (
+        !selected ||
+        selected.kind !== item?.kind ||
+        selected.code !== item?.code ||
+        selected.group !== item?.group ||
+        selected.grade !== item?.grade
+      )
         throw Error("Mã hoặc phân loại đã thay đổi. Chọn lại mã trước khi lưu; dữ liệu đang nhập được giữ lại.");
       const person = people.find(
         (p) =>
@@ -585,14 +606,16 @@ const IqcChemicalEntry = (() => {
     if (!updated || updated.code !== item.code || updated.kind !== item.kind) return;
     if (updated.group !== item.group || updated.grade !== item.grade) {
       if (!dirty && !reading && !pendingFile) select().catch((e) => status(e.message, true));
-      else catalogStatus.textContent = "Nhóm hoặc mác đã thay đổi trong danh mục. Chọn lại mã để xác nhận trước khi lưu.";
+      else
+        catalogStatus.textContent = "Nhóm hoặc mác đã thay đổi trong danh mục. Chọn lại mã để xác nhận trước khi lưu.";
       return;
     }
     if (el("productName").value === item.name) el("productName").value = updated.name;
     if (updated.supplier !== item.supplier && updated.supplier) {
       if (el("iqcChemSupplier").value === (item.supplier || "")) el("iqcChemSupplier").value = updated.supplier;
       if (el("supplier").value === item.supplier) {
-        if (![...el("supplier").options].some(o => o.value === updated.supplier)) el("supplier").add(new Option(updated.supplier, updated.supplier));
+        if (![...el("supplier").options].some((o) => o.value === updated.supplier))
+          el("supplier").add(new Option(updated.supplier, updated.supplier));
         el("supplier").value = updated.supplier;
       }
     }
