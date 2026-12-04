@@ -124,6 +124,7 @@ button{cursor:pointer}
 .detail-issue .dk-dong.cho.tre{color:#FFF;border-color:#B91C1C;background:#DC2626}
 .detail-issue .dk-dong.can{color:#B91C1C;border-color:#FCA5A5;background:#FFF}
 .detail-issue .dk-dong small{display:block;font-weight:500;margin-top:.15rem}
+.detail-issue .tp-nut-mini{float:right;font-size:.8rem;font-weight:700;padding:.1rem .5rem;border-radius:4px;border:1px solid currentColor;background:#fff;color:#B91C1C;cursor:pointer}
 
 .action-grid{padding:0 .75rem;display:flex;flex-direction:column;gap:.7rem}
 .action-btn{display:flex;align-items:center;gap:.75rem;background:var(--bg-panel);border:1px solid var(--border);border-radius:.7rem;padding:1.1rem;box-shadow:var(--shadow-sm);font-size:1.15rem;font-weight:700;color:var(--text);width:100%;text-align:left}
@@ -1020,17 +1021,19 @@ async function loadShiftState(){
     const orInc = shiftPairs.map(p => { const [ng, ca] = p.split('|'); return `and(ngay.eq.${ng},ca.eq.${ca})`; }).join(',');
     const idsMo = state.rows.map(r => r.open_id_su_co).concat(...state.rows.map(r => r.su_co_phu.map(x => x.id_su_co)));
     // T413b: 4 truy vấn độc lập chạy song song (trước đây nối tiếp từng lượt).
-    const [incRes, anhCount, giaoQc, dieuKien] = await Promise.all([
+    const [incRes, anhCount, giaoQc, dieuKien, choIpqc] = await Promise.all([
       shiftPairs.length ? sb.from('duc_su_co_log').select('*').or(orInc) : Promise.resolve({ data: [] }),
       SuCoAnh.count(idsMo),   // T87: số ảnh sự cố đang mở cho biểu tượng 📷
       taiGiaoQcM(idsMo),      // T180: lần "Hoàn thành mẫu & giao QC" gần nhất
       taiDieuKienM(idsMo),    // T232: sự cố còn thiếu bước gì mới đóng được
+      taiChoIpqcM(),          // T445: sự cố đã chạy lại, chờ IPQC
     ]);
     if (incRes.error) throw new Error(incRes.error.message);
     state.incidents = incRes.data || [];
     state.anhSuCoCount = anhCount;
     state.giaoQc = giaoQc;
     state.dieuKien = dieuKien;
+    state.choIpqc = choIpqc;
 
     hideOverlay();
     updateCtxSummaryLine();
@@ -1116,6 +1119,77 @@ function dieuKienHTMLM(s){
     return `<div class="dk-dong cho${phut >= 60 ? ' tre' : ''}">⏳ Chờ IPQC kiểm · ${phut >= 60 ? Math.floor(phut / 60) + 'h' + pad(phut % 60) : phut + "'"}</div>`;
   }
   return `<div class="dk-dong can">${escapeHtml(DK_NHAN_M[dk.buoc] || dk.buoc)}<small>${escapeHtml(dk.thong_bao || '')}</small></div>`;
+}
+
+// ── T445: máy chạy lại khi đang chờ IPQC kiểm mẫu đã giao ───────────────────
+async function taiChoIpqcM(){
+  try {
+    const session = await MesAuth.getSession();
+    if (!session) return { ds: [] };
+    const { data, error } = await sb.rpc('duc_su_co_cho_ipqc_ds');
+    if (error) { console.warn('duc_su_co_cho_ipqc_ds:', error.message); return { ds: [] }; }
+    return data || { ds: [] };
+  } catch (e) { console.warn('duc_su_co_cho_ipqc_ds:', e); return { ds: [] }; }
+}
+function choIpqcCuaDongM(row){
+  return row ? ((state.choIpqc || {}).ds || []).filter(q => q.ma_may === row.ma_may && (!q.ma_sp || q.ma_sp === row.ma_sp)) : [];
+}
+function choIpqcHTMLM(row){
+  return choIpqcCuaDongM(row).map(q => {
+    const phut = Math.round((nowServer() - new Date(q.giao || q.gio_chay_lai)) / 60000);
+    const t = new Date(q.gio_chay_lai);
+    return `<div class="dk-dong cho${phut >= 60 ? ' tre' : ''}">⏳ ${escapeHtml(String(q.loai || '').slice(0, 2))} chạy lại ${pad(t.getHours())}:${pad(t.getMinutes())} · chờ IPQC ${phut >= 60 ? Math.floor(phut / 60) + 'h' + pad(phut % 60) : phut + "'"}` +
+      ((state.choIpqc || {}).duoc_vuot ? ` <button type="button" class="tp-nut-mini" onclick='dongVuotChoIpqcM(${JSON.stringify(q.id_su_co)})'>Đóng</button>` : '') +
+      `<small>IPQC OK / Cảnh báo thì tự đóng</small></div>`;
+  }).join('');
+}
+// Sự cố mở từ ca trước mà ca này đã có sản lượng → máy nhiều khả năng đã chạy.
+function coSanLuongKhiMoM(row){
+  return Number(row.tt_ca) > 0 && !!row.sp_start_time && new Date(row.open_gio_phat_sinh) < new Date(row.sp_start_time);
+}
+async function mayChayLaiM(idSuCo){
+  const row = state.rows.find(r => r.id_dong === state.currentIdDong);
+  const s = suCoMoCuaDongM(row).find(x => (x.open_id_su_co || null) === (idSuCo || null));
+  if (!s) return showToast('Không thấy sự cố đang mở — tải lại', true);
+  if (!(await ensureAuth())) return;
+  let oGio = null;
+  const ghiChu = await hoiGhiChuDuyet(s.ma_may + ' đã chạy lại, chờ IPQC kiểm mẫu.\nGiờ dừng tính tới giờ chạy lại; IPQC OK / Cảnh báo thì sự cố tự đóng.', {
+    tieuDe: '▶ Máy chạy lại', goiY: 'Ghi chú (không bắt buộc)', nutOk: 'Chạy lại',
+    them: (d, ta) => {
+      const lb = document.createElement('label');
+      lb.style.cssText = 'display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:13px';
+      lb.textContent = 'Giờ chạy lại';
+      oGio = document.createElement('input');
+      oGio.type = 'datetime-local';
+      oGio.value = toLocalInputValue(nowServer()); oGio.max = oGio.value;
+      oGio.min = toLocalInputValue(new Date(s.open_gio_phat_sinh));
+      lb.appendChild(oGio);
+      ta.parentNode.insertBefore(lb, ta);
+    },
+  });
+  if (ghiChu == null) return;
+  const gio = oGio && oGio.value ? new Date(oGio.value) : nowServer();
+  showOverlay('Đang lưu...');
+  try {
+    const d = await rpcWrite('duc_su_co_chay_lai', { p_id_dong: state.currentIdDong, p_id_su_co: idSuCo || null, p_gio: gio.toISOString(),
+      p_ghi_chu: ghiChu || null, p_truong_ca: (document.getElementById('sel-truong-ca') || {}).value || '', p_user: state.user });
+    hideOverlay();
+    showToast('✓ Chạy lại — dừng ' + (d.thoi_gian_dung_phut || 0) + "'; chờ IPQC kiểm");
+    loadShiftState();
+  } catch (e) { hideOverlay(); showToast('Lỗi: ' + e.message, true); }
+}
+async function dongVuotChoIpqcM(idSuCo){
+  if (!(await ensureAuth())) return;
+  const lyDo = await hoiGhiChuDuyet('Đóng ' + idSuCo + ' khi IPQC chưa kiểm mẫu. Hệ thống ghi tên bạn và lý do.', {
+    tieuDe: 'Đóng sự cố', batBuoc: true, nutOk: 'Đóng', nguyHiem: true });
+  if (lyDo == null) return;
+  showOverlay('Đang lưu...');
+  try {
+    await rpcWrite('duc_su_co_cho_ipqc_dong_vuot', { p_id_su_co: idSuCo, p_ly_do: lyDo, p_user: state.user });
+    hideOverlay();
+    showToast('✓ Đã đóng ' + idSuCo);
+    loadShiftState();
+  } catch (e) { hideOverlay(); showToast('Lỗi: ' + e.message, true); }
 }
 
 async function giaoQcM(idSuCo){
@@ -1210,6 +1284,7 @@ function renderMachineList(){
         <div class="mcard-sp">${escapeHtml(row.ma_sp)} — ${escapeHtml(row.ten_sp||'')}</div>
         <div class="mcard-meta">TT ${fmtNum(row.tt_ca)} / KH ${fmtNum(row.kh_ca)} (${pct}%)</div>
         ${ipqcMeta}
+        ${choIpqcCuaDongM(row).length ? `<div class="mcard-meta" style="color:var(--warn-fg);font-weight:600">⏳ Đã chạy lại, sự cố chờ IPQC kiểm</div>` : ''}
         ${taiPhatCanHoiM(row).length ? `<div class="mcard-meta" style="color:var(--warn-fg);font-weight:600">↻ ${taiPhatCanHoiM(row).length} sự cố ca trước chờ xác nhận</div>` : ''}
         ${window.ThayDoi && ThayDoi.badge(m) ? '<div class="mcard-meta">' + ThayDoi.badge(m) + '</div>' : ''}
       </div>
@@ -1279,8 +1354,14 @@ function openMachineDetail(idDong, isRefresh, maMayNoPlan){
       return `<div${i ? ' style="border-top:1px solid #FCA5A5;margin-top:.6rem;padding-top:.6rem"' : ''}>
       <div class="code">${escapeHtml(hienLoai(s.open_loai_su_co)||'—')}${SuCoAnh.badge((state.anhSuCoCount || {})[s.open_id_su_co], ` onclick="openResolveScreen(${arg})"`)}</div>
       <div class="desc">${escapeHtml(IpqcText.gon(s.open_van_de) || '(chưa nhập mô tả)')}</div>
-      <div class="timer">${elapsed}' đang dừng</div>${giaoQcInfoM(s)}${dieuKienHTMLM(s)}</div>`;
-    }).join('');
+      <div class="timer">${elapsed}' đang dừng</div>${giaoQcInfoM(s)}${dieuKienHTMLM(s)}` +
+      (canIpqcM(s.open_loai_su_co, s.open_van_de) && coSanLuongKhiMoM(row)
+        ? `<div class="dk-dong can">⚠ Ca này có ${fmtNum(row.tt_ca)} sp — máy chạy rồi?<small>${(state.giaoQc || {})[s.open_id_su_co] ? 'Bấm ▶ Chạy lại' : 'Giao QC rồi ▶ Chạy lại'} để ngừng tính dừng máy</small></div>` : '') +
+      `</div>`;
+    }).join('') + choIpqcHTMLM(row);
+  } else if (choIpqcCuaDongM(row).length) {   // T445: máy chạy, sự cố còn chờ IPQC
+    issueBox.classList.remove('hidden');
+    issueBox.innerHTML = choIpqcHTMLM(row);
   } else {
     issueBox.classList.add('hidden');
   }
@@ -1310,7 +1391,12 @@ function openMachineDetail(idDong, isRefresh, maMayNoPlan){
       const ten = suCoList.length > 1 ? ' ' + escapeHtml((s.open_loai_su_co || '').split(' ')[0]) : '';
       if (canIpqcM(s.open_loai_su_co, s.open_van_de) && s.open_id_su_co) {
         const g = (state.giaoQc || {})[s.open_id_su_co];
-        btns.push(`<button class="action-btn giao-qc" onclick="giaoQcM(${arg})"><span class="ic">📦</span>${g ? 'Giao QC lại' : 'Giao QC'}${ten}<span class="chev">›</span></button>`);
+        const dk = (state.dieuKien || {})[s.open_id_su_co];
+        if (g && dk && dk.buoc === 'cho_ipqc') {   // T445: đã giao, chờ IPQC → được chạy lại
+          btns.push(`<button class="action-btn primary" onclick="mayChayLaiM(${arg})"><span class="ic">▶</span>Máy chạy lại${ten}<span class="chev">›</span></button>`);
+        } else {
+          btns.push(`<button class="action-btn giao-qc" onclick="giaoQcM(${arg})"><span class="ic">📦</span>${g ? 'Giao QC lại' : 'Giao QC'}${ten}<span class="chev">›</span></button>`);
+        }
       }
       btns.push(`<button class="action-btn primary" onclick="openResolveScreen(${arg})"><span class="ic">✓</span>Xử lý xong ${suCoList.length > 1 ? escapeHtml((s.open_loai_su_co || '').split(' ')[0]) : 'sự cố'}<span class="chev">›</span></button>`);
     });
@@ -1528,7 +1614,8 @@ async function openResolveScreen(idSuCoChon){
       if (!(await hoiXacNhan('Chưa đủ điều kiện đóng:\n' + (dk.thong_bao || '') + '\nBạn có quyền đóng vượt (ghi chú kèm tên bạn).', { nutOk: 'Vẫn đóng', nguyHiem: true }))) return;
     } else {
       showToast('⛔ Chưa đóng được sự cố ' + (sChon.open_id_su_co || '') + '\n' + (dk.thong_bao || '') +
-        (dk.buoc === 'can_thiep' ? '\nKhai can thiệp khuôn trên Bảng điều khiển Đúc (máy tính).' : ''), true);
+        (dk.buoc === 'can_thiep' ? '\nKhai can thiệp khuôn trên Bảng điều khiển Đúc (máy tính).' : '') +
+        (dk.buoc === 'cho_ipqc' && (state.giaoQc || {})[sChon.open_id_su_co] ? '\nMáy đã chạy lại? Bấm "▶ Máy chạy lại".' : ''), true);
       if (dk.buoc === 'giao_qc' || dk.buoc === 'giao_lai') return giaoQcM(idSuCoChon || null);
       return;
     }

@@ -169,6 +169,14 @@
     });
     nk.filter(k => k.su_kien === 'tu_choi_dong').forEach(k => add(k.thoi_diem, 'do',
       '⛔ Bấm Xong bị chặn — ' + esc(LY_DO_TC[(k.du_lieu || {}).ly_do] || 'khác'), k.nguoi, '', true));
+    // T445: sự cố đã chạy lại chờ IPQC → đóng khi IPQC kiểm (hoặc đóng vượt); phiếu IPQC bị mất được tạo lại.
+    nk.filter(k => k.su_kien === 'dong' && (k.du_lieu || {}).tu === 'cho_ipqc').forEach(k => {
+      const dl = k.du_lieu || {};
+      add(k.thoi_diem, dl.vuot || dl.ket_qua_ipqc === 'NG' ? 'do' : 'xanh',
+        dl.vuot ? '🔓 Đóng khi IPQC chưa kiểm' : dl.ket_qua_ipqc === 'NG' ? '🏁 Khép sự cố — IPQC NG' : '🏁 Đóng sự cố — IPQC đạt',
+        k.nguoi, dong('Lý do', dl.ly_do));
+    });
+    nk.filter(k => k.su_kien === 'ipqc_tao_lai').forEach(k => add(k.thoi_diem, '', '♻️ Tạo lại phiếu IPQC', k.nguoi, '', true));
     nk.filter(k => k.su_kien === 'xoa').forEach(k => add(k.thoi_diem, 'do', '🗑 Xoá 1 phần (' + esc(k.ca || '') + ')', k.nguoi, '', true));
 
     const x = d.to_khuon;
