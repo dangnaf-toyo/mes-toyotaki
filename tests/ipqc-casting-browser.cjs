@@ -109,7 +109,11 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
           },
         ],
       };
-      window.MesAuth = { getSession: async () => ({ user: { id: "u1" } }), getCurrentUserIdentity: async () => "QC01" };
+      window.MesAuth = {
+        getSession: async () => ({ user: { id: "u1" } }),
+        getCurrentUserIdentity: async () => "QC01",
+        getMyRow: async () => ({ role: "admin" }),
+      };
       window.sb = {
         async rpc(name, args) {
           if (name === "ipqc_duc_luu_bang_tuan_kiem") {
@@ -441,10 +445,87 @@ const { chromium } = require(process.env.MES_PLAYWRIGHT_PATH || "playwright");
     });
     assert.equal(await page.locator("#single tbody tr").count(), 30);
     assert.equal(await page.locator("#single .btk-cvt-head").count(), 1002);
+    await page.evaluate(async () => {
+      const el = document.createElement("div");
+      el.id = "signed-entry";
+      document.body.append(el);
+      const original = dataset.muc;
+      dataset.muc = [
+        { muc_no: 1, hang_muc: "EJECTOR PIN", danh_nghia: 0.3, dung_sai_tren: 0, dung_sai_duoi: 0.3 },
+        { muc_no: 2, hang_muc: "Lotmark", danh_nghia: 0, dung_sai_tren: 0, dung_sai_duoi: 0.3 },
+        { muc_no: 3, hang_muc: "Logo ZN", danh_nghia: 0.1, lsl: -0.1, usl: 0.2 },
+        { muc_no: 4, hang_muc: "EXEDY", danh_nghia: 5, dung_sai_tren: 0.2, dung_sai_duoi: 0.2 },
+        { muc_no: 5, hang_muc: "Độ lệch mặt chuẩn", danh_nghia: -0.3, dung_sai_tren: 0.1, dung_sai_duoi: 0.1 },
+      ].map((item) => ({ kieu: "so", ...item }));
+      window.signedCtl = await IpqcBtkDo.mount(el, { ma_sp: "PART", ma_may: "M1" });
+      dataset.muc = original;
+      signedCtl.setEnabled(true);
+    });
+    const signed = page.locator("#signed-entry");
+    const read = (row, col = 0) => signed.locator(`[data-v="${row}:${col}"]`);
+    const direction = (row, col = 0) => signed.locator(`[data-sign="${row}:${col}"]`);
+    const result = (row, col = 0) => read(row, col).locator("xpath=../..").getAttribute("data-result");
+    await read(1).fill("+0.2");
+    assert.equal(await result(1), "ok");
+    await read(1).fill("-0.2");
+    assert.equal(await result(1), "ng");
+    for (const val of ["0", "0.3"]) {
+      await read(1).fill(val);
+      assert.equal(await result(1), "ok");
+    }
+    await read(1).fill("0.3000000001");
+    assert.equal(await result(1), "ng");
+    await read(1).fill("-0.00000000001");
+    assert.equal(await result(1), "ng");
+    assert.equal(await page.evaluate(() => signedCtl.duLieu().kq[0].gia_tri), "-0.00000000001");
+    await read(1).fill("");
+    await read(2).focus();
+    await read(2).press("ArrowUp");
+    assert.equal(await page.locator(":focus").getAttribute("data-sign"), "2:0");
+    await direction(2).selectOption("-");
+    assert.equal(await read(2).inputValue(), "-");
+    assert.equal(await result(2), "");
+    await page.keyboard.type("0.2");
+    assert.equal(await read(2).inputValue(), "-0.2");
+    assert.equal(await result(2), "ok");
+    await direction(2).selectOption("+");
+    assert.equal(await read(2).inputValue(), "+0.2");
+    assert.equal(await result(2), "ng");
+    await paste(read(2), "−0,3\n-0.1");
+    assert.equal(await result(2), "ok");
+    assert.equal(await result(3), "ok");
+    assert.equal(await direction(3).inputValue(), "-");
+    await read(3).fill("+0.2");
+    assert.equal(await result(3), "ok");
+    assert.equal(await direction(4).count(), 0);
+    await read(4).fill("5.2");
+    assert.equal(await result(4), "ok");
+    await read(5).fill("-0.2");
+    assert.equal(await result(5), "ok");
+    await read(5).fill("-0.4");
+    assert.equal(await result(5), "ok");
+    await signed.locator("[data-add]").click();
+    await read(2, 1).fill("-0.2");
+    assert.deepEqual(await page.evaluate(() => signedCtl.duLieu().kq.slice(0, 2)), [
+      { muc_no: 2, mau: 1, ma_cvt: "CVT 1", gia_tri: -0.3 },
+      { muc_no: 2, mau: 2, ma_cvt: "CVT 2", gia_tri: -0.2 },
+    ]);
+    await read(1).fill("-0.2");
+    assert.equal(await result(1), "ng");
+    await signed.screenshot({ path: ".review/ipqc-casting-signed-cvt.png" });
+    page.once("dialog", (dialog) => dialog.accept());
+    await signed.locator('[data-delete="0"]').click();
+    await page.evaluate(() => signedCtl.restore(signedCtl.draft()));
+    assert.equal(await signed.locator("[data-header]").inputValue(), "");
+    assert.deepEqual(await page.evaluate(() => signedCtl.duLieu().kq), [
+      { muc_no: 2, mau: 2, ma_cvt: "CVT 2", gia_tri: -0.2 },
+    ]);
+    await signed.locator("[data-header]").fill("PIN-07");
+    assert.equal(await page.evaluate(() => signedCtl.duLieu().kq[0].ma_cvt), "PIN-07");
     assert.match(await page.locator("#single").textContent(), /P-1001/);
     assert.deepEqual(errors, []);
     console.log(
-      "PASS Chrome: compact 1/2/4/6/8 CVT, stable widths on add/remove, local scroll, keyboard, Excel paste, mobile sticky headers, drafts and history.",
+      "PASS Chrome: compact 1/2/4/6/8 CVT, default and custom CVT, signed limits and sign selection, keyboard, paste, mobile sticky headers, drafts and history.",
     );
   } finally {
     await browser.close();

@@ -81,8 +81,8 @@ function value(p, no, i, code, v) {
   p.w.document.querySelector('[data-add]').click();
   assert.equal(p.run("state.btk.trangThai().du"), true);
   change(p, '[data-v="2:4"]', "115.7");
-  assert.equal(p.run("state.btk.trangThai().du"), false);
-  assert.equal(p.w.document.querySelector('[data-it="2"] [data-status]').textContent, "Thiếu kết quả");
+  assert.equal(p.run("state.btk.trangThai().du"), true);
+  assert.equal(p.run("state.btk.duLieu().kq.find(k => k.mau === 5).ma_cvt"), "CVT 5");
   p.w.document.querySelector('[data-delete="4"]').click();
   assert.equal(p.run("state.btk.trangThai().du"), true);
   change(p, '[data-v="30:0"]', "x");
@@ -124,11 +124,13 @@ function value(p, no, i, code, v) {
   change(q, '[data-header="0"]', "A<&");
   change(q, '[data-v="1:0"]', "115.7");
   assert.equal(q.run("state.btk.trangThai().du"), true);
+  change(q, '[data-header="0"]', " ");
   q.run(
     'state.checklistAnswers.forEach(a=>a.dat=true);state.photos=[{blob:new Blob(["p"],{type:"image/jpeg"}),mime:"image/jpeg"}]',
   );
   await q.w.finishCastingCheck();
   assert.equal(q.db.tables.duc_ipqc_checkpoint[0].ket_qua, "OK");
+  assert.equal(q.db.calls.find((c) => c.name === "duc_submit_ipqc_cvt").args.p_do.kq[0].ma_cvt, "CVT 1");
   q.dom.window.close();
-  console.log("PASS casting: one CVT can finish OK with 29 uninspected items.");
+  console.log("PASS casting: one default CVT can finish OK with 29 uninspected items.");
 })();
