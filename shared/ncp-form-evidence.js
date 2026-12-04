@@ -13,11 +13,67 @@ const NcpFormEvidence = (() => {
   const esc = value => escapeHtml(String(value ?? ""));
   const bucket = () => sb.storage.from(bucketName);
   const findSlots = root => [...root.querySelectorAll("[data-form-evidence]")];
+  const roleNames = {admin:"Admin",qc_manager:"Quản lý QC",giam_doc_sx:"Giám đốc sản xuất",
+    iqc:"IQC",ipqc:"IPQC",oqc:"OQC",nhan_vien_oqc:"Nhân viên OQC",ke_hoach:"Kế hoạch"};
+  const roleLabel = code => roleNames[code] || code;
+  const auditNames = {add:"Thêm",edit:"Sửa",delete:"Xóa",complete:"Hoàn thành",
+    evidence_add:"Cập nhật minh chứng · thêm",evidence_remove:"Cập nhật minh chứng · xóa"};
+  const auditFields = {content:"Đối sách",owners:"Người thực hiện",roles:"Vai trò",due_on:"Hạn",
+    evaluation:"Đánh giá",implementation:"Thực hiện",completed_at:"Hoàn thành lúc",file:"Tệp",
+    van_de:"Vấn đề",noi_dung_tra_loi:"Đối sách",nguoi_phu_trach:"Người phụ trách",
+    assignee_ids:"Người thực hiện",assignee_roles:"Vai trò",han_tra_loi:"Hạn",loai:"Loại",
+    files:"Minh chứng giữ lại",hinh_anh:"Minh chứng",thoi_han:"Hạn",danh_gia:"Đánh giá",
+    noi_dung:"Đối sách",nguoi_thuc_hien:"Người thực hiện"};
+  const auditTime = value => value ? new Date(value).toLocaleString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour12:false}) : "—";
+  const auditFile = value => /^(data:|blob:)/.test(value) ? "Ảnh đã lưu" :
+    String(value).split("/").at(-1).replace(/^.*--[a-f0-9-]{36}_/,"");
+  function historyMarkup(rowId,caseId) {
+    return '<details class="nfe-action-history" data-action-history="' + esc(rowId || "") + '"' +
+      (caseId ? ' data-history-case="' + esc(caseId) + '"' : "") + '><summary>' +
+      (rowId ? "Lịch sử" : "Đối sách đã xóa") + '</summary><div data-action-log></div></details>';
+  }
+  async function loadHistory(panel,id,legacy,personName = id => id,offset = 0) {
+    const body = panel.querySelector("[data-action-log]");
+    if (offset === 0) body.textContent = "Đang tải lịch sử…";
+    const rowId = panel.dataset.actionHistory;
+    let query = sb.from("ncp_action_audit").select("id,at,account,full_name,action,before_data,after_data")
+      .eq(legacy ? "legacy_id" : "issue_id",id).order("id",{ascending:false});
+    query = rowId ? query.eq("row_id",rowId) : query.eq("action","delete");
+    const { data, error } = await query.range(offset,offset+24);
+    if (error) { body.textContent = "Chưa tải được lịch sử."; return; }
+    if (offset === 0) body.replaceChildren();
+    body.querySelector("[data-more-action-log]")?.remove();
+    if (!data?.length && offset === 0) { body.textContent = "Chưa có thay đổi được ghi nhận."; return; }
+    for (const event of data || []) {
+      const before = event.before_data || {}, after = event.after_data || {};
+      const renderValue = (key,value) => esc(value == null || value === "" ? "—" :
+        Array.isArray(value) ? value.map(v => ["owners","assignee_ids"].includes(key) ? personName(v) :
+          ["roles","assignee_roles"].includes(key) ? roleLabel(v) :
+          ["files","hinh_anh"].includes(key) ? auditFile(v) : v).join(", ") || "—" :
+        ["completed_at","han_tra_loi"].includes(key) ? auditTime(value) :
+        key === "file" ? auditFile(value) : value);
+      const fields = Object.keys(auditFields).filter(key =>
+        JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null));
+      body.insertAdjacentHTML("beforeend",'<details><summary>' + esc(auditNames[event.action] || event.action) +
+        ' · ' + esc(auditTime(event.at)) + ' · ' + esc([event.account,event.full_name].filter(Boolean).join(" · ") || "Hệ thống") +
+        '</summary><dl>' + fields.map(key => '<dt>' + esc(auditFields[key]) + '</dt><dd><span>Trước</span> ' +
+          renderValue(key,before[key]) + '</dd><dd><span>Sau</span> ' + renderValue(key,after[key]) + '</dd>').join("") + '</dl></details>');
+    }
+    if (data?.length === 25) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.dataset.moreActionLog = "";
+      more.textContent = "Xem thêm";
+      more.onclick = () => loadHistory(panel,id,legacy,personName,offset + 25);
+      body.append(more);
+    }
+  }
 
   function markup(scope, editable, options = {}) {
     return '<div class="nfe-slot" data-form-evidence="' + esc(scope) + '"' +
       (editable ? ' data-ef-editable tabindex="0" aria-label="Minh chứng · Dán hoặc kéo thả tệp"' : '') +
-      (options.pendingOnly ? ' data-ef-pending-only' : '') + '><div class="nfe-files" data-ef-files></div>' +
+      (options.pendingOnly ? ' data-ef-pending-only' : '') +
+      (options.deferRemove ? ' data-ef-defer-remove' : '') + '><div class="nfe-files" data-ef-files></div>' +
       (editable ? '<details class="nfe-add" data-ef-menu><summary>+ Ảnh/File</summary><div class="nfe-menu">' +
         '<button type="button" data-ef-choose>Chọn tệp / Album</button><button type="button" data-ef-camera>Chụp ảnh</button></div></details>' +
         '<input type="file" data-ef-input accept="' + accept + '" multiple hidden>' +
@@ -26,7 +82,7 @@ const NcpFormEvidence = (() => {
   }
 
   function state(slot) {
-    if (!slots.has(slot)) slots.set(slot,{ pending:[], saved:[], replacement:null });
+    if (!slots.has(slot)) slots.set(slot,{ pending:[], saved:[], deleted:new Set(), replacement:null });
     return slots.get(slot);
   }
   function release(item) {
@@ -50,9 +106,9 @@ const NcpFormEvidence = (() => {
     }).join("");
   }
   function render(slot) {
-    const { pending,saved } = state(slot);
+    const { pending,saved,deleted } = state(slot);
     const replaced = new Set(pending.map(item => item.replaces?.path));
-    const shown = saved.filter(item => !replaced.has(item.path)).concat(pending);
+    const shown = saved.filter(item => !replaced.has(item.path) && !deleted.has(item.path)).concat(pending);
     state(slot).shown = shown;
     slot.querySelector("[data-ef-files]").innerHTML = gallery(shown,{controls:slot.hasAttribute("data-ef-editable")});
   }
@@ -167,6 +223,7 @@ const NcpFormEvidence = (() => {
       }
       if (target.matches("[data-ef-choose],[data-ef-camera],[data-ef-replace]")) {
         if (!slot.hasAttribute("data-ef-editable")) return;
+        if (target.matches("[data-ef-replace]") && !confirm("Thay tệp minh chứng đã lưu?")) return;
         info.replacement = target.matches("[data-ef-replace]") ? item : null;
         const input = slot.querySelector(target.matches("[data-ef-camera]") ? "[data-ef-capture]" : "[data-ef-input]");
         input.multiple = !info.replacement && input.hasAttribute("data-ef-input");
@@ -187,6 +244,13 @@ const NcpFormEvidence = (() => {
           return;
         }
         if (!confirm("Xóa tệp minh chứng này?")) return;
+        if (slot.hasAttribute("data-ef-defer-remove")) {
+          info.deleted.add(item.path);
+          render(slot);
+          slotStatus(slot,"Tệp sẽ bị xóa khi lưu cập nhật.");
+          slot.dispatchEvent(new Event("ncp-evidence-change",{bubbles:true}));
+          return;
+        }
         target.disabled = true;
         try {
           await remove(item.path);
@@ -231,10 +295,21 @@ const NcpFormEvidence = (() => {
     }).observe(container,{childList:true,subtree:true});
   }
 
+  async function saveRemoval(slot,folder,path) {
+    if (!slot.hasAttribute("data-ef-defer-remove")) return remove(path);
+    const receipt = async finish => {
+      const { data,error } = await sb.rpc("ncp_m_defect_removal",{p_issue:folder,p_path:path,p_finish:finish});
+      if (error) throw error;
+      return data;
+    };
+    if (await receipt(false)) await remove(path);
+    await receipt(true);
+  }
   async function stage(root,folder) {
     const completed = [];
     for (const slot of findSlots(root)) {
-      for (const item of state(slot).pending) {
+      const info = state(slot);
+      for (const item of info.pending) {
         const suffix = item.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-135);
         item.path ||= folder + "/" + slot.dataset.formEvidence + "--" + crypto.randomUUID() + "_" + suffix;
         if (!item.uploaded) {
@@ -246,13 +321,19 @@ const NcpFormEvidence = (() => {
           item.uploaded = true;
         }
         if (item.replaces) {
-          await remove(item.replaces.path);
+          await saveRemoval(slot,folder,item.replaces.path);
           const info = state(slot);
           info.saved = info.saved.filter(file => file !== item.replaces);
           item.replaces = null;
         }
         completed.push({ slot,item });
       }
+      for (const path of info.deleted) {
+        await saveRemoval(slot,folder,path);
+        info.deleted.delete(path);
+        info.saved = info.saved.filter(item => item.path !== path);
+      }
+      if (!info.pending.length) { slotStatus(slot,""); render(slot); }
     }
     return completed;
   }
@@ -267,7 +348,7 @@ const NcpFormEvidence = (() => {
     }
   }
   function hasPending(root) {
-    return findSlots(root).some(slot => !!state(slot).pending.length);
+    return findSlots(root).some(slot => state(slot).pending.length > 0 || state(slot).deleted.size > 0);
   }
   function hasSaved(root) { return findSlots(root).some(slot => !!state(slot).saved.length); }
   function preserve(root, redraw) {
@@ -293,5 +374,6 @@ const NcpFormEvidence = (() => {
     return "<thead><tr><th>Phân loại</th><th>Nội dung đối sách</th><th>Người thực hiện</th><th>Thời hạn</th>" +
       "<th>Ảnh/File</th><th>Đánh giá</th></tr></thead>";
   }
-  return { markup,mount,read,forPrint,display,refresh,stage,finish,hasPending,hasSaved,preserve,waitForImages,columns,headings,gallery };
+  return { markup,mount,read,forPrint,display,refresh,stage,finish,hasPending,hasSaved,preserve,waitForImages,columns,headings,gallery,
+    historyMarkup,loadHistory,roleLabel };
 })();

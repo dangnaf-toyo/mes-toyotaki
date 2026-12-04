@@ -1,7 +1,7 @@
 /* Measurement inputs only: standard fields stay read-only and missing values never mean OK. */
 const IpqcGcEntry = (() => {
   function number(value) {
-    const text = String(value ?? "").trim();
+    const text = String(value ?? "").trim().replace(/^−/, "-");
     return /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(text)
       ? Number(text.replace(",", "."))
       : null;
@@ -11,6 +11,9 @@ const IpqcGcEntry = (() => {
     const S = IpqcSpc,
       E = S.esc,
       values = new Map(),
+      codes = new Map(),
+      signedText = (value) => String(value).trim().replace(/^−/, "-"),
+      code = (sample) => codes.get(sample)?.trim() || "CVT " + sample,
       counts = new Map();
     let disabled = false;
     for (const m of features)
@@ -37,13 +40,13 @@ const IpqcGcEntry = (() => {
             value !== null &&
             (m.kieu !== "so" ||
               (Number.isFinite(value) &&
-                IpqcGcStandard.normalized(raw) !== null &&
+                IpqcGcStandard.normalized(signedText(raw)) !== null &&
                 (limits.lsl !== null || limits.usl !== null)));
           const exact = IpqcGcStandard.bounds(m);
           const passed =
             m.kieu === "so"
-              ? (exact.lsl == null || IpqcGcStandard.compare(raw, exact.lsl) >= 0) &&
-                (exact.usl == null || IpqcGcStandard.compare(raw, exact.usl) <= 0)
+              ? (exact.lsl == null || IpqcGcStandard.compare(signedText(raw), exact.lsl) >= 0) &&
+                (exact.usl == null || IpqcGcStandard.compare(signedText(raw), exact.usl) <= 0)
               : value;
           if (!valid) {
             missing = true;
@@ -67,7 +70,7 @@ const IpqcGcEntry = (() => {
         }
         return { muc_no: m.muc_no, complete: !missing, dat: missing ? null : !ng };
       });
-      return { complete, dat: complete ? allOk : null, filled, total, rows };
+      return { complete, hasNg: !allOk, dat: complete ? allOk : null, filled, total, rows };
     }
     function update() {
       onChange(status());
@@ -84,10 +87,16 @@ const IpqcGcEntry = (() => {
           "Dung sai",
           "LSL",
           "USL",
-          ...Array.from({ length: max }, (_, i) => "Mẫu " + (i + 1)),
+          ...Array.from({ length: max }, (_, i) => "CVT " + (i + 1)),
           "Kết quả OK/NG",
         ]
-          .map((t) => "<th>" + E(t) + "</th>")
+          .map((t, index) => {
+            if (index < 7 || index === 7 + max) return "<th>" + E(t) + "</th>";
+            const sample = index - 6;
+            return '<th>' + E(t) + '<input data-cvt="' + sample + '" aria-label="Mã ' + E(t) +
+              '" maxlength="80" placeholder="Nhập mã CVT" value="' + E(codes.get(sample) || "") +
+              '"' + (disabled ? " disabled" : "") + '></th>';
+          })
           .join("") +
         "</tr></thead><tbody>" +
         features
@@ -159,6 +168,11 @@ const IpqcGcEntry = (() => {
       update();
     }
     target.oninput = target.onchange = (event) => {
+      if (event?.target?.matches("[data-cvt]")) {
+        codes.set(Number(event.target.dataset.cvt), event.target.value);
+        update();
+        return;
+      }
       if (event?.target?.matches("[data-result]"))
         values.set(
           key(Number(event.target.dataset.no), Number(event.target.dataset.sample)),
@@ -216,23 +230,40 @@ const IpqcGcEntry = (() => {
       },
       payload() {
         if (!status().complete) throw Error("Nhập đủ mẫu và kiểm tra giới hạn tiêu chuẩn trước khi lưu.");
+        const labels = Array.from({ length: Math.max(...counts.values()) }, (_, i) => code(i + 1).toLowerCase());
+        if (new Set(labels).size !== labels.length || labels.some((label) => label.length > 80 || /[\x00-\x1f\x7f]/.test(label)))
+          throw Error("Mỗi cột cần một mã CVT riêng, tối đa 80 ký tự.");
         return features.flatMap((m) =>
           Array.from({ length: counts.get(m.muc_no) }, (_, i) => {
             const raw = values.get(key(m.muc_no, i + 1));
+            const exact = IpqcGcStandard.normalized(signedText(raw));
+            const parsed = number(raw);
             return {
               muc_no: m.muc_no,
               mau: i + 1,
-              ...(m.kieu === "so" ? { gia_tri: number(raw) } : { dat: raw === "true" }),
+              ...(codes.get(i + 1)?.trim() ? { ma_cvt: code(i + 1) } : {}),
+              ...(m.kieu === "so" ? { gia_tri: IpqcGcStandard.compare(parsed, exact) === 0 ? parsed : exact } : { dat: raw === "true" }),
             };
           }),
         );
+      },
+      draft() {
+        return { counts:[...counts], codes:[...codes], values:[...values] };
+      },
+      restoreDraft(saved) {
+        for (const [no,n] of saved.counts || []) {
+          if (counts.has(no) && Number.isInteger(n) && n >= counts.get(no) && n <= 100) counts.set(no,n);
+        }
+        for (const [sample,value] of saved.codes || []) codes.set(sample,String(value).slice(0,80));
+        for (const [field,value] of saved.values || []) values.set(field,String(value));
+        render();
       },
       sampleCounts() {
         return Object.fromEntries(counts);
       },
       setDisabled(value) {
         disabled = value;
-        inputs().forEach((e) => (e.disabled = value));
+        target.querySelectorAll("[data-result],[data-cvt]").forEach((e) => (e.disabled = value));
       },
     };
   }

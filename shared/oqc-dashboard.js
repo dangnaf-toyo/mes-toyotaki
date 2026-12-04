@@ -53,7 +53,7 @@ const OqcDashboard = (() => {
   const actions = $("oqcHeaderActions");
   actions.insertAdjacentHTML(
     "beforeend",
-    '<button type="button" id="oqcNewReport" class="btn-ghost">Nhập báo cáo ngày</button><button type="button" id="oqcOpenCapa" class="btn-ghost">CAPA</button><a class="btn-ghost" href="khsx-tuan.html?cd=OQC">Kế hoạch tuần OQC</a>',
+    '<button type="button" id="oqcNewReport" class="btn-ghost">Nhập báo cáo ngày</button><button type="button" id="oqcOpenCapa" class="btn-ghost">Định mức kiểm tra</button><a class="btn-ghost" href="khsx-tuan.html?cd=OQC">Kế hoạch tuần OQC</a>',
   );
   const status = node("div");
   status.id = "oqcDashboardStatus";
@@ -841,7 +841,7 @@ const OqcDashboard = (() => {
   const oldEdit = editRow;
   editRow = function (id) {
     if (saveBusy) return;
-    if(!OqcReportAccess.canManage(dataRows.find(r=>r.id===id)))return alert('Chỉ người nhập báo cáo, QC Manager hoặc Admin được sửa/xóa.');
+    if(!OqcReportAccess.canManage(dataRows.find(r=>r.id===id)))return alert('Bạn không có quyền sửa báo cáo này.');
     oldEdit(id);
     const r = dataRows.find((r) => r.id === id);
     if (!r) return;
@@ -1072,9 +1072,9 @@ const OqcDashboard = (() => {
     capaPreview();
     lock();
   }
-  function loadCapa() {
+  function loadCapa(version) {
     const code = $("oqcCapaModel").value,
-      v = effective(code, $("oqcCapaEffective").value),
+      v = version || effective(code, $("oqcCapaEffective").value),
       c = configAt($("oqcCapaEffective").value);
     $("oqcPlanningHours").value = c?.planning_hours ?? "";
     $("oqcTargetEfficiency").value = c ? Number((Number(c.target_efficiency) * 100).toFixed(8)) : "";
@@ -1110,19 +1110,72 @@ const OqcDashboard = (() => {
         ]),
     );
   }
+  const standardHeaders = ["Model", "Tên sản phẩm", "Công đoạn", "Giây/PCS", "PCS/giờ",
+    "Giờ làm việc", "Hiệu suất (%)", "PCS/người/ngày", "Ngày áp dụng", "Phiên bản"];
+  function standardRegister() {
+    const products = new Map(MesOqcHistory.products().map(p => [p.ma_sp, p.ten_sp]));
+    const now = today();
+    const eligible = new Map();
+    const ordered = [...versions].sort((a, b) => b.effective_from.localeCompare(a.effective_from) || Number(b.id) - Number(a.id));
+    for (const v of ordered) {
+      if (v.effective_from <= now && !eligible.has(v.product_code)) eligible.set(v.product_code, v.id);
+    }
+    return ordered.map(v => {
+      const active = eligible.get(v.product_code) === v.id;
+      const config = configAt(active ? now : v.effective_from);
+      const result = M.capa(v.steps, config);
+      const data = [v.product_code, products.get(v.product_code) || "", v.steps.length, Number(v.seconds_per_piece),
+        result.hourly ?? null, config ? Number(config.planning_hours) : null,
+        config ? Number(config.target_efficiency) * 100 : null, result.daily ?? null, v.effective_from, "v" + v.id];
+      return { v, active, future: v.effective_from > now, data };
+    });
+  }
+  const searchKey = text => text.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
+  function renderStandardRegister() {
+    const q = searchKey($("oqcStandardSearch").value.trim());
+    const filter = $("oqcStandardFilter").value;
+    const sortable = Number($("oqcStandardSort").value);
+    const rows = standardRegister()
+      .filter(r => (filter === "all" || (filter === "active" ? r.active : r.future)) &&
+        searchKey(r.data.slice(0, 2).join(" ")).includes(q))
+      .sort((a, b) => sortable === 3 ? b.data[3] - a.data[3] :
+        sortable === 8 ? b.data[8].localeCompare(a.data[8]) :
+        String(a.data[sortable]).localeCompare(String(b.data[sortable]), "vi", { numeric: true }));
+    table($("oqcStandardRows"), [...standardHeaders, "Thao tác"], rows.map(({ v, data }) => {
+      const button = node("button", info?.can_standard ? "Xem / sửa" : "Xem");
+      button.type = "button";
+      button.className = "btn secondary";
+      button.onclick = () => {
+        if (!Array.from($("oqcCapaModel").options).some(o => o.value === v.product_code)) {
+          $("oqcCapaModel").add(new Option(v.product_code, v.product_code));
+        }
+        $("oqcCapaModel").value = v.product_code;
+        $("oqcCapaEffective").value = v.effective_from;
+        loadCapa(v);
+        $("oqcCapaModel").focus();
+      };
+      return [...data.map((value, i) => {
+        if (value == null) return "—";
+        if (i === 6) return pct(value);
+        return typeof value === "number" ? fmt(value, i === 3 ? 6 : 2) : value;
+      }), button];
+    }));
+    $("oqcStandardResult").textContent = rows.length ? fmt(rows.length) + " định mức" : "Chưa có định mức phù hợp.";
+  }
   $("oqcOpenCapa").onclick = async () => {
     await boot;
     try {
       [versions, configs] = await Promise.all([read("oqc_work_standard_version"), read("oqc_planning_config_version")]);
       loadCapa();
+      renderStandardRegister();
       showView("capa");
     } catch (e) {
-      message(e, true, "Không mở được CAPA");
+      message(e, true, "Không mở được định mức kiểm tra");
     }
   };
   $("oqcCapaEffective").value = today();
-  $("oqcCapaModel").onchange = loadCapa;
-  $("oqcCapaEffective").onchange = loadCapa;
+  $("oqcCapaModel").onchange = () => loadCapa();
+  $("oqcCapaEffective").onchange = () => loadCapa();
   $("oqcCapaAdd").onclick = () => {
     capaSteps.push({ name: "", seconds: "" });
     renderCapaSteps();
@@ -1147,6 +1200,7 @@ const OqcDashboard = (() => {
       [versions, configs] = await Promise.all([read("oqc_work_standard_version"), read("oqc_planning_config_version")]);
       updateStatus();
       loadCapa();
+      renderStandardRegister();
       await loadStats();
       $("oqcCapaMessage").textContent =
         "Đã lưu phiên bản CAPA mới. Báo cáo đã lưu giữ nguyên giây chuẩn và giờ công lịch sử.";
@@ -1161,6 +1215,30 @@ const OqcDashboard = (() => {
   $("oqcModelClose").onclick = () => modelDialog.close();
   $("oqcDashboardScope").onchange = () => loadStats();
   OqcWorkspace.mount({ formPanel, formDialog, capaDialog, showView });
+  const register = node("section");
+  register.className = "oqc-standard-register";
+  register.innerHTML = '<h3>Định mức theo model</h3><div class="oqc-toolbar">' +
+    '<label>Tìm model <input id="oqcStandardSearch" type="search" placeholder="Mã model, tên sản phẩm"></label>' +
+    '<label>Phiên bản <select id="oqcStandardFilter"><option value="active">Đang hiệu lực</option>' +
+    '<option value="future">Chờ hiệu lực</option><option value="all">Tất cả phiên bản</option></select></label>' +
+    '<label>Sắp xếp <select id="oqcStandardSort"><option value="0">Model</option><option value="1">Tên sản phẩm</option>' +
+    '<option value="3">Giây/PCS giảm dần</option><option value="8">Ngày áp dụng mới nhất</option></select></label>' +
+    '<button type="button" id="oqcStandardExport" class="btn secondary">Xuất Excel toàn bộ</button></div>' +
+    '<p id="oqcStandardResult" role="status"></p><div class="oqc-data-scroll" id="oqcStandardRows"></div>';
+  capaDialog.querySelector(".body").prepend(register);
+  style.textContent += ".oqc-standard-register{margin-bottom:12px}.oqc-standard-register table{min-width:900px}.oqc-standard-register label{display:grid;gap:3px}.oqc-standard-register .oqc-toolbar{align-items:end}.oqc-standard-register td:last-child{white-space:nowrap}";
+  $("oqcStandardSearch").oninput = renderStandardRegister;
+  $("oqcStandardFilter").onchange = renderStandardRegister;
+  $("oqcStandardSort").onchange = renderStandardRegister;
+  $("oqcStandardExport").onclick = () => {
+    const rows = standardRegister();
+    const workbook = XLSX.utils.book_new();
+    for (const [label, list] of [["Đang hiệu lực", rows.filter(r => r.active)], ["Tất cả phiên bản", rows]]) {
+      const sheet = XLSX.utils.aoa_to_sheet([standardHeaders, ...list.map(r => r.data)]);
+      XLSX.utils.book_append_sheet(workbook, sheet, label);
+    }
+    XLSX.writeFile(workbook, "dinh-muc-kiem-tra-oqc.xlsx");
+  };
   $("oqcPlanningHours").oninput = capaPreview;
   $("oqcTargetEfficiency").oninput = capaPreview;
   $("inspectorCode").addEventListener("focus", async () => {
