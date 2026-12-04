@@ -72,7 +72,8 @@ const NcpFormEvidence = (() => {
   function markup(scope, editable, options = {}) {
     return '<div class="nfe-slot" data-form-evidence="' + esc(scope) + '"' +
       (editable ? ' data-ef-editable tabindex="0" aria-label="Minh chứng · Dán hoặc kéo thả tệp"' : '') +
-      (options.pendingOnly ? ' data-ef-pending-only' : '') + '><div class="nfe-files" data-ef-files></div>' +
+      (options.pendingOnly ? ' data-ef-pending-only' : '') +
+      (options.deferRemove ? ' data-ef-defer-remove' : '') + '><div class="nfe-files" data-ef-files></div>' +
       (editable ? '<details class="nfe-add" data-ef-menu><summary>+ Ảnh/File</summary><div class="nfe-menu">' +
         '<button type="button" data-ef-choose>Chọn tệp / Album</button><button type="button" data-ef-camera>Chụp ảnh</button></div></details>' +
         '<input type="file" data-ef-input accept="' + accept + '" multiple hidden>' +
@@ -81,7 +82,7 @@ const NcpFormEvidence = (() => {
   }
 
   function state(slot) {
-    if (!slots.has(slot)) slots.set(slot,{ pending:[], saved:[], replacement:null });
+    if (!slots.has(slot)) slots.set(slot,{ pending:[], saved:[], deleted:new Set(), replacement:null });
     return slots.get(slot);
   }
   function release(item) {
@@ -105,9 +106,9 @@ const NcpFormEvidence = (() => {
     }).join("");
   }
   function render(slot) {
-    const { pending,saved } = state(slot);
+    const { pending,saved,deleted } = state(slot);
     const replaced = new Set(pending.map(item => item.replaces?.path));
-    const shown = saved.filter(item => !replaced.has(item.path)).concat(pending);
+    const shown = saved.filter(item => !replaced.has(item.path) && !deleted.has(item.path)).concat(pending);
     state(slot).shown = shown;
     slot.querySelector("[data-ef-files]").innerHTML = gallery(shown,{controls:slot.hasAttribute("data-ef-editable")});
   }
@@ -243,6 +244,13 @@ const NcpFormEvidence = (() => {
           return;
         }
         if (!confirm("Xóa tệp minh chứng này?")) return;
+        if (slot.hasAttribute("data-ef-defer-remove")) {
+          info.deleted.add(item.path);
+          render(slot);
+          slotStatus(slot,"Tệp sẽ bị xóa khi lưu cập nhật.");
+          slot.dispatchEvent(new Event("ncp-evidence-change",{bubbles:true}));
+          return;
+        }
         target.disabled = true;
         try {
           await remove(item.path);
@@ -290,7 +298,8 @@ const NcpFormEvidence = (() => {
   async function stage(root,folder) {
     const completed = [];
     for (const slot of findSlots(root)) {
-      for (const item of state(slot).pending) {
+      const info = state(slot);
+      for (const item of info.pending) {
         const suffix = item.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-135);
         item.path ||= folder + "/" + slot.dataset.formEvidence + "--" + crypto.randomUUID() + "_" + suffix;
         if (!item.uploaded) {
@@ -309,6 +318,12 @@ const NcpFormEvidence = (() => {
         }
         completed.push({ slot,item });
       }
+      for (const path of info.deleted) {
+        await remove(path);
+        info.deleted.delete(path);
+        info.saved = info.saved.filter(item => item.path !== path);
+      }
+      if (!info.pending.length) { slotStatus(slot,""); render(slot); }
     }
     return completed;
   }
@@ -323,7 +338,7 @@ const NcpFormEvidence = (() => {
     }
   }
   function hasPending(root) {
-    return findSlots(root).some(slot => !!state(slot).pending.length);
+    return findSlots(root).some(slot => state(slot).pending.length > 0 || state(slot).deleted.size > 0);
   }
   function hasSaved(root) { return findSlots(root).some(slot => !!state(slot).saved.length); }
   function preserve(root, redraw) {
