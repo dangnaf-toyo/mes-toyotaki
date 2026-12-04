@@ -1117,7 +1117,7 @@ const NcpQuality = (() => {
     return Array.isArray(value) ? value.join(", ") || "—" : String(value);
   }
   function ticketTimeline(issue) {
-    const timeline = state.events.filter(e => e.issue_id === issue.id).slice().reverse();
+    const timeline = state.events.filter(e => e.issue_id === issue.id && e.action !== "info_file_delete_pending").slice().reverse();
     return '<summary>Lịch sử xử lý (' + timeline.length + ')</summary>' +
       table(["Thời điểm","Người thực hiện","Thao tác","Chi tiết"],timeline.map(e => {
         const changed = Object.entries(e.snapshot?.ticket_changes || {});
