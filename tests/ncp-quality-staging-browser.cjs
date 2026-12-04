@@ -73,6 +73,71 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
   fs.mkdirSync(screenshots,{recursive:true});
   const browser = await chromium.launch(process.env.MES_CHROME ? {executablePath:process.env.MES_CHROME,headless:true} : {channel:"chrome",headless:true});
   try {
+    if(process.argv.includes("--ticket-info-only")){
+      assert.ok(offline,"Use isolated database fixtures for the ticket update test.");
+      const {randomUUID}=require("node:crypto");
+      const call = async (name,args) => {
+        const result=await db.bridge(accounts.qc.uid,{kind:"rpc",name,args});
+        if(result.error) throw Error(result.error.message);
+        return result.data;
+      };
+      const id=await call("ncp_m_create",{p_request:randomUUID(),p_case:{source:"Nội bộ",reference:"Ban đầu"},
+        p_issues:[{title:"Lỗi nghiệm thu",description:"Nội dung cũ",suspect_qty:3,reference_ng_qty:1}]});
+      const page=await browserPage(browser,accounts.qc);
+      const issues = await page.evaluate(async () => (await sb.from("ncp_m_issue").select("*")).data);
+      const issue = issues.find(row => row.case_id===id);
+      await call("ncp_m_work",{p_issue:issue.id,p_version:issue.version,p_action:"draft",
+        p_payload:{root_occurrence:"Nguyên nhân giữ lại",actions:{ps_tam_thoi:[{row_id:randomUUID(),content:"Đối sách phải giữ"}]}}});
+      await db.bridge(accounts.qc.uid,{kind:"storage",op:"upload",path:issue.id+"/occurrence--"+randomUUID()+"_cause.pdf"});
+      await page.reload();
+      await page.getByRole("button",{name:"Danh sách phiếu",exact:true}).click();
+      await page.locator('[data-case="'+id+'"]').first().click();
+      await page.getByRole("button",{name:"Cập nhật phiếu",exact:true}).click();
+      const general=page.locator("[data-edit-case]");
+      await general.locator("[data-case-supplement] summary").click();
+      await general.locator("[name=reference]").fill("Tham chiếu đã cập nhật");
+      let warned=false;
+      page.on("dialog",modal => {
+        if (modal.message().includes("Xóa tệp")) return modal.accept();
+        warned=modal.message().includes("chưa lưu");
+        return modal.dismiss();
+      });
+      await page.locator("#tab-btn-monitor").click();
+      assert.equal(warned,true);
+      assert.equal(await general.isVisible(),true);
+      await general.getByRole("button",{name:"Lưu cập nhật",exact:true}).click();
+      await general.getByText("Đã lưu cập nhật.",{exact:true}).waitFor();
+      await page.locator("[data-ticket-heading]").getByText(/Tham chiếu đã cập nhật/).waitFor();
+      const details=page.locator("#issue-"+issue.id);
+      await details.getByText("Cập nhật hoặc sao chép vấn đề",{exact:true}).click();
+      const row=details.locator("[data-edit-issue]");
+      await row.locator("[name=description]").fill("Nội dung lỗi mới");
+      await row.locator("[data-issue-extra]>summary").click();
+      await row.locator("[name=suspect_qty]").fill("6");
+      await row.locator("[data-ef-input]").setInputFiles({name:"loi.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF test")});
+      await row.getByRole("button",{name:"Lưu cập nhật",exact:true}).click();
+      await row.getByText("Đã lưu cập nhật.",{exact:true}).waitFor();
+      await details.locator("[data-issue-description]").getByText("Nội dung lỗi mới",{exact:true}).waitFor();
+      await row.getByText(/loi\.pdf/).waitFor();
+      await details.locator("[data-info-history]>summary").click();
+      await details.locator("[data-info-history]").getByText("Thêm minh chứng lỗi",{exact:true}).waitFor();
+      const values=await page.evaluate(async () => (await sb.from("ncp_m_issue").select("*")).data);
+      const updated=values.find(item=>item.id===issue.id);
+      assert.equal(updated.root_occurrence,"Nguyên nhân giữ lại");
+      assert.equal(updated.actions.ps_tam_thoi[0].content,"Đối sách phải giữ");
+      assert.equal(Number(updated.suspect_qty),6);
+      const errors=await page.evaluate(async id => (await sb.from("ncp_m_event").select("*").eq("issue_id",id)).data,issue.id);
+      assert.ok(errors.some(e=>e.snapshot?.ticket_changes?.description?.before==="Nội dung cũ"));
+      assert.ok(errors.some(e=>e.snapshot?.ticket_changes?.reference?.after==="Tham chiếu đã cập nhật"));
+      assert.equal((await call("ncp_form_evidence",{p_folder:issue.id})).length,2);
+      await row.locator("[data-ef-remove]").first().click();
+      assert.equal((await call("ncp_form_evidence",{p_folder:issue.id})).length,2);
+      await row.getByRole("button",{name:"Lưu cập nhật",exact:true}).click();
+      await details.locator("[data-info-history]").getByText("Xóa minh chứng lỗi",{exact:true}).waitFor();
+      assert.equal((await call("ncp_form_evidence",{p_folder:issue.id})).length,1);
+      console.log("PASS Chromium NCP: clear save, cancel unsafe navigation, existing ticket, issue changes, evidence and audit; response and other evidence preserved");
+      return;
+    }
     if(process.argv.includes("--countermeasures-only")){
       assert.ok(offline,"Use isolated database fixtures for the countermeasure test.");
       const {randomUUID}=require("node:crypto");
