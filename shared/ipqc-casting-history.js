@@ -37,13 +37,13 @@
     return { key: "decision", name: "Đánh giá", order: Infinity };
   }
 
-  function grid(l) {
+  function grid(l, { columnFor = column, toleranceFor = tolerance } = {}) {
     const rows = l.kq || [];
     const items = new Map((l.muc_tieu_chuan || []).map((m) => [String(m.muc_no), m]));
     const columns = new Map();
     const results = new Map();
     for (const k of rows) {
-      const no = String(k.muc_no), c = column(k);
+      const no = String(k.muc_no), c = columnFor(k);
       if (!items.has(no)) items.set(no, { muc_no: k.muc_no });
       if (!columns.has(c.key) || columns.get(c.key).order > c.order) columns.set(c.key, c);
       if (!results.has(no)) results.set(no, new Map());
@@ -76,7 +76,7 @@
       }).join("");
       return '<tr data-item="' + esc(no) + '"><td>' + esc(m.no_hien_thi ?? no) +
         '</td><th scope="row">' + esc(m.hang_muc || "—") + '</th><td>' + esc(nominal || "—") +
-        '</td><td>' + esc(tolerance(m)) + '</td><td>' + esc(m.dung_cu || "—") + '</td>' + cells + '</tr>';
+        '</td><td>' + esc(toleranceFor(m)) + '</td><td>' + esc(m.dung_cu || "—") + '</td>' + cells + '</tr>';
     }).join("");
     const valid = measured(rows), ng = countNg(valid);
     const checked = l.so_muc_da_kiem ?? new Set(rows.filter((k) => typeof k.dat === "boolean").map((k) => String(k.muc_no))).size;
@@ -177,5 +177,5 @@
       el.textContent = "Chưa tải được kết quả đo. Đóng và mở lại chi tiết để thử lại.";
     }
   }
-  window.IpqcCastingHistory = { html, load, tolerance };
+  window.IpqcCastingHistory = { html, load, tolerance, grid };
 })();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>QC Giám sát — Dashboard Đúc</title>
+<title>QC Manager — Giám sát chất lượng</title>
 <link rel="stylesheet" href="shared/ipqc-casting.css?v=20261130-history">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -209,6 +209,12 @@ button.link-btn:hover{background:var(--bg-sunken);border-color:var(--accent);tex
 
   <!-- ===================== TAB: GIÁM SÁT REAL-TIME ===================== -->
   <div class="tabpanel active" id="tab-monitor">
+    <div class="panel"><div class="panel-body filter-grid">
+      <label class="filter-field">Bộ phận <select id="board-department" onchange="changeBoardDepartment()"><option value="">Tất cả</option><option value="duc">Đúc</option><option value="gia_cong">Gia công</option></select></label>
+      <label class="filter-field">Máy <select id="board-machine" onchange="applyBoardFilters()"><option value="">Tất cả</option></select></label>
+      <label class="filter-field">Mã SP <select id="board-model" onchange="applyBoardFilters()"><option value="">Tất cả</option></select></label>
+      <label class="filter-field">Người kiểm <select id="board-inspector" onchange="applyBoardFilters()"><option value="">Tất cả</option></select></label>
+    </div></div>
     <div class="grid2">
       <div class="panel">
         <div class="panel-head">🔴 Đang chờ kiểm tra <span class="count" id="pending-count">0</span></div>
@@ -255,6 +261,7 @@ button.link-btn:hover{background:var(--bg-sunken);border-color:var(--accent);tex
     <div class="panel">
       <div class="panel-body">
         <div class="filter-grid">
+          <label class="filter-field">Bộ phận <select id="fl-department" onchange="changeHistoryDepartment()"><option value="">Tất cả</option><option value="duc">Đúc</option><option value="gia_cong">Gia công</option></select></label>
           <div class="filter-field">
             <label>Ngày kiểm</label>
             <select id="fl-ngay" onchange="searchHistory()"><option value="">Tất cả</option></select>
@@ -281,6 +288,8 @@ button.link-btn:hover{background:var(--bg-sunken);border-color:var(--accent);tex
             </select>
           </div>
           <button class="btn btn-primary" onclick="searchHistory()">Tra cứu</button>
+          <button class="btn" type="button" id="history-export" onclick="exportHistory()" disabled>Xuất Excel</button>
+          <span id="history-status" role="status"></span>
         </div>
       </div>
     </div>
@@ -488,11 +497,12 @@ button.link-btn:hover{background:var(--bg-sunken);border-color:var(--accent);tex
 <script src="shared/ipqc-gc-standard.js?v=20261106-signed-copy"></script>
 <script src="shared/ipqc-spc.js?v=T213"></script>
 <script src="shared/ipqc-drawing-viewer.js?v=20261105-attachments"></script>
-<script src="shared/ipqc-casting-history.js?v=20261130-history"></script>
+<script src="shared/ipqc-casting-history.js?v=20261204-machining"></script>
+<script src="shared/ipqc-machining-monitor.js?v=20261204"></script>
 <script src="shared/ipqc-btk-qc.js?v=20261204-quality"></script>
 <script src="shared/mes-ng-status.js?v=T261"></script>
 <script>
-const state = { machines: [], products: [], productMap: {}, moldsByProduct: {}, dynamicFiltersLoaded: false, suCoPhutDungMap: {}, suCoLog: [], ncpList: [], ncpAvailableNg: [], ncpLoaded: false, ncpCurrentCase: null, pdfBlob: null, currentUserEmail: '' };
+const state = { machines: [], products: [], productMap: {}, moldsByProduct: {}, suCoPhutDungMap: {}, suCoLog: [], ncpList: [], ncpAvailableNg: [], ncpLoaded: false, ncpCurrentCase: null, pdfBlob: null, currentUserEmail: '' };
 
 function switchTab(tab){
   document.getElementById('tab-monitor').classList.toggle('active', tab === 'monitor');
@@ -504,6 +514,7 @@ function switchTab(tab){
   document.getElementById('tab-btn-ncp').classList.toggle('active', tab === 'ncp');
   document.getElementById('tab-btn-tieuchuan').classList.toggle('active', tab === 'tieuchuan');
   if (tab === 'tieuchuan') moTabTieuChuan();
+  if (tab === 'tracuu' && historySerial === 0) searchHistory();
   if (tab === 'ncp') {
     NcpQuality.mount();
     if (!state.ncpLoaded) { state.ncpLoaded = true; loadNcpList(); }
@@ -524,7 +535,7 @@ async function ensureAuth(){
   return true;
 }
 
-const LOAI_LABEL = { dinh_ky: 'Định kỳ', sau_su_co: 'Sau sự cố', doi_khuon: 'Lên khuôn/SP mới', sau_thay_doi: 'Sau thay đổi' };
+const LOAI_LABEL = { do: 'Đo kích thước', dinh_ky: 'Định kỳ', sau_su_co: 'Sau sự cố', doi_khuon: 'Lên khuôn/SP mới', sau_thay_doi: 'Sau thay đổi' };
 
 function fmtDate(d){
   const dayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -626,7 +637,7 @@ function mapIpqcDoneRow(r, giaoMap){
   const phutPhanHoi = (thoiDiemKiem && mocCho) ? Math.round((thoiDiemKiem - mocCho) / 60000) : null;
   const trePhut = ipqcTreMinutes(r.loai_kiem, phutPhanHoi);
   return {
-    id_checkpoint: r.id_checkpoint, ma_may: r.ma_may, ma_sp: r.ma_sp, ngay: r.ngay, ca: r.ca,
+    department: "duc", id_checkpoint: r.id_checkpoint, ma_may: r.ma_may, ma_sp: r.ma_sp, ngay: r.ngay, ca: r.ca,
     loai_kiem: r.loai_kiem, ket_qua: r.ket_qua, nguoi_kiem: r.nguoi_kiem || '(không rõ)',
     thoi_diem_kiem_thuc_te: r.thoi_diem_kiem_thuc_te, phut_phan_hoi: phutPhanHoi,
     tre_phut: trePhut, dung_han: (trePhut != null && trePhut < IPQC_GRACE_MIN), chua_giao: chuaGiao,
@@ -646,79 +657,106 @@ function mapIpqcDoneRow(r, giaoMap){
 // thật — hiển thị thẳng kết quả RPC.
 // T413b: không gọi chồng (lượt đang chạy thì dùng chung); tự làm mới chỉ khi
 // tab trình duyệt đang hiện VÀ đang ở tab "Giám sát real-time".
-let _boardDangTai = null;
-function loadBoard(){
-  if (!_boardDangTai) _boardDangTai = loadBoardThat().finally(() => { _boardDangTai = null; state.boardLoadedAt = Date.now(); });
-  return _boardDangTai;
-}
+const machining = IpqcMachiningMonitor;
+const sectionDept = (section) => document.getElementById(section + '-department').value;
+const historyDepartments = new Map();
+let boardRequest = null, boardRows = null, historySerial = 0, exportedHistory = [];
+const boardFilterKeys = { machine: 'ma_may', model: 'ma_sp', inspector: 'nguoi_kiem' };
+const pendingLabelsGc = { doing:'Đang kiểm', stop:'Máy dừng', late:'Quá hạn', due:'Đến hạn', soon:'Sắp đến hạn', wait:'Chờ đến hạn' };
 function boardDangXem(){
   return document.visibilityState === 'visible' && document.getElementById('tab-monitor').classList.contains('active');
 }
-async function loadBoardThat(){
-  try {
-    const cutoff = new Date(Date.now() - 24 * 3600000).toISOString();
-    const [hdRes, cpRes, scRes] = await Promise.all([
-      sb.rpc('duc_ipqc_hang_doi'),
-      sbTaiHet(() => sb.from('duc_ipqc_checkpoint').select('*').or(`trang_thai.eq.cho_kiem,thoi_diem_kiem_thuc_te.gte.${cutoff}`).order('id_checkpoint')),
-      sbTaiHet(() => sb.from('duc_su_co_log').select('id_su_co,ma_may,gio_phat_sinh,gio_tro_lai,van_de,thoi_gian_dung_phut').gte('gio_phat_sinh', new Date(Date.now() - 3 * 24 * 3600000).toISOString()).order('id_ban_ghi')),
-    ]);
-    if (hdRes.error) throw new Error(hdRes.error.message);
-    if (cpRes.error) throw new Error(cpRes.error.message);
-    const hd = hdRes.data || {};
-    const activeSet = getActiveIdDongSet(hd.ca_hien_tai, hd.bao_cao_ca);
-    const dinhKyRes = { data: hd.dinh_ky };
-    const giaoMap = await taiMocGiaoQc((cpRes.data || []).filter(r => r.trang_thai === 'da_kiem'));
-    state.suCoLog = (scRes && scRes.data) || [];
-    state.suCoPhutDungMap = buildSuCoPhutDungMap(state.suCoLog);
-
-    const now = Date.now();
-    const PRIORITY = { sau_su_co: 0, doi_khuon: 0, sau_thay_doi: 0, dinh_ky: 1 };
-    const pending = [], done = [], byNguoiKiem = {};
-
-    (dinhKyRes.data || []).forEach(r => {
-      if (!activeSet.has(r.id_dong)) return;
-      const dueInfo = ipqcDueInfo('dinh_ky', r.phut_da_troi);
-      pending.push(Object.assign({ id_checkpoint: null, ma_may: r.ma_may, ma_sp: r.ma_sp, loai_kiem: 'dinh_ky', phut_da_troi: r.phut_da_troi }, dueInfo));
-    });
-
-    (cpRes.data || []).forEach(r => {
-      if (r.trang_thai === 'cho_kiem' && activeSet.has(r.id_dong)) {
-        const mocCho = r.han_kiem ? new Date(r.han_kiem) : null;
-        const phutTao = mocCho ? Math.round((now - mocCho.getTime()) / 60000) : 0;
-        const dueInfo = ipqcDueInfo(r.loai_kiem, phutTao);
-        pending.push(Object.assign({ id_checkpoint: r.id_checkpoint, ma_may: r.ma_may, ma_sp: r.ma_sp, loai_kiem: r.loai_kiem, phut_da_troi: phutTao }, dueInfo));
-      } else if (r.trang_thai === 'da_kiem') {
-        const mapped = mapIpqcDoneRow(r, giaoMap);
-        done.push(mapped);
-        const nguoiKiem = mapped.nguoi_kiem;
-        const dungHan = mapped.dung_han;
-        if (!byNguoiKiem[nguoiKiem]) byNguoiKiem[nguoiKiem] = { nguoi_kiem: nguoiKiem, dung_han: 0, tre: 0, tong: 0, so_ok: 0, so_ng: 0, so_canh_bao: 0, tong_thoi_gian_kiem_giay: 0, so_bat_thuong: 0, chua_giao: 0 };
-        byNguoiKiem[nguoiKiem].tong++;
-        if (mapped.chua_giao) byNguoiKiem[nguoiKiem].chua_giao++;
-        else if (dungHan) byNguoiKiem[nguoiKiem].dung_han++; else byNguoiKiem[nguoiKiem].tre++;
-        if (r.ket_qua === 'OK') byNguoiKiem[nguoiKiem].so_ok++;
-        if (r.ket_qua === 'NG') byNguoiKiem[nguoiKiem].so_ng++;
-        if (r.ket_qua === 'CANH_BAO') byNguoiKiem[nguoiKiem].so_canh_bao++;
-        byNguoiKiem[nguoiKiem].tong_thoi_gian_kiem_giay += Number(r.thoi_gian_kiem_giay) || 0;
-        if (MesQcUi.batThuong(r.thoi_gian_kiem_giay)) byNguoiKiem[nguoiKiem].so_bat_thuong++;
-      }
-    });
-    pending.sort((a, b) => {
-      const pa = PRIORITY[a.loai_kiem] != null ? PRIORITY[a.loai_kiem] : 2, pb = PRIORITY[b.loai_kiem] != null ? PRIORITY[b.loai_kiem] : 2;
-      if (pa !== pb) return pa - pb;
-      if (a.da_den_han !== b.da_den_han) return a.da_den_han ? -1 : 1;
-      return b.phut_da_troi - a.phut_da_troi;
-    });
-    done.sort((a, b) => new Date(b.thoi_diem_kiem_thuc_te || 0) - new Date(a.thoi_diem_kiem_thuc_te || 0));
-
-    renderBoard({ pending, done, byNguoiKiem: Object.values(byNguoiKiem) });
-    document.getElementById('live-status').textContent = 'OK — cập nhật ' + fmtTime(new Date());
-  } catch (e) {
-    const r = MesQcUi.loi(e, 'Lỗi tải dữ liệu.');
-    const el = document.getElementById('live-status');
-    el.textContent = 'Lỗi tải dữ liệu';
-    el.title = r.text + (r.detail ? '\nChi tiết kỹ thuật: ' + r.detail : '');
+function loadBoard(){
+  const department = sectionDept('board');
+  if (boardRequest?.department === department) return boardRequest.promise;
+  const request = { department };
+  boardRequest = request;
+  request.promise = loadBoardThat(request).finally(() => {
+    if (boardRequest === request) { boardRequest = null; state.boardLoadedAt = Date.now(); }
+  });
+  return request.promise;
+}
+async function loadCastingBoard(cutoff){
+  const [hd, checkpoints, suCo] = await Promise.all([
+    machining.checked(sb.rpc('duc_ipqc_hang_doi')),
+    taiHetTrang(() => sb.from('duc_ipqc_checkpoint').select('*').or(`trang_thai.eq.cho_kiem,thoi_diem_kiem_thuc_te.gte.${cutoff}`).order('id_checkpoint')),
+    taiHetTrang(() => sb.from('duc_su_co_log').select('id_su_co,ma_may,gio_phat_sinh,gio_tro_lai,van_de,thoi_gian_dung_phut').gte('gio_phat_sinh', new Date(Date.now() - 3 * 24 * 3600000).toISOString()).order('id_ban_ghi')),
+  ]);
+  const activeSet = getActiveIdDongSet(hd?.ca_hien_tai, hd?.bao_cao_ca);
+  const completed = checkpoints.filter(r => r.trang_thai === 'da_kiem');
+  const giaoMap = await taiMocGiaoQc(completed);
+  const pending = (hd?.dinh_ky || []).filter(r => activeSet.has(r.id_dong)).map(r => ({
+    ma_may:r.ma_may, ma_sp:r.ma_sp, loai_kiem:'dinh_ky', phut_da_troi:r.phut_da_troi,
+    ...ipqcDueInfo('dinh_ky', r.phut_da_troi), department:'duc',
+  }));
+  for (const r of checkpoints) {
+    if (r.trang_thai !== 'cho_kiem' || !activeSet.has(r.id_dong)) continue;
+    const minutes = r.han_kiem ? Math.round((Date.now() - Date.parse(r.han_kiem)) / 60000) : 0;
+    pending.push({ id_checkpoint:r.id_checkpoint, ma_may:r.ma_may, ma_sp:r.ma_sp, loai_kiem:r.loai_kiem,
+      phut_da_troi:minutes, ...ipqcDueInfo(r.loai_kiem, minutes), department:'duc' });
   }
+  return { pending, done:completed.map(r => mapIpqcDoneRow(r, giaoMap)), suCo };
+}
+async function loadMachiningBoard(cutoff){
+  const [stations, rows, catalog] = await Promise.all([
+    machining.due(),
+    taiHetTrang(() => sb.from('ipqc_gc_history').select('*').gte('completed_at', cutoff).order('completed_at').order('id')),
+    machining.catalog(),
+  ]);
+  return { pending:stations.map(r => machining.pending(r)), done:rows.map(r => machining.done(r, catalog)) };
+}
+async function loadBoardThat(request){
+  const cutoff = new Date(Date.now() - 24 * 3600000).toISOString();
+  const parts = request.department === 'duc' ? [loadCastingBoard(cutoff)] :
+    request.department === 'gia_cong' ? [loadMachiningBoard(cutoff)] : [loadCastingBoard(cutoff), loadMachiningBoard(cutoff)];
+  const results = await Promise.allSettled(parts);
+  if (boardRequest !== request) return;
+  const available = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+  const casting = available.find(r => r.suCo);
+  if (casting) {
+    state.suCoLog = casting.suCo;
+    state.suCoPhutDungMap = buildSuCoPhutDungMap(state.suCoLog);
+  }
+  boardRows = { pending:available.flatMap(r => r.pending), done:available.flatMap(r => r.done) };
+  const filters = [...boardRows.pending, ...boardRows.done];
+  for (const [id,key] of Object.entries(boardFilterKeys)) updateQcSelect('board-' + id, filters.map(r => r[key]));
+  applyBoardFilters();
+  const failed = results.filter(r => r.status === 'rejected');
+  const status = document.getElementById('live-status');
+  status.textContent = failed.length ? (available.length ? 'Một bộ phận chưa tải được' : 'Lỗi tải dữ liệu') : 'OK — cập nhật ' + fmtTime(new Date());
+  status.title = failed.map(r => r.reason?.message || String(r.reason)).join('\n');
+}
+function applyBoardFilters(){
+  if (!boardRows) return;
+  const active = Object.entries(boardFilterKeys).map(([id,key]) => [key,document.getElementById('board-' + id).value]);
+  const filtered = (rows) => rows.filter(r => active.every(([key, value]) => !value || r[key] === value));
+  const pending = filtered(boardRows.pending), done = filtered(boardRows.done), people = new Map();
+  const priority = { sau_su_co:0, doi_khuon:0, sau_thay_doi:0, dinh_ky:1 };
+  pending.sort((a,b) => (priority[a.loai_kiem] ?? 2) - (priority[b.loai_kiem] ?? 2)
+    || Number(b.da_den_han) - Number(a.da_den_han) || b.phut_da_troi - a.phut_da_troi);
+  done.sort((a,b) => Date.parse(b.thoi_diem_kiem_thuc_te) - Date.parse(a.thoi_diem_kiem_thuc_te));
+  for (const r of done) {
+    if (!people.has(r.nguoi_kiem)) people.set(r.nguoi_kiem, { nguoi_kiem:r.nguoi_kiem, tong:0, dung_han:0, tre:0,
+      so_ok:0, so_ng:0, so_canh_bao:0, tong_thoi_gian_kiem_giay:0, so_bat_thuong:0, chua_giao:0, chua_co_moc:0 });
+    const n = people.get(r.nguoi_kiem);
+    n.tong++;
+    if (r.chua_giao) n.chua_giao++;
+    else if (r.department === 'gia_cong' && r.tre_phut == null) n.chua_co_moc++;
+    else if (r.department === 'gia_cong' ? r.tre_phut === 0 : r.dung_han) n.dung_han++;
+    else n.tre++;
+    if (r.ket_qua === 'OK') n.so_ok++;
+    if (r.ket_qua === 'NG') n.so_ng++;
+    if (r.ket_qua === 'CANH_BAO') n.so_canh_bao++;
+    n.tong_thoi_gian_kiem_giay += Number(r.thoi_gian_kiem_giay) || 0;
+    if (MesQcUi.batThuong(r.thoi_gian_kiem_giay)) n.so_bat_thuong++;
+  }
+  renderBoard({ pending, done, byNguoiKiem:[...people.values()] });
+}
+function changeBoardDepartment(){
+  boardRows = null;
+  renderBoard({ pending:[], done:[], byNguoiKiem:[] });
+  for (const id of Object.keys(boardFilterKeys)) updateQcSelect('board-' + id, []);
+  loadBoard();
 }
 
 function levelForMinutes(m){
@@ -747,6 +785,7 @@ function reconstructIdSuCo(maMay, iso){
 // Mã sự cố gắn với 1 lần kiểm: ưu tiên id_su_co_goc (kiểm sau sự cố / đổi
 // khuôn), nếu không có mà kết quả NG thì dựng lại mã sự cố F1 tự mở.
 function incidentIdForRow(d){
+  if (d.department === 'gia_cong') return '';
   if (d.id_su_co_goc) return d.id_su_co_goc;
   if (d.ket_qua === 'NG') return reconstructIdSuCo(d.ma_may, d.thoi_diem_kiem_thuc_te);
   return '';
@@ -778,6 +817,7 @@ function buildSuCoPhutDungMap(rows){
 //  Trả null khi KHÔNG có bản ghi dừng nào (sự cố F1 tự mở chưa từng được
 //  trưởng ca đóng) — khác hẳn "đã đóng, 0 phút".
 function stopMinutesForRow(d){
+  if (d.department === 'gia_cong') return null;
   const incId = incidentIdForRow(d);
   const exact = incId && state.suCoPhutDungMap[incId];
   if (exact) return { incId, approx: false, phut: exact.phut, mo_ta: exact.mo_ta };
@@ -799,6 +839,40 @@ function stopMinutesForRow(d){
 
 
 const qc02Checks = new Map();
+async function machiningDetail(dialog,d){
+  const measurements = document.createElement('section'), gallery = document.createElement('div');
+  gallery.dataset.qcGallery = '';
+  dialog.append(measurements,gallery);
+  measurements.textContent = d.id_lan ? 'Đang tải kết quả đo…' : 'Chưa ghi nhận kết quả kích thước.';
+  if (d.id_lan) {
+    try {
+      const detail = await machining.detail(d.id_lan);
+      const title = document.createElement('h3');
+      title.textContent = 'Kết quả kích thước' + (detail.revision ? ' · Phiên bản ' + detail.revision : '');
+      measurements.innerHTML = IpqcCastingHistory.grid({
+        muc_tieu_chuan:detail.tieu_chuan?.muc || [], kq:detail.kq || [], dat:detail.dat,
+      }, {
+        columnFor: k => ({ key:String(k.mau), name:k.ma_cvt || 'CVT ' + k.mau, order:Number(k.mau) }),
+        toleranceFor: m => {
+          const { lsl,usl } = IpqcGcStandard.bounds(m);
+          return lsl != null && usl != null ? lsl + ' – ' + usl : lsl != null ? '≥ ' + lsl : usl != null ? '≤ ' + usl : '—';
+        },
+      });
+      measurements.prepend(title);
+    } catch (error) {
+      measurements.textContent = 'Lỗi tải kết quả đo: ' + error.message;
+    }
+  }
+  const evidence = await Promise.allSettled((d.evidence || []).map(path => machining.photo(path)));
+  for (const item of evidence) {
+    const url = item.status === 'fulfilled' && item.value && Qc02View.safeUrl(item.value, true);
+    if (!url) { gallery.append('Chưa mở được ảnh minh chứng. '); continue; }
+    const img = document.createElement('img');
+    img.src = url; img.alt = 'Ảnh minh chứng'; img.dataset.qcPhoto = '';
+    img.style.cssText = 'max-width:140px;max-height:100px;margin:6px';
+    gallery.append(img);
+  }
+}
 document.addEventListener('click', event => {
   const button=event.target.closest('[data-qc-check]');if(!button)return;
   const d=qc02Checks.get(button.dataset.qcCheck);if(!d)return;
@@ -807,7 +881,8 @@ document.addEventListener('click', event => {
   const close=document.createElement('button');close.textContent='Đóng';close.onclick=()=>dialog.close();dialog.append(close);
   const heading=document.createElement('h2');heading.textContent='Chi tiết lượt kiểm';dialog.append(heading);
   const info=document.createElement('div');dialog.append(info);
-  const visualOnly = MesQcFields.stampingGateVisualOnly(d), checked = MesQcFields.machine(d);
+  const isGc = d.department === 'gia_cong';
+  const visualOnly = isGc || MesQcFields.stampingGateVisualOnly(d), checked = MesQcFields.machine(d);
   const infoRows = [
     ['Máy',d.ma_may],['Model / mã SP',d.ma_sp],['Loại kiểm',LOAI_LABEL[d.loai_kiem]||d.loai_kiem],['Người kiểm',d.nguoi_kiem],
     ['Thời gian kiểm thực tế',MesQcFields.display(d.thoi_diem_kiem_thuc_te)],['Bắt đầu phiên',MesQcFields.display(d.session_started_at)],
@@ -815,9 +890,20 @@ document.addEventListener('click', event => {
     ['Thời gian kiểm',MesQcUi.thoiLuongGiay(d.thoi_gian_kiem_giay)+(MesQcUi.batThuong(d.thoi_gian_kiem_giay)?' — bất thường: '+MesQcUi.TIP_BAT_THUONG:'')],
     ['Kết quả',d.ket_qua],
   ];
+  if (isGc) infoRows.push(['Bộ phận','Gia công'],['Công đoạn',machining.operation(d.cong_doan)],
+    ['Ca',d.ca],['Ngoại quan',d.ngoai_quan || 'Chưa kiểm'],['Lỗi ngoại quan',d.failedAppearance.join(', ')],
+    ['PCS NG ngoại quan',d.pcs_ng]);
   if (!visualOnly) infoRows.push(['Điều kiện máy',checked==='PASS'?'ĐẠT':checked==='NG'?'NG':'Chưa ghi nhận kết quả']);
   infoRows.push(['Ghi chú',MesQcFields.cleanText(d.ghi_chu)],['Vấn đề liên quan',d.id_van_de_lien_quan]);
   Qc02View.table(info,['Thông tin','Nội dung'],infoRows);
+  if (isGc) {
+    dialog.onclose = () => dialog.remove();
+    dialog.onclick = e => { if (e.target === dialog) dialog.close(); };
+    document.body.append(dialog);
+    dialog.showModal();
+    machiningDetail(dialog,d);
+    return;
+  }
   const list=document.createElement('div');dialog.append(list);Qc02View.table(list,['Mục kiểm','Kết quả'],(d.checklist||[]).map(x=>[x.muc||x.muc_kiem||x.ten,x.dat===true?'Đạt':x.dat===false?'Không đạt':'Chưa đánh giá']));
   if (!visualOnly) {
     const measurements=document.createElement('div');dialog.append(measurements);
@@ -831,7 +917,7 @@ document.addEventListener('click', event => {
 function doneRowHtml(d){
   qc02Checks.set(String(d.id_checkpoint),d);
   const machineChecked = MesQcFields.machine(d);
-  const visualOnly = MesQcFields.stampingGateVisualOnly(d);
+  const visualOnly = d.department === 'gia_cong' || MesQcFields.stampingGateVisualOnly(d);
   const ipqcNote = '<button type="button" class="link-btn" data-qc-check="' + escapeHtml(d.id_checkpoint) + '">Chi tiết</button>';
   // Mã sự cố + số phút dừng chuyền do vấn đề chất lượng này gây ra. Với NG:
   // tra tổng thời_gian_dừng_phút theo mã sự cố; sự cố chưa kết thúc thì chưa
@@ -854,7 +940,7 @@ function doneRowHtml(d){
   }
   return `<tr>
     <td class="mono">${d.thoi_diem_kiem_thuc_te ? MesQcFields.display(d.thoi_diem_kiem_thuc_te) : '—'}</td>
-    <td><b>${escapeHtml(d.ma_may)}</b></td>
+    <td><b>${escapeHtml(d.ma_may)}</b> · ${machining.departmentLabel(d)}</td>
     <td class="mono">${escapeHtml(d.ma_sp)}</td>
     <td>${escapeHtml(LOAI_LABEL[d.loai_kiem] || d.loai_kiem)}</td>
     <td>${escapeHtml(d.nguoi_kiem)}</td>
@@ -866,6 +952,7 @@ function doneRowHtml(d){
     <td>${visualOnly ? '—' : `<span class="pill ${machineChecked === 'PASS' ? 'ok' : machineChecked === 'NG' ? 'ng' : 'neutral'}">${machineChecked === 'PASS' ? 'ĐẠT' : machineChecked === 'NG' ? 'NG' : 'Chưa ghi nhận kết quả'}</span>`}</td>
     <td class="link-list">
       ${(d.anh_bang_chung_urls || []).map((u, i) => '<button type="button" data-qc-photo data-qc-image-url="' + escapeHtml(u) + '" data-qc-image-group="' + escapeHtml(d.id_checkpoint) + '" class="link-btn">Ảnh' + ((d.anh_bang_chung_urls.length > 1) ? ' ' + (i + 1) : '') + '</button>').join('')}
+      ${d.evidence?.length ? '<span class="pill neutral">' + d.evidence.length + ' ảnh</span>' : ''}
       ${scBadge}
       ${d.id_van_de_lien_quan ? '<span class="pill neutral" title="Đã tạo bản ghi vấn đề khuôn ' + escapeHtml(d.id_van_de_lien_quan) + '">Đã báo khuôn</span>' : ''}
       ${ipqcNote}
@@ -875,15 +962,23 @@ function doneRowHtml(d){
 }
 
 function renderBoard(b){
-  const summary = Qc02View.summarize(b.done);
+  const summary = Qc02View.summarize(b.done.map(r => {
+    const department = machining.departmentLabel(r);
+    const checklist = r.department === 'gia_cong' ? r.failedAppearance.map(muc => ({ muc, dat:false })) : r.checklist;
+    return { ...r, ma_may:department + ' · ' + (r.ma_may || '—'),
+      checklist:(checklist || []).map(item => ({ ...item, muc:department + ' · ' + (item.muc || item.muc_kiem || item.ten || item.label || 'Mục không đạt') })) };
+  }));
   Qc02View.table(document.getElementById("qc02-machines"), ["Máy", "Lượt kiểm", "OK", "NG", "Cảnh báo"], summary.machines.map(m => [m.machine,m.total,m.ok,m.ng,m.warning]));
   Qc02View.table(document.getElementById("qc02-defects"), ["Mục không đạt", "Lượt ghi nhận"], summary.defects);
   // T141: điểm kiểm đã đến hạn mà chờ > 24 giờ = tồn đọng → nhóm riêng, thu gọn.
   const laTon = p => p.da_den_han && p.phut_da_troi >= MesQcUi.TON_PHUT;
   const chinh = b.pending.filter(p => !laTon(p)), ton = b.pending.filter(laTon);
-  const pendingRow = p => `
+  const pendingRow = p => p.department === 'gia_cong' ? `
+    <tr class="${p.st === 'late' ? 'row-alarm' : ''}"><td><b>${escapeHtml(p.ma_may)}</b> · Gia công</td>
+      <td class="mono">${escapeHtml(p.ma_sp)}</td><td>${escapeHtml(machining.operation(p.buoc))}</td>
+      <td>${pendingLabelsGc[p.st]}${p.nguoi_kiem ? ' · ' + escapeHtml(p.nguoi_kiem) : ''}</td></tr>` : `
     <tr class="${Qc02View.overdue(p.phut_da_troi) && p.loai_kiem === 'dinh_ky' ? 'row-alarm' : p.da_den_han ? levelForMinutes(p.phut_da_troi) : ''}">
-      <td><b>${escapeHtml(p.ma_may)}</b></td>
+      <td><b>${escapeHtml(p.ma_may)}</b> · Đúc</td>
       <td class="mono">${escapeHtml(p.ma_sp)}</td>
       <td>${escapeHtml(LOAI_LABEL[p.loai_kiem] || p.loai_kiem)}</td>
       <td class="mono" title="Đã chờ ${p.phut_da_troi} phút">${p.da_den_han ? ((p.loai_kiem === 'dinh_ky' && Qc02View.overdue(p.phut_da_troi) ? 'QUÁ 2 GIỜ · ' : 'Đang chờ ') + MesQcUi.thoiLuong(p.phut_da_troi)) : ('<span class="pill neutral">Sắp tới · đã ' + MesQcUi.thoiLuong(p.phut_da_troi) + '</span>')}</td>
@@ -907,7 +1002,7 @@ function renderBoard(b){
   document.getElementById('nguoi-tbody').innerHTML = b.byNguoiKiem.map(n => `
     <tr>
       <td>${escapeHtml(n.nguoi_kiem)}</td>
-      <td class="mono"${n.chua_giao ? ' title="Gồm ' + n.chua_giao + ' lần kiểm sau sự cố / đổi khuôn chưa giao mẫu — không tính đúng hạn / trễ"' : ''}>${n.tong}</td>
+      <td class="mono"${(n.chua_giao || n.chua_co_moc) ? ' title="' + (n.chua_giao + n.chua_co_moc) + ' lượt chưa có mốc để tính đúng hạn / trễ"' : ''}>${n.tong}</td>
       <td class="mono" style="color:var(--run-fg)">${n.dung_han}</td>
       <td class="mono" style="color:${n.tre > 0 ? 'var(--alarm-fg)' : 'var(--text-muted)'}">${n.tre}</td>
       <td class="mono" style="color:var(--run-fg)">${n.so_ok}</td>
@@ -955,10 +1050,7 @@ async function loadQcFilters(){
     if (state.moldsByProduct[maSp].indexOf(maKhuon) === -1) state.moldsByProduct[maSp].push(maKhuon);
   });
 
-  fillSelect('fl-ma-may', state.machines);
-  fillSelect('fl-ma-sp', state.products);
   fillSelect('tc-ma-sp', state.products);
-  searchHistory();
   // T278: link từ IPQC / chuông "NG chưa mở NCP" → mở thẳng form NCP với lần NG đó
   const ngId = new URLSearchParams(location.search).get('ncp_ng');
   if (ngId) { switchTab('ncp'); openNcpNewModal(ngId); }
@@ -997,67 +1089,113 @@ function onSoKhuonSelectChange(prefix){
   else { inp.style.display = 'none'; inp.value = sel.value; hint.textContent = ''; }
 }
 
-function populateDynamicFilterOptions(list){
-  const dates = Array.from(new Set(list.map(x => x.thoi_diem_kiem_thuc_te ? toVnDateStr(x.thoi_diem_kiem_thuc_te) : null).filter(Boolean))).sort().reverse();
-  const dateSel = document.getElementById('fl-ngay');
-  dates.forEach(dt => { const opt = document.createElement('option'); opt.value = dt; opt.textContent = new Date(dt + 'T00:00:00').toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour12:false}); dateSel.appendChild(opt); });
-  const inspectors = Array.from(new Set(list.map(x => x.nguoi_kiem).filter(Boolean)));
-  fillSelect('fl-nguoi-kiem', inspectors);
+// Selectors and results are both scoped to the selected department.
+function updateQcSelect(id, values, names){
+  const select = document.getElementById(id);
+  const previous = select.value;
+  select.replaceChildren(new Option('Tất cả',''));
+  for (const value of [...new Set(values.filter(Boolean))]) select.add(new Option(names ? names(value) : value, value));
+  if (values.includes(previous)) select.value = previous;
 }
-
-// Lấy hết mọi trang (sbTaiHet — shared/supabase-client.js), lỗi thì ném ra.
 async function taiHetTrang(mk){
   const { data, error } = await sbTaiHet(mk);
   if (error) throw error;
-  return data;
+  return data || [];
 }
-
-async function searchHistory(){
-  const ngay = document.getElementById('fl-ngay').value;
-  const maMay = document.getElementById('fl-ma-may').value;
-  const maSp = document.getElementById('fl-ma-sp').value;
-  const nguoiKiem = document.getElementById('fl-nguoi-kiem').value;
-  const ketQua = document.getElementById('fl-ket-qua').value;
-
-  const mkCp = () => {
-    let q = sb.from('duc_ipqc_checkpoint').select('*').eq('trang_thai', 'da_kiem');
-    if (maMay) q = q.eq('ma_may', maMay);
-    if (maSp) q = q.eq('ma_sp', maSp);
-    if (nguoiKiem) q = q.eq('nguoi_kiem', nguoiKiem);
-    if (ketQua) q = q.eq('ket_qua', ketQua);
-    if (ngay) { // ngày theo giờ VN, lọc ngay trên server
-      const sau = new Date(ngay + 'T00:00:00Z'); sau.setUTCDate(sau.getUTCDate() + 1);
-      q = q.gte('thoi_diem_kiem_thuc_te', ngay + 'T00:00:00+07:00').lt('thoi_diem_kiem_thuc_te', sau.toISOString().slice(0, 10) + 'T00:00:00+07:00');
-    }
-    return q.order('thoi_diem_kiem_thuc_te', { ascending: false }).order('id_checkpoint');
-  };
-  let data, suCo;
-  try {
-    [data, suCo] = await Promise.all([
-      taiHetTrang(mkCp),
-      taiHetTrang(() => sb.from('duc_su_co_log').select('id_su_co,ma_may,gio_phat_sinh,gio_tro_lai,van_de,thoi_gian_dung_phut').order('id_ban_ghi')),
-    ]);
-  } catch (e) {
-    console.error('Không tải được lịch sử IPQC', e);
-    document.getElementById('history-count').textContent = '—';
-    document.getElementById('history-tbody').innerHTML = '<tr><td colspan="99" style="color:var(--alarm-fg);font-weight:600">Lỗi tải lịch sử: ' + escapeHtml(e.message || String(e)) + ' — bấm 🔍 Tra cứu để thử lại.</td></tr>';
-    document.getElementById('history-empty').classList.add('hidden');
-    return;
+function historyFilterValues(){
+  return Object.fromEntries(['ngay','ma-may','ma-sp','nguoi-kiem','ket-qua'].map(k => [k, document.getElementById('fl-' + k).value]));
+}
+function historyQuery(q, filters){
+  for (const key of ['ma-may','ma-sp','nguoi-kiem','ket-qua']) {
+    if (filters[key]) q = q.eq(key.replace('-','_'), filters[key]);
   }
-  state.suCoLog = suCo;
-  state.suCoPhutDungMap = buildSuCoPhutDungMap(state.suCoLog);
-
-  let giaoMap = {};
-  try { giaoMap = await taiMocGiaoQc(data); } catch (e) { if (window.mesBaoLoi) mesBaoLoi('Không tải được mốc giao QC: ' + (typeof MesLoi !== 'undefined' ? MesLoi.gon(e) : (e && e.message) || e), { tuDong: true }); /* T393 */ console.error('Không tải được mốc giao QC', e); }
-  const list = data.map(r => mapIpqcDoneRow(r, giaoMap));
-  if (!state.dynamicFiltersLoaded) { populateDynamicFilterOptions(list); state.dynamicFiltersLoaded = true; }
+  return q;
+}
+async function historyCasting(filters){
+  const result = await taiHetTrang(() => {
+    let q = historyQuery(sb.from('duc_ipqc_checkpoint').select('*').eq('trang_thai','da_kiem'), filters);
+    if (filters.ngay) {
+      const after = new Date(filters.ngay + 'T00:00:00Z');
+      after.setUTCDate(after.getUTCDate() + 1);
+      q = q.gte('thoi_diem_kiem_thuc_te',filters.ngay + 'T00:00:00+07:00')
+        .lt('thoi_diem_kiem_thuc_te',after.toISOString().slice(0,10) + 'T00:00:00+07:00');
+    }
+    return q.order('thoi_diem_kiem_thuc_te', { ascending:false }).order('id_checkpoint');
+  });
+  const [giao, suCo] = await Promise.all([
+    taiMocGiaoQc(result).catch(e => { console.warn(e); return {}; }),
+    taiHetTrang(() => sb.from('duc_su_co_log').select('id_su_co,ma_may,gio_phat_sinh,gio_tro_lai,van_de,thoi_gian_dung_phut').order('id_ban_ghi')),
+  ]);
+  return { rows:result.map(r => mapIpqcDoneRow(r, giao)), suCo };
+}
+async function historyMachining(filters){
+  const [rows, catalog] = await Promise.all([
+    taiHetTrang(() => {
+      let q = historyQuery(sb.from('ipqc_gc_history').select('*'), filters);
+      if (filters.ngay) q = q.eq('ngay_kiem',filters.ngay);
+      return q.order('completed_at',{ ascending:false }).order('id');
+    }),
+    machining.catalog(),
+  ]);
+  return { rows:rows.map(r => machining.done(r,catalog)) };
+}
+async function searchHistory(){
+  const serial = ++historySerial, department = sectionDept('fl'), filters = historyFilterValues();
+  document.getElementById('history-export').disabled = true;
+  document.getElementById('history-status').textContent = 'Đang tải…';
+  if (!historyDepartments.has(department)) {
+    historyDepartments.set(department, machining.checked(sb.rpc('ipqc_qc_history_filters',{ p_department:department }))
+      .catch(() => null).finally(() => historyDepartments.delete(department)));
+  }
+  const sources = department === 'duc' ? [historyCasting(filters)] :
+    department === 'gia_cong' ? [historyMachining(filters)] : [historyCasting(filters),historyMachining(filters)];
+  const [facets, results] = await Promise.all([historyDepartments.get(department),Promise.allSettled(sources)]);
+  if (serial !== historySerial) return;
+  const list = results.flatMap(r => r.status === 'fulfilled' ? r.value.rows : []);
+  const casting = results.find(r => r.status === 'fulfilled' && r.value.suCo);
+  if (casting) {
+    state.suCoLog = casting.value.suCo;
+    state.suCoPhutDungMap = buildSuCoPhutDungMap(state.suCoLog);
+  }
+  const failed = results.filter(r => r.status === 'rejected');
+  const status = document.getElementById('history-status');
+  status.textContent = failed.length ? (failed.length === results.length ? 'Lỗi tải lịch sử' : 'Một bộ phận chưa tải được') : '';
+  status.title = failed.map(r => r.reason?.message || String(r.reason)).join('\n');
+  const byName = (values) => [...new Set(values.filter(Boolean))].sort((a,b) => a.localeCompare(b,'vi'));
+  const dates = facets?.days || byName(list.map(r => r.ngay_kiem || (r.thoi_diem_kiem_thuc_te && toVnDateStr(r.thoi_diem_kiem_thuc_te)))).reverse();
+  updateQcSelect('fl-ngay',dates,date => date.split('-').reverse().join('/'));
+  updateQcSelect('fl-ma-may',byName(facets?.machines || list.map(r => r.ma_may)));
+  updateQcSelect('fl-ma-sp',byName(facets?.models || list.map(r => r.ma_sp)));
+  updateQcSelect('fl-nguoi-kiem',byName(facets?.inspectors || list.map(r => r.nguoi_kiem)));
+  list.sort((a,b) => Date.parse(b.thoi_diem_kiem_thuc_te) - Date.parse(a.thoi_diem_kiem_thuc_te));
   renderHistory(list);
 }
-
+function changeHistoryDepartment(){
+  for (const id of ['ngay','ma-may','ma-sp','nguoi-kiem']) updateQcSelect('fl-' + id,[]);
+  document.getElementById('fl-ket-qua').value = '';
+  renderHistory([]);
+  searchHistory();
+}
 function renderHistory(list){
+  exportedHistory = list;
+  document.getElementById('history-export').disabled = !list.length;
   document.getElementById('history-count').textContent = list.length;
   document.getElementById('history-tbody').innerHTML = list.map(doneRowHtml).join('');
   document.getElementById('history-empty').classList.toggle('hidden', list.length > 0);
+}
+function exportHistory(){
+  if (!exportedHistory.length) return;
+  const data = exportedHistory.map(r => ({
+    'Bộ phận':machining.departmentLabel(r), 'Máy':r.ma_may, 'Model':r.ma_sp,
+    'Công đoạn':machining.operation(r.cong_doan), 'Loại kiểm':LOAI_LABEL[r.loai_kiem] || r.loai_kiem,
+    'Thời điểm':MesQcFields.display(r.thoi_diem_kiem_thuc_te), 'Người kiểm':r.nguoi_kiem,
+    'Số phút trễ':r.tre_phut, 'Thời gian kiểm (giây)':r.thoi_gian_kiem_giay,
+    'Kết quả':r.ket_qua, 'Ngoại quan':r.ngoai_quan, 'Lỗi ngoại quan':r.failedAppearance?.join(', '),
+    'PCS NG ngoại quan':r.pcs_ng, 'Ghi chú':r.ghi_chu,
+  }));
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book,XLSX.utils.json_to_sheet(data),'Lịch sử IPQC');
+  XLSX.writeFile(book,'Lich-su-IPQC.xlsx');
 }
 
 // ===================== Xử lý sản phẩm không phù hợp =====================
@@ -1583,6 +1721,11 @@ function onPdfSelected(e){
 // ===================== Chỉ báo đăng nhập =====================
 // ===================== Init =====================
 startClock();
+const requestedDepartment = new URLSearchParams(location.search).get('bp');
+if (['duc','gia_cong'].includes(requestedDepartment)) {
+  document.getElementById('fl-department').value = requestedDepartment;
+  document.getElementById('board-department').value = requestedDepartment;
+}
 loadBoard();
 loadQcFilters();
 setInterval(() => { if (boardDangXem()) loadBoard(); }, 15000);
