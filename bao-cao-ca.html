@@ -211,6 +211,22 @@ function oDungKhongRo(x, rowspan){
   return '<td class="num"' + rs + st + ' title="' + tip + '">' + fmtNum(v) + "'</td>";
 }
 
+// T439: máy tính riêng (không cộng tổng Đúc) — Dập … và Cắt gate … — hiện từng nhóm theo dòng máy.
+function nhomTinhRieng(m){ const t = String(m || '').trim(); return /^cắt gate/i.test(t) ? 'Cắt gate' : (/^dập\s/i.test(t) ? 'Dập' : null); }
+function dongTinhRieng(rows, s){
+  const g = {};
+  (rows || []).forEach(r => {
+    const k = nhomTinhRieng(r.ma_may);
+    if (!k || r.kh_ca == null) return;
+    g[k] = g[k] || { kh: 0, tt: 0, ng: 0 };
+    g[k].kh += Number(r.kh_ca) || 0; g[k].tt += Number(r.tt_ca) || 0; g[k].ng += Number(r.so_luong_ng) || 0;
+  });
+  const ks = Object.keys(g);
+  if (!ks.length && s && (Number(s.tong_kh_dap) || Number(s.tong_tt_dap) || Number(s.tong_ng_dap)))
+    g['Dập · cắt gate'] = { kh: s.tong_kh_dap, tt: s.tong_tt_dap, ng: s.tong_ng_dap };
+  return Object.keys(g).map(k => '<div style="font-size:11px;margin-bottom:6px"><b>' + k + '</b> (tính riêng, không cộng Đúc): KH ' +
+    fmtNum(g[k].kh) + ' · TT ' + fmtNum(g[k].tt) + ' · NG ' + fmtNum(g[k].ng) + '</div>').join('');
+}
 function renderReport(s, lichSuRows, incidents){
   const coDkr = Array.isArray(s.dung_khong_ro);
   const dkrMap = {};
@@ -276,9 +292,7 @@ function renderReport(s, lichSuRows, incidents){
     '<div style="font-size:11px;color:#64748B;margin-bottom:6px">Nhân sự ca: ' + escapeHtml(s.nv_ca_bao_cao || '—') +
       ' · Tổng shot nóng khuôn (toàn ca): ' + fmtNum(s.tong_shot_nong_khuon_ca) + '</div>' +
     // T346: máy Dập tính riêng, không cộng vào tổng Đúc
-    ((Number(s.tong_kh_dap) || Number(s.tong_tt_dap) || Number(s.tong_ng_dap))
-      ? '<div style="font-size:11px;margin-bottom:6px"><b>Dập</b> (tính riêng): KH ' + fmtNum(s.tong_kh_dap) + ' · TT ' + fmtNum(s.tong_tt_dap) + ' · NG ' + fmtNum(s.tong_ng_dap) + '</div>'
-      : '') +
+    dongTinhRieng(lichSuRows, s) +
 
     '<h2>1. Sản lượng từng máy</h2>' +
     '<table><thead><tr><th>Máy</th><th>Sản phẩm</th><th class="num">KH ca</th><th class="num">TT ca</th>' +
