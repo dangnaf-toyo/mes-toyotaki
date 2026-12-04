@@ -383,6 +383,7 @@ input[readonly].ng-auto{background:var(--bg-sunken);color:var(--text-muted)}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script src="shared/supabase-client.js?v=T413"></script>
+<script src="shared/ca-theo-kh.js?v=T442"></script>
 <script src="shared/ipqc-text.js?v=T418"></script>
 <script src="shared/khuon-nam-van-de.js?v=T418"></script>
 <script src="shared/su-co-anh.js?v=T418"></script>
@@ -543,12 +544,13 @@ function showScreen(id){
 document.addEventListener('DOMContentLoaded', async () => {
   showOverlay('Đang kết nối máy chủ...');
   try {
-    await Promise.all([initAuthStatus(), loadMasterData()]);   // T413b: song song
+    await Promise.all([initAuthStatus(), loadMasterData(), CaKH.tai(sb)]);   // T413b: song song; T442 KH theo ca
   } catch (e) { hideOverlay(); showToast('Lỗi tải dữ liệu: ' + e.message, true); return; }
 
   let savedPhuongAn = null;
   try { savedPhuongAn = localStorage.getItem(LS_KEYS.PHUONG_AN_CA); } catch(e){}
-  const suggested = detectCurrentShift(savedPhuongAn || '2 ca 12h');
+  // T442: có KH theo ca → nhóm ca (8h/12h) có ca hiện tại kết thúc sớm nhất.
+  const suggested = goiYCaTheoKh_() || detectCurrentShift(savedPhuongAn || '2 ca 12h');
 
   setupProductAutocomplete('pl-ma-sp', 'pl-ma-sp-dropdown', 'pl-ten-sp', ma => populateSoKhuonMobile('pl', ma, null));
   setupProductAutocomplete('cp-ma-sp', 'cp-ma-sp-dropdown', 'cp-ten-sp', ma => populateSoKhuonMobile('cp', ma, null));
@@ -591,6 +593,30 @@ async function loadMasterData(){
     .filter(e => e.chuc_danh === 'nhan_vien' && e.bo_phan === 'Đúc')
     .map(e => e.ten_nhan_vien).sort(naturalCompare);
   buildMoldsByProductMapMobile(mMolds.data || []);
+}
+
+function goiYCaTheoKh_(){
+  const homNay = new Date(), homQua = new Date(Date.now() - 864e5);
+  const f = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const pas = [...new Set(CaKH.paTrongNgay(f(homNay)).concat(CaKH.paTrongNgay(f(homQua))))];
+  let best = null;
+  pas.forEach(p => {
+    const c = CaKH.caHienTai(p);
+    if (!c || c.ngoaiGio || !CaKH.paTrongNgay(c.ngay).includes(p)) return;
+    const end = CaKH.ketThuc(c.ngay, c.ca);
+    if (!best || end < best.end) best = { phuongAnCa: p, ca: c.ca, ngay: new Date(c.ngay + 'T00:00:00'), end };
+  });
+  if (best) state.paTuKh = true;
+  return best;
+}
+
+// T442: ngày/ca/phương án khi gán KH mới cho 1 máy — máy có phương án riêng theo KHSX.
+function caTheoMayMobile_(maMay){
+  const hdr = { ngay: state.ngay, ca: state.ca, pa: state.phuongAnCa };
+  const p = CaKH.pa(state.ngay, maMay);
+  if (!p || p === state.phuongAnCa) return hdr;
+  const c = CaKH.caHienTai(p, null, (n, ca) => (state.rows || []).some(r => r.ngay === n && r.ca === ca && r.ma_sp));
+  return c ? { ngay: c.ngay, ca: c.ca, pa: p } : hdr;
 }
 
 function detectCurrentShift(preferredPhuongAn){
@@ -834,11 +860,14 @@ function populateHeaderMobile(suggested){
   const paSel = document.getElementById('sel-phuong-an');
   paSel.innerHTML = '';
   Object.keys(state.shiftPlans).forEach(pa => { const o = document.createElement('option'); o.value = pa; o.textContent = pa; paSel.appendChild(o); });
-  paSel.value = (saved.phuong_an_ca && state.shiftPlans[saved.phuong_an_ca]) ? saved.phuong_an_ca : (suggested ? suggested.phuongAnCa : '2 ca 12h');
+  paSel.value = (state.paTuKh && suggested) ? suggested.phuongAnCa
+    : (saved.phuong_an_ca && state.shiftPlans[saved.phuong_an_ca]) ? saved.phuong_an_ca : (suggested ? suggested.phuongAnCa : '2 ca 12h');
 
+  { const b = suggested ? new Date(suggested.ngay) : nowServer();
+    document.getElementById('sel-ngay').value = b.getFullYear()+'-'+pad(b.getMonth()+1)+'-'+pad(b.getDate()); }   // T442: trước khi dựng ô ca
   updateCaDropdownMobile();
   const validCas = (state.shiftPlans[paSel.value] || []).map(c => c.ca);
-  if (saved.ca && validCas.includes(saved.ca)) document.getElementById('sel-ca').value = saved.ca;
+  if (!state.paTuKh && saved.ca && validCas.includes(saved.ca)) document.getElementById('sel-ca').value = saved.ca;
   else if (suggested && validCas.includes(suggested.ca)) document.getElementById('sel-ca').value = suggested.ca;
 
   const ngayInput = document.getElementById('sel-ngay');
@@ -874,10 +903,18 @@ function updateCtxSummaryLine(){
 }
 
 function updateCaDropdownMobile(){
-  const pa = document.getElementById('sel-phuong-an').value;
+  const paSel = document.getElementById('sel-phuong-an');
+  const pa = paSel.value;
   const caSel = document.getElementById('sel-ca');
+  const cu = caSel.value;
   caSel.innerHTML = '';
-  (state.shiftPlans[pa] || []).forEach(c => { const o = document.createElement('option'); o.value = c.ca; o.textContent = c.label; caSel.appendChild(o); });
+  // T442: ngày có KH theo ca → ẩn Phương án, ô Ca gồm ca của mọi phương án có máy chạy.
+  const ngay = document.getElementById('sel-ngay').value;
+  const coKh = !!ngay && CaKH.ngayCoKh(ngay);
+  const pas = coKh ? [...new Set([pa].concat(CaKH.paTrongNgay(ngay)))].sort().reverse() : [pa];
+  paSel.style.display = coKh ? 'none' : '';
+  pas.forEach(p => (state.shiftPlans[p] || []).forEach(c => { const o = document.createElement('option'); o.value = c.ca; o.textContent = c.label + (pas.length > 1 ? ' · ' + p.replace('2 ca ', '') : ''); caSel.appendChild(o); }));
+  if (cu && [...caSel.options].some(o => o.value === cu)) caSel.value = cu;
 }
 
 function saveSelectionMobile(){
@@ -891,13 +928,15 @@ function saveSelectionMobile(){
 function attachStaticListeners(){
   document.getElementById('sel-phuong-an').addEventListener('change', () => { updateCaDropdownMobile(); onCtxChange(); });
   document.getElementById('sel-ca').addEventListener('change', onCtxChange);
-  document.getElementById('sel-ngay').addEventListener('change', onCtxChange);
+  document.getElementById('sel-ngay').addEventListener('change', async () => { await CaKH.tai(sb, document.getElementById('sel-ngay').value); updateCaDropdownMobile(); onCtxChange(); });   // T442
   document.getElementById('sel-truong-ca').addEventListener('change', () => { saveSelectionMobile(); updateCtxSummaryLine(); });
 }
 
 function onCtxChange(){
   state.ngay = document.getElementById('sel-ngay').value;
   state.ca = document.getElementById('sel-ca').value;
+  const paCa = CaKH.paCuaCa(state.ca);   // T442: ca thuộc phương án nào thì theo phương án đó
+  if (paCa) document.getElementById('sel-phuong-an').value = paCa;
   state.phuongAnCa = document.getElementById('sel-phuong-an').value;
   saveSelectionMobile();
   updateCtxSummaryLine();
@@ -1337,8 +1376,9 @@ async function submitPlanMobile(){
 
   showOverlay('Đang lưu...');
   try {
+    const tMay = caTheoMayMobile_(state.currentMaMay);   // T442: phương án ca theo KH của máy
     await rpcWrite('duc_upsert_plan', {
-      p_ngay: state.ngay, p_ca: state.ca, p_phuong_an_ca: state.phuongAnCa, p_ma_may: state.currentMaMay,
+      p_ngay: tMay.ngay, p_ca: tMay.ca, p_phuong_an_ca: tMay.pa, p_ma_may: state.currentMaMay,
       p_ma_sp: maSp, p_ten_sp: tenSp, p_so_khuon: soKhuonPl, p_kh_ca: khCa, p_kh_tuan: khTuan,
       p_nv_ca_ngay: nvNgay, p_nv_ca_dem: nvDem, p_user: state.user,
     });

@@ -1010,6 +1010,7 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script src="shared/xuat-pdf.js?v=T415"></script>
 <script src="shared/supabase-client.js?v=T413"></script>
+<script src="shared/ca-theo-kh.js?v=T442"></script>
 <script src="shared/ipqc-text.js?v=T418"></script>
 <script src="shared/khuon-nam-van-de.js?v=T418"></script>
 <script src="shared/su-co-anh.js?v=T418"></script>
@@ -1319,6 +1320,44 @@ function detectCurrentShift(preferredPhuongAn){
   return null;
 }
 
+/**
+ * T442: ngày/ca/phương án dùng khi GÁN KH MỚI cho 1 máy. Máy có phương án ca
+ * riêng theo KHSX (khsx-tuan, duc_khsx_pa_may) khác nhóm đang chọn ở đầu trang
+ * → lấy ca hiện tại của chính phương án máy đó (vd đầu trang "Ca ngày" 12h,
+ * máy 8h lúc 15h → "Ca 2"). Không có KH / cùng phương án → theo đầu trang.
+ */
+function caTheoMay_(maMay){
+  const hdr = { ngay: state.ngay, ca: state.ca, pa: state.phuongAnCa };
+  const p = CaKH.pa(state.ngay, maMay) || CaKH.pa(toDateInputValue(new Date()), maMay);
+  if (!p || p === state.phuongAnCa) return hdr;
+  const cur = CaKH.caHienTai(p,
+    (n, c) => !!(state.ketCaSet && state.ketCaSet.has(n + '|' + c)),
+    (n, c) => (state.rows || []).some(r => r.ngay === n && r.ca === c && r.ma_sp));
+  return cur ? { ngay: cur.ngay, ca: cur.ca, pa: p } : hdr;
+}
+
+/**
+ * T442: ngày có máy 8h lẫn máy 12h → nhóm ca nên hiện ở đầu trang = nhóm có ca
+ * đang chạy (chưa kết) KẾT THÚC SỚM NHẤT. null nếu chỉ 1 phương án / không có KH.
+ */
+function chonCaTheoKh_(){
+  const homNay = toDateInputValue(new Date()), homQua = toDateInputValue(new Date(Date.now() - 864e5));
+  const pas = [...new Set(CaKH.paTrongNgay(homNay).concat(CaKH.paTrongNgay(homQua)))];
+  if (pas.length < 2) return null;
+  const daKet = (n, c) => !!(state.ketCaSet && state.ketCaSet.has(n + '|' + c));
+  const conMo = (n, c) => (state.rows || []).some(r => r.ngay === n && r.ca === c && r.ma_sp);
+  let best = null;
+  pas.forEach(p => {
+    const cur = CaKH.caHienTai(p, daKet, conMo);
+    if (!cur || daKet(cur.ngay, cur.ca)) return;
+    if (!CaKH.paTrongNgay(cur.ngay).includes(p)) return;          // ngày đó không máy nào chạy phương án này
+    if (cur.ngoaiGio && !conMo(cur.ngay, cur.ca)) return;         // 8h ngoài giờ: chỉ khi còn máy chưa kết ca
+    const end = CaKH.ketThuc(cur.ngay, cur.ca);
+    if (!best || end < best.end) best = { ngay: cur.ngay, ca: cur.ca, pa: p, end };
+  });
+  return best;
+}
+
 /** Giờ kết thúc theo lịch của 1 ca (Date), null nếu không xác định. */
 function shiftScheduledEnd(ngayStr, ca, phuongAnCa){
   const plan = CONFIG.SHIFT_PLANS[phuongAnCa] && CONFIG.SHIFT_PLANS[phuongAnCa][ca];
@@ -1452,7 +1491,23 @@ async function bootstrap(){
   try { savedPhuongAn = localStorage.getItem(LS_KEYS.PHUONG_AN_CA); } catch (e) {}
   const phuongAnBootstrap = savedPhuongAn || '2 ca 12h';
   const ketCaDs = taiKetCaGanDay();   // T415
-  const suggestedReq = ketCaDs.then(ds => adjustSuggestedForOpenShift(detectCurrentShift(phuongAnBootstrap), phuongAnBootstrap, ds));
+  // T442: phương án ca lấy theo KH từng máy (khsx-tuan) — có KH thì gợi ý nhóm ca
+  // (8h / 12h) có ca hiện tại KẾT THÚC SỚM NHẤT (để kết ca lần lượt từng nhóm).
+  const caKhReq = CaKH.tai(sb);
+  const suggestedReq = Promise.all([ketCaDs, caKhReq]).then(async ([ds]) => {
+    const homNay = toDateInputValue(new Date()), homQua = toDateInputValue(new Date(Date.now() - 864e5));
+    const pas = [...new Set(CaKH.paTrongNgay(homNay).concat(CaKH.paTrongNgay(homQua)))];
+    if (!pas.length) return adjustSuggestedForOpenShift(detectCurrentShift(phuongAnBootstrap), phuongAnBootstrap, ds);
+    let best = null;
+    for (const p of pas) {
+      const g = await adjustSuggestedForOpenShift(detectCurrentShift(p), p, ds);
+      if (!g || !CaKH.paTrongNgay(toDateInputValue(g.ngay)).includes(p)) continue;
+      const end = shiftScheduledEnd(toDateInputValue(g.ngay), g.ca, p);
+      if (!best || (end && end < best.end)) best = { g, end };
+    }
+    state.paTuKh = !!best;
+    return best ? best.g : adjustSuggestedForOpenShift(detectCurrentShift(phuongAnBootstrap), phuongAnBootstrap, ds);
+  });
   try {
     await Promise.all([initAuthStatus(), loadMasterData()]);
   } catch (e) { hideOverlay(); return onError(e); }
@@ -1569,14 +1624,16 @@ function populateHeader(suggested){
     paSel.appendChild(opt);
   });
   const savedPhuongAnValid = saved.phuong_an_ca && state.shiftPlans[saved.phuong_an_ca];
-  paSel.value = savedPhuongAnValid ? saved.phuong_an_ca : (suggested ? suggested.phuongAnCa : '2 ca 12h');
+  paSel.value = (state.paTuKh && suggested) ? suggested.phuongAnCa   // T442
+    : savedPhuongAnValid ? saved.phuong_an_ca : (suggested ? suggested.phuongAnCa : '2 ca 12h');
 
+  document.getElementById('sel-ngay').value = toDateInputValue(suggested ? suggested.ngay : new Date());   // T442: trước updateCaDropdown
   updateCaDropdown();
   const validCas = (state.shiftPlans[paSel.value] || []).map(c => c.ca);
   // Chỉ khôi phục "ca" đã lưu nếu lưu TRONG NGÀY HÔM NAY — nếu không, ca lưu
   // từ hôm trước (vd để "Ca đêm" tối qua) sẽ đè lên ca đúng theo đồng hồ và
   // khiến kế hoạch thêm mới bị gắn nhầm ca (xem migration D46).
-  const savedCaFresh = saved.ca && saved.saved_at &&
+  const savedCaFresh = !state.paTuKh && saved.ca && saved.saved_at &&
     new Date(saved.saved_at).toDateString() === new Date().toDateString();
   if (savedCaFresh && validCas.includes(saved.ca)) {
     document.getElementById('sel-ca').value = saved.ca;
@@ -1607,12 +1664,21 @@ function populateHeader(suggested){
 function updateCaDropdown(){
   const pa = document.getElementById('sel-phuong-an').value;
   const caSel = document.getElementById('sel-ca');
+  const cu = caSel.value;
   caSel.innerHTML = '';
-  (state.shiftPlans[pa] || []).forEach(c => {
+  // T442: ngày đã lập KH theo ca → ẩn ô Phương án, ô Ca liệt kê ca của mọi phương
+  // án có máy chạy (tên ca 8h/12h khác nhau nên chọn ca là biết phương án).
+  const ngay = document.getElementById('sel-ngay').value;
+  const coKh = !!ngay && CaKH.ngayCoKh(ngay);
+  const pas = coKh ? [...new Set([pa].concat(CaKH.paTrongNgay(ngay)))].sort().reverse() : [pa];
+  const paGroup = document.getElementById('sel-phuong-an').closest('.header-group');
+  if (paGroup) paGroup.style.display = coKh ? 'none' : '';
+  pas.forEach(p => (state.shiftPlans[p] || []).forEach(c => {
     const opt = document.createElement('option');
-    opt.value = c.ca; opt.textContent = c.label;
+    opt.value = c.ca; opt.textContent = c.label + (pas.length > 1 ? ' · ' + p.replace('2 ca ', '') : '');
     caSel.appendChild(opt);
-  });
+  }));
+  if (cu && [...caSel.options].some(o => o.value === cu)) caSel.value = cu;
 }
 
 function populateDatalists(){
@@ -1702,7 +1768,10 @@ function attachEventListeners(){
     updateCaDropdown(); onShiftContextChange(); saveSelection();
   });
   document.getElementById('sel-ca').addEventListener('change', () => { onShiftContextChange(); saveSelection(); });
-  document.getElementById('sel-ngay').addEventListener('change', onShiftContextChange);
+  document.getElementById('sel-ngay').addEventListener('change', async () => {   // T442: tải KH theo ca quanh ngày mới
+    await CaKH.tai(sb, document.getElementById('sel-ngay').value);
+    updateCaDropdown(); onShiftContextChange();
+  });
   document.getElementById('sel-truong-ca').addEventListener('change', () => {
     state.truongCa = document.getElementById('sel-truong-ca').value;
     saveSelection();
@@ -1755,6 +1824,9 @@ function attachEventListeners(){
 function onShiftContextChange(){
   state.ngay = document.getElementById('sel-ngay').value;
   state.ca = document.getElementById('sel-ca').value;
+  // T442: ca thuộc phương án nào thì phương án theo ca đó (ô Phương án ẩn khi có KH).
+  const paCa = CaKH.paCuaCa(state.ca);
+  if (paCa && paCa !== document.getElementById('sel-phuong-an').value) document.getElementById('sel-phuong-an').value = paCa;
   state.phuongAnCa = document.getElementById('sel-phuong-an').value;
   loadShiftState(true);
   loadWeeklyPlanSuggestions();
@@ -1911,6 +1983,19 @@ async function computeCarryOverKhCaSuggestions_(rows, nextNgayStr, nextCaStr, ph
       const remaining = Math.max(0, khNgay - daChiemChoTrongNgay_(nextDayByMachine[r.ma_may] || [], r.ma_sp));
       result[r.ma_may] = buildKhsxSuggestion_({ ma_sp: r.ma_sp, kh_ngay_may: khNgayMay[r.ma_may], so_ca_may: soCaMay[r.ma_may] }, remaining, phuongAnCa, nextCaStr);
     });
+    // T442: máy đã lập KH theo ca cho ngày của ca kế tiếp → lấy đúng KH ca đó.
+    // Ca sau không có mã / KH mã khác / máy đổi phương án ca → mặc định KHÔNG tiếp tục
+    // (ca sau nạp KH mới theo KH theo ca).
+    await CaKH.tai(sb, nextNgayStr);
+    rows.forEach(r => {
+      if (!CaKH.coKh(nextNgayStr, r.ma_may)) return;
+      const p = CaKH.pa(nextNgayStr, r.ma_may) || '2 ca 12h';
+      if (p !== phuongAnCa) { result[r.ma_may] = { kh_ca: 0, ca_nghi: true, ly_do: 'ngày sau máy chạy ' + p }; return; }
+      const L = CaKH.dong(nextNgayStr, r.ma_may, CaKH.caSo(nextCaStr));
+      const e = L.find(x => x.ma_sp === r.ma_sp);
+      if (e) result[r.ma_may] = { kh_ca: e.so_luong, ca_nghi: false };
+      else result[r.ma_may] = { kh_ca: 0, ca_nghi: true, ly_do: L.length ? 'ca sau KH mã ' + L[0].ma_sp : 'ca sau máy nghỉ' };
+    });
   } catch (e) {
     console.error('computeCarryOverKhCaSuggestions_ lỗi:', e);
   }
@@ -2004,6 +2089,30 @@ async function loadWeeklyPlanSuggestions(){
       }
     });
 
+    // T442: máy đã lập KH theo ca → KH ca = đúng số đã lập cho ca của máy (theo
+    // phương án của máy), mã theo thứ tự trong ca; ca không có mã = ca nghỉ.
+    await CaKH.tai(sb, ngayForThisCall);
+    const mayKh = new Set(Object.keys(byMachine).concat((khsxRes.data || []).map(r => r.ma_may)));
+    [...mayKh].forEach(m => {
+      if (!CaKH.coKh(ngayForThisCall, m)) return;
+      const t = caTheoMay_(m);
+      const ngayM = t.ngay === state.ngay ? ngayForThisCall : t.ngay;
+      const L = CaKH.dong(ngayM, m, CaKH.caSo(t.ca));
+      const caNgay = CaKH.dong(ngayM, m, 1).concat(CaKH.dong(ngayM, m, 2));
+      const khTuan = sp => { const r = (khsxRes.data || []).find(x => x.ma_may === m && x.ma_sp === sp); return r ? r.kh_tuan : 0; };
+      const khNgay = sp => caNgay.filter(x => x.ma_sp === sp).reduce((a, x) => a + x.so_luong, 0);
+      const soCa = new Set(caNgay.map(x => x.ca_so)).size;
+      const mk = (e, khCa, caNghi) => ({
+        conflict: false, ma_sp: e.ma_sp, ten_sp: state.productMap[e.ma_sp] || '', so_khuon: e.so_khuon || '',
+        kh_ngay: khNgay(e.ma_sp), kh_tuan: khTuan(e.ma_sp), kh_ca: khCa, so_ca_may: soCa, ca_nghi: caNghi,
+        ngay_kh: ngayM, ca_kh: t.ca, pa_kh: t.pa, theo_ca: true,
+      });
+      if (!L.length) { if (caNgay.length) suggestions[m] = mk(caNgay[0], 0, true); else delete suggestions[m]; return; }
+      const daChay = (todayByMachine[m] || []).filter(r => r.ca === t.ca);
+      const e = L.find(x => daChay.filter(r => r.ma_sp === x.ma_sp).reduce((a, r) => a + (Number(r.tt_ca) || 0), 0) < x.so_luong) || L[0];
+      suggestions[m] = mk(e, e.so_luong, false);
+    });
+
     if (ngayForThisCall !== state.ngay) return;   // ngày đã đổi trong lúc chờ — bỏ kết quả cũ
     state.weeklyPlanSuggestions = suggestions;
     state.weeklyPlanSuggestionsForNgay = ngayForThisCall;
@@ -2090,6 +2199,7 @@ async function fetchShiftState(){
   applyMoldList(qMolds.data || []);
 
   const ketCaSet = new Set((baoCaoRes.data || []).map(r => r.ngay + '|' + r.ca));
+  state.ketCaSet = ketCaSet;   // T442: caTheoMay_
   const latestByMachine = {};
   (liteRes.data || []).forEach(r => {
     if (!r.ma_may) return;
@@ -2226,14 +2336,21 @@ async function fetchShiftState(){
   //    hết giờ) — quét TOÀN BỘ liteRes chứ không chỉ dòng "mới nhất mỗi máy"
   //    để bắt được cả ca cũ bị bỏ quên khi đã có ca mới hơn đè lên.
   const warnings = { lechPhuongAn: [], chuaKetCa: [] };
+  // T442: máy có KH theo ca (phương án riêng) → chỉ cảnh báo khi khác phương án KH của máy;
+  // máy chưa có KH theo ca → so với đa số như cũ.
+  const coPaKh = t => CaKH.pa(t.ngay, t.ma_may);
+  activeTriples.forEach(t => {
+    const p = coPaKh(t);
+    if (p && t.phuong_an_ca && t.phuong_an_ca !== p) warnings.lechPhuongAn.push({ ma_may: t.ma_may, phuong_an_ca: t.phuong_an_ca, phuong_an_kh: p });
+  });
+  const khongKh = activeTriples.filter(t => !coPaKh(t));
   const paCounts = {};
-  activeTriples.forEach(t => { if (t.phuong_an_ca) paCounts[t.phuong_an_ca] = (paCounts[t.phuong_an_ca] || 0) + 1; });
+  khongKh.forEach(t => { if (t.phuong_an_ca) paCounts[t.phuong_an_ca] = (paCounts[t.phuong_an_ca] || 0) + 1; });
   const paKeys = Object.keys(paCounts);
   if (paKeys.length > 1) {
     const majorityPa = paKeys.sort((a, b) => paCounts[b] - paCounts[a])[0];
-    warnings.lechPhuongAn = activeTriples
-      .filter(t => t.phuong_an_ca && t.phuong_an_ca !== majorityPa)
-      .map(t => ({ ma_may: t.ma_may, phuong_an_ca: t.phuong_an_ca, phuong_an_da_so: majorityPa }));
+    khongKh.filter(t => t.phuong_an_ca && t.phuong_an_ca !== majorityPa)
+      .forEach(t => warnings.lechPhuongAn.push({ ma_may: t.ma_may, phuong_an_ca: t.phuong_an_ca, phuong_an_da_so: majorityPa }));
   }
 
   const KET_CA_GRACE_MS = 60 * 60000;
@@ -3100,9 +3217,9 @@ function renderOpsWarnings(){
   const w = state.warnings || { lechPhuongAn: [], chuaKetCa: [] };
   const lines = [];
   if (w.lechPhuongAn.length) {
-    const list = w.lechPhuongAn.map(x => x.ma_may + ' (' + x.phuong_an_ca + ')').join(', ');
-    lines.push('Lệch phương án ca: ' + list + ' — khác với đa số máy đang dùng "' + w.lechPhuongAn[0].phuong_an_da_so +
-      '". Đổi lại ở ô "Phương án" trên header cho khớp để tránh mất dấu sự cố khi máy tự chuyển ca giữa ngày.');
+    const list = w.lechPhuongAn.map(x => x.ma_may + ' (' + x.phuong_an_ca + (x.phuong_an_kh ? ', KH: ' + x.phuong_an_kh : '') + ')').join(', ');
+    lines.push('Lệch phương án ca: ' + list + ' — khác phương án ca trong KHSX tuần' +
+      (w.lechPhuongAn.some(x => x.phuong_an_da_so) ? ' / đa số máy' : '') + '. Kiểm tra lại để tránh mất dấu sự cố khi máy chuyển ca.');
   }
   if (w.chuaKetCa.length) {
     const list = w.chuaKetCa.map(x => x.ma_may + ' — ' + x.ca + ' ' + fmtDate(new Date(x.ngay + 'T00:00:00'))).join(', ');
@@ -3459,8 +3576,9 @@ async function openKhsxBatchModal(){
       row.dataset.khuon = khuonOf(opts[0]);
       if (row.dataset.khuon && !opts[0].so_khuon) daChon.add(row.dataset.khuon);
       // T134: ca này là ca nghỉ của máy theo số ca khai báo → mặc định không nạp.
-      const caNghi = caNghiTheoSoCa_(opts[0].so_ca_may, state.phuongAnCa, state.ca);
-      const subText = o => (caNghi ? '⏸ Máy ' + (o.so_ca_may ? 'chạy ' + o.so_ca_may + ' ca' : 'nghỉ') + ' theo KHSX tuần — ca này nghỉ · ' : '') +
+      const caNghi = opts[0].theo_ca ? opts[0].ca_nghi : caNghiTheoSoCa_(opts[0].so_ca_may, state.phuongAnCa, state.ca);   // T442
+      const subText = o => (o.ca_kh && o.ca_kh !== state.ca ? '🕐 ' + o.ca_kh + ' (' + o.pa_kh + ') · ' : '') +
+        (caNghi ? '⏸ ' + (o.theo_ca ? 'KH theo ca: ca này máy nghỉ' : 'Máy ' + (o.so_ca_may ? 'chạy ' + o.so_ca_may + ' ca' : 'nghỉ') + ' theo KHSX tuần — ca này nghỉ') + ' · ' : '') +
         (o.ten_sp || '') + (o.so_khuon ? ' · Khuôn ' + o.so_khuon
           : khuonOf(o) ? ' · Khuôn ' + khuonOf(o) + ' (ưu tiên ' + moldUuTien(khuonOf(o)) + ')' : '') +
         (moldNgungSx(o.so_khuon) ? ' · ⛔ khuôn ' + moldNgungSx(o.so_khuon) + ' — không nạp được, đổi tình trạng ở Quản lý khuôn' : '');
@@ -3531,8 +3649,9 @@ async function submitKhsxBatch(){
   for (const it of items) {
     if (it.boQua) continue;
     try {
+      const t = it.sug.ca_kh ? { ngay: it.sug.ngay_kh, ca: it.sug.ca_kh, pa: it.sug.pa_kh } : caTheoMay_(it.maMay);   // T442
       await rpcWrite('duc_upsert_plan', {
-        p_ngay: state.ngay, p_ca: state.ca, p_phuong_an_ca: state.phuongAnCa,
+        p_ngay: t.ngay, p_ca: t.ca, p_phuong_an_ca: t.pa,
         p_ma_may: it.maMay, p_ma_sp: it.sug.ma_sp, p_ten_sp: it.sug.ten_sp || state.productMap[it.sug.ma_sp] || '',
         p_so_khuon: it.soKhuon, p_kh_ca: it.khCa, p_kh_tuan: Number(it.sug.kh_tuan) || 0,
         p_nv_ca_ngay: '', p_nv_ca_dem: '', p_user: state.user,
@@ -3636,14 +3755,15 @@ async function submitPlan(){
   // tạo nhầm dòng mới thay vì cập nhật, vì bảng chính nay độc lập header).
   // Chỉ dòng MỚI (chưa có idDong) mới dùng ngày/ca đang chọn ở header.
   const existingForSave = state.currentTarget.id_dong ? state.rows.find(r => r.id_dong === state.currentTarget.id_dong) : null;
-  const planNgay = existingForSave ? existingForSave.ngay : state.ngay;
-  const planCa = existingForSave ? existingForSave.ca : state.ca;
+  const tMay = caTheoMay_(state.currentTarget.ma_may);   // T442: phương án ca theo KH của máy
+  const planNgay = existingForSave ? existingForSave.ngay : tMay.ngay;
+  const planCa = existingForSave ? existingForSave.ca : tMay.ca;
   // Sửa dòng đã tồn tại: phuong_an_ca phải đi cùng đúng ca của CHÍNH dòng đó
   // (existingForSave.phuong_an_ca), không lấy theo header đang chọn — nếu
   // không sẽ sinh tổ hợp sai (vd ca="Ca 1" nhưng phuong_an_ca="2 ca 12h",
   // 2 giá trị không tương thích với nhau) khi header đã đổi phương án khác
   // trong lúc dòng này còn thuộc phương án cũ.
-  const planPhuongAnCa = existingForSave ? (existingForSave.phuong_an_ca || state.phuongAnCa) : state.phuongAnCa;
+  const planPhuongAnCa = existingForSave ? (existingForSave.phuong_an_ca || state.phuongAnCa) : tMay.pa;
 
   showOverlay('Đang lưu kế hoạch...');
   try {
@@ -3687,8 +3807,9 @@ async function submitPairedPlan(maSpA, khCaA, soKhuon){
       { ma_sp: maSpB, ten_sp: document.getElementById('mp-ten-sp-b').value, kh_ca: khCaB, kh_tuan: Number(document.getElementById('mp-kh-tuan-b').value) || 0 },
     ];
     if (maSpC) ds.push({ ma_sp: maSpC, ten_sp: document.getElementById('mp-ten-sp-c').value, kh_ca: khCaC, kh_tuan: Number(document.getElementById('mp-kh-tuan-c').value) || 0 });
+    const tMay = caTheoMay_(state.currentTarget.ma_may);   // T442
     const d = await rpcWrite('duc_assign_group_plan', {
-      p_ngay: state.ngay, p_ca: state.ca, p_phuong_an_ca: state.phuongAnCa,
+      p_ngay: tMay.ngay, p_ca: tMay.ca, p_phuong_an_ca: tMay.pa,
       p_ma_may: state.currentTarget.ma_may, p_so_khuon: soKhuon,
       p_nv_ca_ngay: nvNgay, p_nv_ca_dem: nvDem,
       p_ds: ds,
@@ -5144,7 +5265,7 @@ async function endShift(){
       // KHÔNG tiếp tục (vẫn tick lại được nếu máy chạy thêm ca).
       const caNghi = !!(suggested && suggested.ca_nghi) && !hasOpen;
       const suggestedBadge = caNghi
-        ? '<span style="display:block;font-size:11px;color:var(--warn-fg)" title="Số ca làm việc khai báo ở KHSX tuần">⏸ máy ' + (suggested.so_ca_may ? 'chạy ' + suggested.so_ca_may + ' ca' : 'nghỉ') + ' — ca sau nghỉ</span>'
+        ? '<span style="display:block;font-size:11px;color:var(--warn-fg)" title="Theo KHSX tuần">⏸ ' + (suggested.ly_do ? escapeHtml(suggested.ly_do) : 'máy ' + (suggested.so_ca_may ? 'chạy ' + suggested.so_ca_may + ' ca' : 'nghỉ') + ' — ca sau nghỉ') + '</span>'
         : suggested !== undefined
         ? '<span style="display:block;font-size:11px;color:var(--text-muted)">theo KHSX tuần</span>'
         : '<span style="display:block;font-size:11px;color:var(--text-muted)" title="Không có KHSX tuần khớp máy/mã cho ca kế tiếp — giữ tạm KH ca cũ, tự sửa nếu cần">⚠ giữ KH ca cũ</span>';
@@ -5175,6 +5296,17 @@ async function endShift(){
  */
 async function soSanhMayVoiKhsxTuan_(ngayStr, ca, phuongAnCa, mayChay){
   try {
+    // T442: ngày đã lập KH theo ca → máy có KH đúng ca này (cùng phương án), không cần số ca.
+    await CaKH.tai(sb, ngayStr);
+    if (CaKH.ngayCoKh(ngayStr)) {
+      const keHoach = new Set(CaKH.mayCoKhCa(ngayStr, ca));
+      const chay = new Set(mayChay);
+      return {
+        soKh: keHoach.size, soChay: chay.size,
+        thieu: [...keHoach].filter(m => !chay.has(m)).sort(naturalCompare),
+        thua: [...chay].filter(m => !keHoach.has(m)).sort(naturalCompare),
+      };
+    }
     const d = new Date(ngayStr + 'T00:00:00');
     const jsDay = d.getDay();
     const dayIdx = jsDay === 0 ? 6 : jsDay - 1;
@@ -5391,6 +5523,18 @@ async function submitEndShift(){
         state.ca = next.ca;
         saveSelection();
       }
+    }
+    // T442: ngày có cả máy 8h và 12h → chuyển đầu trang sang nhóm ca kết thúc sớm nhất còn lại.
+    if (state.ketCaSet) state.ketCaSet.add(snapshot.ngay + '|' + snapshot.ca);
+    const nhom = chonCaTheoKh_();
+    if (nhom) {
+      document.getElementById('sel-ngay').value = nhom.ngay;
+      document.getElementById('sel-phuong-an').value = nhom.pa;
+      updateCaDropdown();
+      document.getElementById('sel-ca').value = nhom.ca;
+      state.ngay = nhom.ngay; state.ca = nhom.ca; state.phuongAnCa = nhom.pa;
+      saveSelection();
+      showToast('→ Nhóm ' + nhom.pa + ': ' + nhom.ca);
     }
     loadShiftState(true);
   } catch (e) { onError(e); }
