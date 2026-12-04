@@ -295,6 +295,16 @@ const NcpFormEvidence = (() => {
     }).observe(container,{childList:true,subtree:true});
   }
 
+  async function saveRemoval(slot,folder,path) {
+    if (!slot.hasAttribute("data-ef-defer-remove")) return remove(path);
+    const receipt = async finish => {
+      const { data,error } = await sb.rpc("ncp_m_defect_removal",{p_issue:folder,p_path:path,p_finish:finish});
+      if (error) throw error;
+      return data;
+    };
+    if (await receipt(false)) await remove(path);
+    await receipt(true);
+  }
   async function stage(root,folder) {
     const completed = [];
     for (const slot of findSlots(root)) {
@@ -311,7 +321,7 @@ const NcpFormEvidence = (() => {
           item.uploaded = true;
         }
         if (item.replaces) {
-          await remove(item.replaces.path);
+          await saveRemoval(slot,folder,item.replaces.path);
           const info = state(slot);
           info.saved = info.saved.filter(file => file !== item.replaces);
           item.replaces = null;
@@ -319,7 +329,7 @@ const NcpFormEvidence = (() => {
         completed.push({ slot,item });
       }
       for (const path of info.deleted) {
-        await remove(path);
+        await saveRemoval(slot,folder,path);
         info.deleted.delete(path);
         info.saved = info.saved.filter(item => item.path !== path);
       }
