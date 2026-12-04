@@ -2,11 +2,28 @@
 (function () {
   const S = () => window.IpqcSpc;
   const esc = (s) => S().esc(s);
+  const signedText = (v) => String(v).trim().replace(/^−/, "-");
+  const decimalPattern = /^[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/;
   const number = (v) =>
-    /^[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(String(v).trim()) &&
-    Number.isFinite(Number(String(v).trim().replace(",", ".")))
-      ? Number(String(v).trim().replace(",", "."))
+    decimalPattern.test(v) && Number.isFinite(Number(v.replace(",", ".")))
+      ? Number(v.replace(",", "."))
       : null;
+  const cvtLabel = (column) => "CVT " + column.slot;
+
+  function signedBounds(m) {
+    const { add, compare, normalized } = window.IpqcGcStandard;
+    const lower = normalized(m.dung_sai_duoi);
+    const subtraction = lower == null ? null : lower.startsWith("-") ? lower.slice(1) : "-" + lower;
+    // Casting stores a lower tolerance as a magnitude, as in duc_submit_ipqc_cvt.
+    const lsl = normalized(m.lsl) ?? add(m.danh_nghia, subtraction);
+    const usl = normalized(m.usl) ?? add(m.danh_nghia, m.dung_sai_tren);
+    const guidance = [m.tieu_chuan, m.phuong_phap].join(" ");
+    return (lsl != null || usl != null) &&
+      ((lsl != null && compare(lsl, "0") <= 0) || (usl != null && compare(usl, "0") <= 0) ||
+        /(?:^|[^\p{L}])(?:lồi|lõm)(?=$|[^\p{L}])/iu.test(guidance))
+      ? { lsl, usl }
+      : null;
+  }
 
   async function mount(el, cp, opt) {
     const root = document.createElement("div");
@@ -32,8 +49,9 @@
     const items = Object.fromEntries(mucs.map((m) => [m.muc_no, { rows: [], dat: null }]));
     const numeric = mucs.filter((m) => m.kieu === "so");
     const specs = new Map(numeric.map((m) => [m.muc_no, S().specMuc(m)]));
+    const signedSpecs = new Map(numeric.map((m) => [m.muc_no, signedBounds(m)]));
     const inputByRow = new Map();
-    let columns = [{ code: "" }];
+    let columns = [{ slot: 1, code: "" }];
     let enabled = false;
     const previous = (data.lan || []).filter((l) => l.id_btk === btk.id);
     const cell = (no, col) => items[no].rows[col]?.value ?? "";
@@ -70,6 +88,7 @@
         const no = m.muc_no;
         const a = items[no];
         const sp = specs.get(no);
+        const signed = signedSpecs.get(no);
         const r = { m, sp, status: "Chưa kiểm", results: [] };
         if (m.kieu !== "so") {
           if (a.dat === null) return r;
@@ -85,31 +104,40 @@
         let itemNg = false;
         let incomplete = false;
         r.results = columns.map((column, i) => {
-          const rawValue = cell(no, i);
-          const code = column.code.trim();
+          const rawValue = signedText(cell(no, i));
+          const code = column.code.trim() || cvtLabel(column);
           const value = number(rawValue);
           const result = { code, value, dat: null, error: "" };
-          if (!rawValue.trim()) return result;
+          if (!rawValue || (signed && /^[+-]$/.test(rawValue))) return result;
 
           const key = code.toLocaleLowerCase("vi");
+          const { compare, normalized } = window.IpqcGcStandard;
+          const exact = signed && value !== null ? normalized(rawValue) : null;
           let error = "";
-          if (value === null) error = "Giá trị đo không hợp lệ";
+          if (value === null || (signed && exact === null)) error = "Giá trị đo không hợp lệ";
           else if (sp.lsl === null && sp.usl === null) error = "Tiêu chuẩn chưa có giới hạn đánh giá";
-          else if (!code || [...code].length > 80) error = "Nhập mã CVT hợp lệ";
+          else if ([...code].length > 80) error = "Nhập mã CVT hợp lệ";
           else if (seen.has(key)) error = "Trùng mã CVT " + code;
-          if (code) seen.add(key);
-          result.dat = sp.lsl === null && sp.usl === null ? null : S().datGiaTri(value, sp);
           if (error) {
             result.error = error;
             incomplete = true;
-            errors.push("Hạng mục " + (m.no_hien_thi ?? no) + " · CVT " + (i + 1) + " · " + error);
+            errors.push("Hạng mục " + (m.no_hien_thi ?? no) + " · " + cvtLabel(column) + " · " + error);
             return result;
           }
+          seen.add(key);
+          result.dat = signed
+            ? (signed.lsl == null || compare(exact, signed.lsl) >= 0) &&
+              (signed.usl == null || compare(exact, signed.usl) <= 0)
+            : S().datGiaTri(value, sp);
           valid++;
           cvt++;
           if (result.dat) ok++;
           else { ng++; itemNg = true; }
-          kq.push({ muc_no: no, mau: i + 1, ma_cvt: code, gia_tri: value });
+          // Keep decimal text when a JS number would lose precision or use scientific notation.
+          const stored = exact != null && (!decimalPattern.test(String(value)) || compare(exact, value) !== 0)
+            ? exact
+            : value;
+          kq.push({ muc_no: no, mau: column.slot, ma_cvt: code, gia_tri: stored });
           return result;
         });
         if (valid) {
@@ -147,10 +175,10 @@
       table.style.setProperty("--btk-count", columns.length);
       const headers = columns.map((column, i) => {
         if (!numeric.length) return '<th scope="col">Kết quả</th>';
-        const label = "CVT " + (i + 1);
+        const label = cvtLabel(column);
         return '<th scope="col" class="btk-cvt-head"><div class="btk-cvt-title"><span>' + label +
           '</span><button type="button" class="btk-remove" data-delete="' + i + '" aria-label="Xóa ' + label + '">×</button></div>' +
-          '<input type="text" maxlength="80" data-header="' + i + '" aria-label="Nhập mã ' + label +
+          '<input type="text" maxlength="80" data-header="' + i + '" aria-label="Mã ' + label + ' (tùy chọn)' +
           '" placeholder="Nhập mã CVT" value="' + esc(column.code) + '"></th>';
       }).join("");
       table.innerHTML = '<thead><tr><th scope="col">STT</th><th scope="col">Hạng mục kiểm tra</th>' +
@@ -160,10 +188,15 @@
           const no = m.muc_no;
           const label = m.no_hien_thi ?? no;
           const nominal = m.kieu === "so" ? [m.danh_nghia, m.don_vi].filter((v) => v != null && v !== "").join(" ") : m.tieu_chuan;
-          const results = m.kieu === "so" ? columns.map((_, i) => {
+          const results = m.kieu === "so" ? columns.map((column, i) => {
             const key = no + ":" + i;
-            const name = " hạng mục " + label + ", CVT " + (i + 1);
-            return '<td class="btk-reading">' +
+            const name = " hạng mục " + label + ", " + cvtLabel(column);
+            const direction = signedSpecs.get(no)
+              ? '<select class="btk-sign" data-sign="' + key + '" aria-label="Dấu đo' + esc(name) +
+                '"><option value="" disabled>Lồi / lõm</option><option value="+">Lồi (+)</option>' +
+                '<option value="-">Lõm (−)</option></select>'
+              : "";
+            return '<td class="btk-reading">' + direction +
               '<div class="btk-value"><input type="text" inputmode="decimal" data-v="' + key + '" value="' +
               esc(cell(no, i)) + '" autocomplete="off" aria-label="Giá trị đo' + esc(name) +
               '" aria-describedby="btk-result-' + key + '"><span id="btk-result-' + key + '" data-row-result></span></div></td>';
@@ -186,7 +219,7 @@
 
     function lock(value) {
       enabled = !!value;
-      root.querySelectorAll(".btk-grid-bar button:not([data-bv]),table input,table button").forEach((input) => {
+      root.querySelectorAll(".btk-grid-bar button:not([data-bv]),table input,table select,table button").forEach((input) => {
         input.disabled = !enabled;
       });
     }
@@ -201,7 +234,10 @@
           const v = r.results[i];
           node.textContent = v.dat === null ? (v.error ? "!" : "") : (v.dat ? "OK" : "NG");
           node.title = v.error;
-          node.closest("td").dataset.result = v.dat === null ? "" : (v.dat ? "ok" : "ng");
+          const td = node.closest("td");
+          td.dataset.result = v.dat === null ? "" : (v.dat ? "ok" : "ng");
+          const sign = td.querySelector("[data-sign]");
+          if (sign) sign.value = signedText(cell(r.m.muc_no, i)).match(/^[+-]/)?.[0] ?? "";
           node.parentElement.querySelector("input").setAttribute("aria-invalid", String(!!v.error));
         });
         const okButton = item.querySelector("[data-ok]");
@@ -228,12 +264,26 @@
       } else return;
       update();
     });
+    root.addEventListener("change", (e) => {
+      if (!enabled || !e.target.dataset.sign) return;
+      const [no, col] = e.target.dataset.sign.split(":");
+      const input = inputByRow.get(no).fields[col];
+      input.value = e.target.value + signedText(input.value).replace(/^[+-]/, "");
+      setCell(no, col, input.value);
+      update();
+      input.focus();
+      input.setSelectionRange(1, input.value.length);
+    });
     root.addEventListener("keydown", (e) => {
       if (!enabled || !e.target.dataset.v || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
       const [no, col] = e.target.dataset.v.split(":");
       const { index } = inputByRow.get(no);
       let next;
-      if (e.key === "Enter") {
+      if (e.key === "ArrowUp") {
+        next = e.target.closest("td").querySelector("[data-sign]");
+        if (!next) return;
+        e.preventDefault();
+      } else if (e.key === "Enter") {
         next = inputByRow.get(String(numeric[index + 1]?.muc_no))?.fields[col];
         e.preventDefault();
       } else if (e.key === "Tab") {
@@ -244,7 +294,7 @@
       if (next) {
         next.focus({ preventScroll: true });
         next.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-        next.select();
+        next.select?.();
       }
     });
     root.addEventListener("paste", (e) => {
@@ -260,7 +310,7 @@
         feedback.textContent = "Vùng dán vượt quá bảng. Thêm cột CVT hoặc chọn vùng nhỏ hơn.";
         return;
       }
-      if (grid.some((line) => line.some((v) => v.trim() && number(v) === null))) {
+      if (grid.some((line) => line.some((v) => v.trim() && number(signedText(v)) === null))) {
         feedback.textContent = "Có giá trị đo không hợp lệ. Dữ liệu dán chưa được áp dụng.";
         return;
       }
@@ -304,14 +354,14 @@
       if (!enabled) return;
       const { add, delete: remove, ok, ng } = b.dataset;
       if (add != null) {
-        columns.push({ code: "" });
+        columns.push({ slot: Math.max(...columns.map((column) => column.slot)) + 1, code: "" });
         paintGrid();
         table.querySelector('[data-header="' + (columns.length - 1) + '"]').focus();
       } else if (remove != null) {
         const count = numeric.filter((m) => cell(m.muc_no, remove).trim()).length;
         if (count > 1 && !window.confirm("Xóa cột CVT và " + count + " giá trị đo đang nhập?")) return;
         columns.splice(Number(remove), 1);
-        if (!columns.length) columns.push({ code: "" });
+        if (!columns.length) columns.push({ slot: 1, code: "" });
         numeric.forEach((m) => items[m.muc_no].rows.splice(Number(remove), 1));
         paintGrid();
         table.querySelector('[data-header="' + Math.min(Number(remove), columns.length - 1) + '"]').focus();
@@ -355,12 +405,14 @@
         // Bản nháp cũ có thể lưu nhiều mã trong cùng một cột. Tách theo mã thực tế,
         // ngay sau vị trí cũ, để mọi giá trị và mã vẫn chỉnh sửa được trên bảng mới.
         columns = [];
+        let nextSlot = Math.max(0, ...(savedColumns || []).map((column) => column.slot || 0)) + 1;
         for (let i = 0; i < count; i++) {
           const header = String(savedColumns?.[i]?.code ?? "");
           const groups = new Map();
           const addColumn = (code) => {
+            const slot = (groups.size === 0 && savedColumns?.[i]?.slot) || nextSlot++;
             groups.set(code.trim(), columns.length);
-            columns.push({ code });
+            columns.push({ slot, code });
           };
           if (header) addColumn(header);
           for (const m of numeric) {
