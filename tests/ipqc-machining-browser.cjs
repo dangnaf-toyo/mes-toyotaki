@@ -35,9 +35,9 @@ function fixture() {
   db.rpc = async (name,args) => {
     switch (name) {
       case "duc_ipqc_hang_doi": return {data:{}};
-      case "ipqc_gc_due": return {data:[{...gc,...(started?{started_at:session.started_at,session_id:session.id,cua_toi:true}:{})}]};
+      case "ipqc_gc_queue": return {data:[{...gc,...(started?{started_at:session.started_at,session_id:session.id,cua_toi:true}:{})}]};
       case "ipqc_gc_open_sessions": return {data:started?[session]:[]};
-      case "ipqc_gc_begin":
+      case "ipqc_gc_start":
         db.beginArgs = args; started = true; return {data:session.id};
       case "ipqc_gc_session_standard": return {data:{status:"ok",btk:standard,muc:[feature]}};
       case "ipqc_gc_finish": db.finished = args; started = false; return {data:"NG"};
@@ -79,10 +79,11 @@ function fixture() {
         file.endsWith(".css")?"text/css":"text/html"});
     });
     const page = await context.newPage(), errors = [];
+    page.on("dialog",d => d.accept());
     page.setDefaultTimeout(12000);
     page.on("pageerror", error => errors.push(error.message));
     await page.goto("https://mes.test/ipqc-gia-cong.html");
-    assert.match(await page.locator("#gcActive").getByRole("row").nth(1).textContent(),/MC01.*PART.*OP 2.*Quá hạn/);
+    assert.match(await page.locator("#gcActive .gc-card").first().textContent(),/MC01.*Quá hạn.*PART.*OP 2/);
     await page.getByRole("button",{name:"Bắt đầu kiểm"}).click();
     await page.locator("[data-result]").first().waitFor();
     assert.equal(await page.locator("#gcMachine").isDisabled(),true);
@@ -95,7 +96,11 @@ function fixture() {
     await page.locator("#gcAppearance").selectOption("NG");
     await page.getByLabel("Cào xước").check();
     await page.getByLabel("Sứt mẻ").check();
+    await page.locator("#gcVisualQty").fill("2");
     await page.locator("#gcNgPcs").fill("1");
+    await page.locator("#gcMachineCondition").selectOption("OK");
+    await page.locator("#gcInspectionNote").fill("Kiểm tra NG trong fixture.");
+    assert.equal(await page.locator("[data-decision=OK]").isDisabled(),true);
     await page.locator("#gcAlbum").setInputFiles({name:"proof.png",mimeType:"image/png",
       buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAAZmNSsAAAAASUVORK5CYII=","base64")});
     await page.locator("#gcFinishInspection").click();
@@ -103,6 +108,9 @@ function fixture() {
     const { p_id,p_data } = await page.evaluate(() => window.sb.finished);
     assert.equal(p_id,"GC-NEW");
     assert.equal(p_data.pcs_ng,1);
+    assert.equal(p_data.so_mau_ngoai_quan,2);
+    assert.equal(p_data.dieu_kien_may,"OK");
+    assert.equal(p_data.ket_luan,"NG");
     assert.deepEqual(p_data.defect_codes,["GC01","GC03"]);
     assert.deepEqual(p_data.measurement.kq,[
       {muc_no:1,mau:1,gia_tri:-0.3},{muc_no:1,mau:2,ma_cvt:"PIN-B",gia_tri:0.2},

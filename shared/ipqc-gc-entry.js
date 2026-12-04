@@ -170,6 +170,7 @@ const IpqcGcEntry = (() => {
     target.oninput = target.onchange = (event) => {
       if (event?.target?.matches("[data-cvt]")) {
         codes.set(Number(event.target.dataset.cvt), event.target.value);
+        update();
         return;
       }
       if (event?.target?.matches("[data-result]"))
@@ -245,6 +246,17 @@ const IpqcGcEntry = (() => {
             };
           }),
         );
+      },
+      draft() {
+        return { counts:[...counts], codes:[...codes], values:[...values] };
+      },
+      restoreDraft(saved) {
+        for (const [no,n] of saved.counts || []) {
+          if (counts.has(no) && Number.isInteger(n) && n >= counts.get(no) && n <= 100) counts.set(no,n);
+        }
+        for (const [sample,value] of saved.codes || []) codes.set(sample,String(value).slice(0,80));
+        for (const [field,value] of saved.values || []) values.set(field,String(value));
+        render();
       },
       sampleCounts() {
         return Object.fromEntries(counts);
