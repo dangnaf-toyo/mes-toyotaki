@@ -312,6 +312,7 @@ header{background:var(--bg-header);color:#F1F5F9;border-radius:8px;padding:6px 1
     <span class="header-label" id="lblTram">Trạm/tổ</span>
     <select id="tram" class="header-select" aria-label="Trạm/tổ"><option value="">-- Không gắn trạm --</option></select>
   </div>
+  <button type="button" class="btn-ghost" id="btnVe" hidden onclick="history.length > 1 ? history.back() : (location.href = 'duc-dashboard.html')">← Quay lại</button>
   <button type="button" class="btn-ghost" id="btnReload" title="Tải lại dữ liệu">↻ Tải lại</button>
   <div class="header-clock">
     <div class="date" id="hdrDate">—</div>
@@ -394,7 +395,13 @@ header{background:var(--bg-header);color:#F1F5F9;border-radius:8px;padding:6px 1
 
   <!-- Chế độ Kanban Đúc Kẽm -->
   <div class="ws-grid" id="mainGridKanban" style="display:none">
-    <div class="card">
+    <div class="card" id="cardThungLe" style="display:none">
+      <h3>Thùng lẻ</h3>
+      <label class="fld" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="chkThungLe" style="width:20px;height:20px"><span>Thùng này không đủ số</span></label>
+      <label class="fld"><span>SL thật của thùng</span><input type="number" id="slThungLe" min="1" step="1" placeholder="pcs" disabled></label>
+      <div class="hint">Bật trước khi quét. Quét xong tự tắt.</div>
+    </div>
+    <div class="card" id="cardNgKanban">
       <h3>Ghi nhận NG</h3>
       <label class="fld"><span>Chủng loại NG (mã SP đang chọn)</span><select id="ngKanbanLoai"></select></label>
       <input type="text" class="ng-khac-k" id="ngKanbanKhac" placeholder="Ghi rõ loại NG khác…" style="display:none;margin-top:8px">
@@ -406,9 +413,9 @@ header{background:var(--bg-header);color:#F1F5F9;border-radius:8px;padding:6px 1
     <div class="card">
       <h3>Cách làm</h3>
       <div class="howto" style="margin-top:0">
-        <div><span class="n">1</span><span>Chọn <b>Mã SP</b> và <b>Máy đúc</b> trên thanh tiêu đề (đổi máy nếu tem chỉ thị in sai máy).</span></div>
-        <div><span class="n">2</span><span>Quét QR <b>tem chỉ thị Kanban</b> vào ô quét để ghi nhận thùng.</span></div>
-        <div><span class="n">3</span><span>Hàng NG nhập ở ô "Ghi nhận NG" bên cạnh.</span></div>
+        <div><span class="n">1</span><span id="howtoKanbanMay">Chọn <b>Mã SP</b> và <b>Máy đúc</b> trên thanh tiêu đề (đổi máy nếu tem chỉ thị in sai máy).</span></div>
+        <div><span class="n">2</span><span id="howtoKanbanQuet">Quét QR <b>tem chỉ thị Kanban</b> vào ô quét để ghi nhận thùng.</span></div>
+        <div><span class="n">3</span><span id="howtoKanbanNg">Hàng NG nhập ở ô "Ghi nhận NG" bên cạnh.</span></div>
       </div>
     </div>
   </div>
@@ -482,7 +489,9 @@ function beep(okTone){
 // chuyển hẳn màn hình sang chế độ Kanban (xem isKanban()/applyMode()).
 const CONG_DOAN_KANBAN = "Đúc Kẽm";
 // T147: Bavia đã chuyển sang bavia-dashboard.html (quét tem thùng ngay ở Line) — bỏ khỏi danh sách.
-const CONG_DOAN_LIST = ["Đánh bóng Kẽm", "OQC", CONG_DOAN_KANBAN];
+// T438: "Cắt gate" — máy cắt gate 8001/8002 cũng chạy tem in trước (Kanban): đầy thùng quét tem.
+const CONG_DOAN_CAT_GATE = "Cắt gate";
+const CONG_DOAN_LIST = ["Đánh bóng Kẽm", "OQC", CONG_DOAN_KANBAN, CONG_DOAN_CAT_GATE];
 function slThungTp(maSp, congDoan){
   const p = productMap[maSp];
   return (p && p.sl_thung_cong_doan && Number(p.sl_thung_cong_doan[congDoan])) || 0;
@@ -494,10 +503,19 @@ function slThungCanGate(congDoan){
   if (congDoan === 'Bavia') return 0;
   return slThungTp(document.getElementById('spDangSx').value, congDoan);
 }
-function isKanban(){ return document.getElementById('congDoan').value === CONG_DOAN_KANBAN; }
+function isKanban(){ const v = document.getElementById('congDoan').value; return v === CONG_DOAN_KANBAN || v === CONG_DOAN_CAT_GATE; }
+function isCatGate(){ return document.getElementById('congDoan').value === CONG_DOAN_CAT_GATE; }
 // Kẽm chỉ đúc trên đúng 2 máy này (T53) — dùng chung ô "Trạm/tổ" (đổi thành
 // "Máy đúc" ở chế độ Kanban) để chọn, KHÔNG dùng ô "Đổi máy đúc" riêng nữa.
 const KEM_MACHINES = ["Kẽm 190T", "Kẽm 160T"];
+// T438: máy cắt gate nạp từ danh mục (master_machines, tên "Cắt gate …"); mặc định 8001/8002.
+let CAT_GATE_MACHINES = ["Cắt gate 8001", "Cắt gate 8002"];
+async function napMayCatGate(){
+  const { data } = await sb.from('master_machines').select('ma_may').ilike('ma_may', 'Cắt gate%').order('ma_may');
+  if (data && data.length) CAT_GATE_MACHINES = data.map(r => r.ma_may);
+}
+function kanbanMachines(){ return isCatGate() ? CAT_GATE_MACHINES : KEM_MACHINES; }
+const URL_THAM_SO = new URLSearchParams(location.search);
 
 // T265: chủng loại NG (Đánh bóng Kẽm, Đúc Kẽm) lấy từ danh mục lỗi chung (shared/loi-chung.js).
 // "Z99 Khác" cho gõ tay → lưu "Z99 Khác: <nội dung>".
@@ -525,8 +543,10 @@ async function boot(){
   document.getElementById('mainUI').style.display = 'flex';
   myIdentity = (await MesAuth.getCurrentUserIdentity()) || 'Không rõ';
   document.getElementById('congDoan').innerHTML = CONG_DOAN_LIST.map(cd => '<option value="'+cd+'">'+cd+'</option>').join('');
-  await LoiChung.nap();
+  await Promise.all([LoiChung.nap(), napMayCatGate()]);
   document.getElementById('ngKanbanLoai').innerHTML = ngOptionsHtml();
+  // T438: mở từ nút "Quét thùng" ở Bảng điều khiển Đúc / Nhập liệu di động (?ve=1) → hiện nút quay lại.
+  if (URL_THAM_SO.get('ve')) document.getElementById('btnVe').hidden = false;
   // Cho phép mở thẳng vào chế độ Kanban qua link (?cd=Đúc+Kẽm) — dùng khi
   // redirect từ ghi-nhan-kanban.html cũ (T52).
   const cdParam = new URLSearchParams(location.search).get('cd');
@@ -536,6 +556,14 @@ async function boot(){
   // T252: nạp danh sách nguồn SAU khi đã có mã SP đang SX (lọc theo mã)
   const tasks = [loadNguoiKiem(), loadSpDangSx().then(() => { if (!isKanban()) return loadNguonList(); }), loadKpi()];
   await Promise.all(tasks);
+  // T438: chọn sẵn mã SP + máy theo link (?sp=…&may=…).
+  const spParam = URL_THAM_SO.get('sp'), mayParam = URL_THAM_SO.get('may');
+  if (spParam && productMap[spParam]) {
+    document.getElementById('spDangSx').value = spParam;
+    loadTonKho(spParam); updateWsSub();
+  }
+  if (mayParam && isKanban() && kanbanMachines().includes(mayParam)) document.getElementById('tram').value = mayParam;
+  else if (spParam && isKanban()) suggestMayKem(spParam);
   wire();
 }
 
@@ -548,21 +576,35 @@ function applyMode(){
   document.getElementById('mainGridTP').style.display = kb ? 'none' : '';
   document.getElementById('mainGridKanban').style.display = kb ? '' : 'none';
   document.getElementById('lblNguoiKiem').textContent = kb ? 'Người thao tác' : 'Người kiểm tra';
-  document.getElementById('lblTram').textContent = kb ? 'Máy đúc' : 'Trạm/tổ';
+  const cg = isCatGate();
+  document.getElementById('lblTram').textContent = kb ? (cg ? 'Máy' : 'Máy đúc') : 'Trạm/tổ';
   const cd = document.getElementById('congDoan').value;
-  document.getElementById('hdrTitle').textContent = kb ? 'Ghi nhận thùng Kanban' : 'Ghi nhận thùng thành phẩm';
+  document.getElementById('hdrTitle').textContent = kb ? (cg ? 'Ghi nhận thùng cắt gate' : 'Ghi nhận thùng Kanban') : 'Ghi nhận thùng thành phẩm';
+  // T438: cắt gate không ghi NG ở đây; có ô "Thùng lẻ" thay vào.
+  document.getElementById('cardNgKanban').style.display = cg ? 'none' : '';
+  document.getElementById('cardThungLe').style.display = cg ? '' : 'none';
+  document.getElementById('howtoKanbanMay').innerHTML = cg
+    ? 'Chọn <b>Mã SP</b> và <b>Máy</b> (8001/8002) trên thanh tiêu đề.'
+    : 'Chọn <b>Mã SP</b> và <b>Máy đúc</b> trên thanh tiêu đề (đổi máy nếu tem chỉ thị in sai máy).';
+  document.getElementById('howtoKanbanNg').innerHTML = cg
+    ? 'Thùng thiếu: bật <b>Thùng lẻ</b>, nhập số thật rồi quét.'
+    : 'Hàng NG nhập ở ô "Ghi nhận NG" bên cạnh.';
   document.getElementById('wsTitle').textContent = cd;
-  document.getElementById('wsChip').innerHTML = kb ? '<span class="chip flow">Kanban · tem chỉ thị</span>' : '<span class="chip flow">Tem Đúc → tem thành phẩm</span>';
-  document.getElementById('scan').placeholder = kb ? 'Quét QR tem chỉ thị Kanban…' : 'Quét QR tem Đúc hoặc tem thành phẩm…';
+  document.getElementById('wsChip').innerHTML = kb ? '<span class="chip flow">' + (cg ? 'Tem in trước' : 'Kanban · tem chỉ thị') + '</span>' : '<span class="chip flow">Tem Đúc → tem thành phẩm</span>';
+  document.getElementById('scan').placeholder = kb ? (cg ? 'Quét tem thùng…' : 'Quét QR tem chỉ thị Kanban…') : 'Quét QR tem Đúc hoặc tem thành phẩm…';
+  document.getElementById('howtoKanbanQuet').innerHTML = cg ? 'Đầy thùng: bấm 📷 quét <b>tem dán trên thùng</b>.' : 'Quét QR <b>tem chỉ thị Kanban</b> vào ô quét để ghi nhận thùng.';
+  // T438: cắt gate không khai NG ở màn này → ẩn 2 ô NG.
+  document.querySelectorAll('#kpiRowTP .kpi.ng').forEach(el => { el.style.display = cg ? 'none' : ''; });
   document.getElementById('scanHint').innerHTML = kb
-    ? 'Quét <b>tem chỉ thị Kanban</b> để ghi nhận thùng. Máy đúc lấy từ ô "Máy đúc" trên thanh tiêu đề.'
+    ? (cg ? 'Đầy thùng: quét <b>tem dán trên thùng</b> để ghi nhận. Máy lấy từ ô "Máy" trên thanh tiêu đề.'
+          : 'Quét <b>tem chỉ thị Kanban</b> để ghi nhận thùng. Máy đúc lấy từ ô "Máy đúc" trên thanh tiêu đề.')
     : 'Cùng 1 ô quét: <b>tem thùng Đúc</b> = khai báo nguồn (bước 1), <b>tem thành phẩm</b> (mã TP…) = ghi nhận thùng (bước 2). Đầu đọc QR rời hoặc nút 📷 đều được.';
   updateWsSub();
-  if (kb) loadMayKemOptions();
+  if (kb) loadMayKanbanOptions();
   else loadTrams();
   if (window.MesNav) MesNav.setTitle(
-    kb ? 'Ghi nhận thùng (Kanban) — Đúc Kẽm' : 'Ghi nhận thùng thành phẩm',
-    kb ? 'Quét QR tem chỉ thị — máy chạy theo tem in trước' : 'Quét QR tem thành phẩm in trước — tự trừ nguồn từ tem Đúc, truy xuất nguồn gốc'
+    kb ? (cg ? 'Ghi nhận thùng — Cắt gate' : 'Ghi nhận thùng (Kanban) — Đúc Kẽm') : 'Ghi nhận thùng thành phẩm',
+    kb ? (cg ? 'Đầy thùng quét tem — cộng sản lượng máy cắt gate' : 'Quét QR tem chỉ thị — máy chạy theo tem in trước') : 'Quét QR tem thành phẩm in trước — tự trừ nguồn từ tem Đúc, truy xuất nguồn gốc'
   );
 }
 // Dòng phụ dưới tên khung làm việc: mã SP + quy cách thùng theo công đoạn đang chọn.
@@ -588,14 +630,14 @@ function onCongDoanChange(){
 
 // ── Máy đúc (T53) — ô "Trạm/tổ" đổi thành chọn 1 trong 2 máy Kẽm, tự gợi ý
 // theo kế hoạch hàng ngày (duc_ca_hien_tai) của mã SP đang chọn ───────────
-function loadMayKemOptions(){
+function loadMayKanbanOptions(){
   document.getElementById('tram').innerHTML = '<option value="">— Đúng máy trên tem chỉ thị —</option>' +
-    KEM_MACHINES.map(m => '<option value="' + escapeHtml(m) + '">' + escapeHtml(m) + '</option>').join('');
+    kanbanMachines().map(m => '<option value="' + escapeHtml(m) + '">' + escapeHtml(m) + '</option>').join('');
 }
 async function suggestMayKem(maSp){
   if (!isKanban() || !maSp) return;
   const { data } = await sb.from('duc_ca_hien_tai').select('ma_may')
-    .eq('ngay', getTodayString()).eq('ma_sp', maSp).in('ma_may', KEM_MACHINES).limit(1);
+    .eq('ngay', getTodayString()).eq('ma_sp', maSp).in('ma_may', kanbanMachines()).limit(1);
   const may = data && data[0] && data[0].ma_may;
   if (may) document.getElementById('tram').value = may;
 }
@@ -672,7 +714,7 @@ async function loadNguoiKiem(){
   let query = sb.from('master_employees').select('ten_nhan_vien,chuc_danh,bo_phan').order('ten_nhan_vien');
   // Đúc Kẽm (chế độ Kanban) không tag nhân viên theo bo_phan riêng như các
   // công đoạn line-mode khác — hiện đủ danh sách, giống ghi-nhan-kanban.html cũ.
-  if (congDoan && congDoan !== CONG_DOAN_KANBAN) query = query.eq('bo_phan', congDoan);
+  if (congDoan && !isKanban()) query = query.eq('bo_phan', congDoan);
   const { data } = await query;
   const rows = (data || []).filter(r => r.ten_nhan_vien);
   rows.sort((a, b) => (a.chuc_danh === 'nhan_vien' ? 0 : 1) - (b.chuc_danh === 'nhan_vien' ? 0 : 1));
@@ -800,6 +842,7 @@ async function loadKpi(){
 // (master_products.sl_dong_goi_chuan) — làm tròn lên riêng từng mã SP rồi
 // cộng lại, vì mỗi mã SP đóng theo quy cách riêng, không gộp chung 1 số.
 async function loadKpiKanban(){
+  const cg = isCatGate();
   const ngay = getTodayString();
   const mon = mondayOf(ngay);
   const dowCol = ['cn','t2','t3','t4','t5','t6','t7'][new Date(ngay + 'T00:00:00').getDay()];
@@ -808,26 +851,31 @@ async function loadKpiKanban(){
     // máy Kẽm, mọi mã SP) — KHÔNG lấy duc_ca_hien_tai.kh_ca vì bảng đó chỉ
     // có dữ liệu khi mở ca thủ công bên duc-dashboard.html, luồng Kanban ở
     // đây không tạo ca nên luôn trống.
-    sb.from('duc_khsx_tuan_plan').select('ma_sp,' + dowCol).eq('tuan_bat_dau', mon).in('ma_may', KEM_MACHINES),
-    sb.from('duc_tem').select('so_luong')
+    sb.from('duc_khsx_tuan_plan').select('ma_sp,' + dowCol).eq('tuan_bat_dau', mon).in('ma_may', kanbanMachines()),
+    // T438: cắt gate đếm mọi tem đã quét hôm nay (kể cả thùng đã chuyển sang Bavia).
+    cg ? sb.from('duc_tem').select('so_luong_tt')
+          .not('id_lo_chi_thi', 'is', null).neq('trang_thai', 'Hủy').in('may_tt', kanbanMachines())
+          .gte('ngay_gio_ghi_nhan', dayStartTs(ngay))
+          .lt('ngay_gio_ghi_nhan', dayStartTs(addDays(ngay, 1)))
+       : sb.from('duc_tem').select('so_luong')
       .eq('trang_thai', 'Đã sản xuất').in('may_tt', KEM_MACHINES)
       .gte('ngay_gio_ghi_nhan', dayStartTs(ngay))
       .lt('ngay_gio_ghi_nhan', dayStartTs(addDays(ngay, 1))),
-    sb.from('duc_kanban_ng_log').select('so_luong').eq('ngay', ngay),
+    cg ? Promise.resolve({ data: [] }) : sb.from('duc_kanban_ng_log').select('so_luong').eq('ngay', ngay),
   ]);
   const khRows = khRes.data || [];
   const khPcs = khRows.reduce((s, r) => s + (Number(r[dowCol]) || 0), 0);
   const ttRows = ttRes.data || [];
-  const ttPcs = ttRows.reduce((s, r) => s + (Number(r.so_luong) || 0), 0);
+  const ttPcs = ttRows.reduce((s, r) => s + (Number(cg ? r.so_luong_tt : r.so_luong) || 0), 0);
   const ngPcs = (ngRes.data || []).reduce((s, r) => s + (Number(r.so_luong) || 0), 0);
   const ngRate = (ttPcs + ngPcs) > 0 ? (ngPcs / (ttPcs + ngPcs) * 100) : 0;
 
   let khThung = null;
   const maSps = [...new Set(khRows.map(r => r.ma_sp).filter(Boolean))];
   if (maSps.length){
-    const { data: spRows } = await sb.from('master_products').select('ma_sp,sl_dong_goi_chuan').in('ma_sp', maSps);
+    const { data: spRows } = await sb.from('master_products').select('ma_sp,sl_dong_goi_chuan,sl_thung_cong_doan').in('ma_sp', maSps);
     const slChuanMap = {};
-    (spRows || []).forEach(p => { slChuanMap[p.ma_sp] = Number(p.sl_dong_goi_chuan) || 0; });
+    (spRows || []).forEach(p => { slChuanMap[p.ma_sp] = Number(cg ? (p.sl_thung_cong_doan || {})['Cắt gate'] : p.sl_dong_goi_chuan) || 0; });
     khThung = khRows.reduce((s, r) => {
       const slChuan = slChuanMap[r.ma_sp] || 0;
       const pcs = Number(r[dowCol]) || 0;
@@ -1169,7 +1217,7 @@ async function ghiNhanKanban(raw){
   // T251: Đúc Kẽm chỉ nhận tem Đúc (TKD… / D-TKD…) — chặn tem thành phẩm TP… và tem lạ.
   if (!/^(D-)?TKD/i.test(tagNo)) {
     renderResult('err', 'Sai loại tem', [['Tem', tagNo], ['Thông báo', /^TP/i.test(tagNo)
-      ? 'Đây là tem THÀNH PHẨM (TP…) — không ghi nhận ở Đúc Kẽm. Hãy đọc tem Đúc (TKD…).'
+      ? 'Đây là tem THÀNH PHẨM (TP…) — không ghi nhận ở ' + document.getElementById('congDoan').value + '. Hãy đọc tem TKD….'
       : 'Chỉ nhận tem Đúc có tiền tố TKD…']]);
     beep(false); showMsg('', ''); focusScan(); return;
   }
@@ -1183,6 +1231,15 @@ async function ghiNhanKanban(raw){
 
   const p_may_tt = document.getElementById('tram').value || null;
   const p_nguoi_tt = document.getElementById('nguoiKiem').value || myIdentity;
+  // T438: thùng lẻ (chỉ cắt gate) — SL thật nhỏ hơn SL in trên tem.
+  let p_so_luong = null;
+  if (isCatGate() && document.getElementById('chkThungLe').checked) {
+    p_so_luong = Number(document.getElementById('slThungLe').value);
+    if (!Number.isInteger(p_so_luong) || p_so_luong <= 0) {
+      renderResult('err', 'Thiếu SL thùng lẻ', [['Thông báo', 'Nhập số lượng thật của thùng lẻ (số nguyên > 0) rồi quét lại.']]);
+      beep(false); showMsg('', ''); busyKanban = false; focusScan(); return;
+    }
+  }
 
   try {
     // T251: tem phải đúng mã SP đang sản xuất.
@@ -1194,7 +1251,9 @@ async function ghiNhanKanban(raw){
         ['Thông báo', 'Tem không đúng mã SP đang sản xuất — KHÔNG ghi nhận.']]);
       beep(false); showMsg('', ''); return;
     }
-    const { data, error } = await sb.rpc('duc_ghi_nhan_tem_kanban', { p_tag_no: tagNo, p_may_tt, p_nguoi_tt });
+    const thamSo = { p_tag_no: tagNo, p_may_tt, p_nguoi_tt };
+    if (p_so_luong !== null) thamSo.p_so_luong = p_so_luong;
+    const { data, error } = await sb.rpc('duc_ghi_nhan_tem_kanban', thamSo);
     if (error) { renderResult('err', 'Lỗi hệ thống', [['Chi tiết', rpcErrText(error)]]); beep(false); showMsg('', ''); return; }
     if (!data || data.ok === false) {
       const isDup = data && data.da_ghi_nhan;
@@ -1207,13 +1266,14 @@ async function ghiNhanKanban(raw){
     const lines = [
       ['Mã SP', data.ma_sp + (data.ten_sp ? ' — ' + data.ten_sp : '')],
       ['Thùng', 'số ' + (data.so_thung_stt ?? '?')],
-      ['Số lượng', fmtNum(data.so_luong) + ' pcs'],
-      ['Máy đúc', data.may_tt],
+      ['Số lượng', fmtNum(data.so_luong) + ' pcs' + (data.so_luong_tem && Number(data.so_luong_tem) !== Number(data.so_luong) ? ' (thùng lẻ, tem ghi ' + fmtNum(data.so_luong_tem) + ')' : '')],
+      [isCatGate() ? 'Máy' : 'Máy đúc', data.may_tt],
       ['Lúc', fmtTime(data.ngay_gio_ghi_nhan)],
     ];
     renderResult('ok', '✓ Đã ghi nhận thùng', lines, data.doi_may ? ('⚠ Đúc ở máy ' + data.may_tt + ' — khác máy trên tem chỉ thị') : '');
     beep(true);
     showMsg('', '');
+    if (p_so_luong !== null) { document.getElementById('chkThungLe').checked = false; document.getElementById('slThungLe').value = ''; document.getElementById('slThungLe').disabled = true; }
     await loadKpi();
   } catch (e) {
     renderResult('err', 'Lỗi', [['Chi tiết', e && e.message ? e.message : String(e)]]);
@@ -1343,6 +1403,11 @@ function tickClock(){
 var lastScanSubmitAt = 0;
 function wire(){
   document.getElementById('congDoan').addEventListener('change', onCongDoanChange);
+  document.getElementById('chkThungLe').addEventListener('change', (e) => {
+    const o = document.getElementById('slThungLe');
+    o.disabled = !e.target.checked;
+    if (e.target.checked) o.focus(); else o.value = '';
+  });
   document.getElementById('spDangSx').addEventListener('change', (e) => { loadTonKho(e.target.value); ensureLine1(); suggestMayKem(e.target.value); updateWsSub(); if (!isKanban()) loadNguonList(); });
   document.getElementById('btnCam').addEventListener('click', openCamera);
   document.getElementById('btnCloseQrModal').addEventListener('click', closeQrModal);

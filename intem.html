@@ -252,7 +252,7 @@ a.o-phu{display:block;text-align:center;text-decoration:none}
       <div class="grid">
         <div class="fg">
           <label class="req" for="k_mayDuc">Máy đúc</label>
-          <select id="k_mayDuc" onchange="onKanbanKhsx()"></select>
+          <select id="k_mayDuc" onchange="hienSlThungKanban();onKanbanKhsx()"></select>
         </div>
         <div class="fg">
           <label class="req" for="k_ngay">Ngày chỉ thị</label>
@@ -564,6 +564,7 @@ a.o-phu{display:block;text-align:center;text-decoration:none}
 <script>
 var masterData = [];   // [{ma, ten, nguyenLieu}]
 var masterMap = {};    // ma_sp -> {ten, nguyenLieu}
+var mayCatGate = new Set();   // T438: máy nhóm 'dap' (Cắt gate 8001/8002…)
 var currentTagNo = "";
 var PREFILL = Object.fromEntries(new URLSearchParams(location.search));
 
@@ -738,7 +739,7 @@ function capNhatNutIn(){
 async function loadMaster(){
   const [prod, may, nv] = await Promise.all([
     sb.from('master_products').select('ma_sp,ten_sp,nguyen_lieu,so_khuon,sl_dong_goi_chuan,chi_thi_kanban,sl_thung_cong_doan,ma_khach_hang,ten_khach_hang,ma_sp_khach_hang').order('ma_sp'),
-    sb.from('master_machines').select('ma_may,kanban').or('bo_phan.eq.Đúc,bo_phan.is.null').order('ma_may'),
+    sb.from('master_machines').select('ma_may,kanban,nhom_may').or('bo_phan.eq.Đúc,bo_phan.is.null').order('ma_may'),
     sb.from('master_employees').select('ten_nhan_vien').order('ten_nhan_vien'),
   ]);
   if (prod.error) throw new Error('Không tải được danh mục SP: ' + prod.error.message);
@@ -753,6 +754,8 @@ async function loadMaster(){
   }));
   masterMap = {};
   masterData.forEach(m => { masterMap[m.ma] = m; });
+  // T438: máy cắt gate (nhom_may 'dap') — in tem trước theo KH, không in tay.
+  mayCatGate = new Set((may.data || []).filter(r => r.nhom_may === 'dap').map(r => r.ma_may));
   buildSelects(masterData, (may.data||[]).map(r=>r.ma_may), (nv.data||[]).map(r=>r.ten_nhan_vien));
   buildKanbanForm(masterData, may.data || []);
   buildTpForm(masterData);
@@ -1296,14 +1299,20 @@ function onKanbanMaChange(){
   document.getElementById('k_tenSP').value = item ? item.ten : '';
   document.getElementById('k_nguyenLieu').value = item ? item.nguyenLieu : '';
   populateSoKhuonChips('k_', item ? item.soKhuon : '');
-  // Số lượng / thùng LẤY THEO danh mục (master_products.sl_dong_goi_chuan) —
-  // không nhập tay. Chưa khai thì cảnh báo, chặn tạo lô.
-  var slc = item && item.slDongGoiChuan ? Number(item.slDongGoiChuan) : 0;
-  var el = document.getElementById('k_slChuan');
-  el.value = slc > 0 ? fmtInt(slc) + ' pcs' : '';
-  el.placeholder = slc > 0 ? '' : '⚠ Mã SP chưa khai "SL đóng gói chuẩn" trong Quản lý danh mục';
+  hienSlThungKanban();
   onKanbanKhsx();
 }
+// Số lượng / thùng LẤY THEO danh mục — không nhập tay. Chưa khai thì cảnh báo, chặn tạo lô.
+// T438: máy cắt gate lấy ô "Cắt gate" (sl_thung_cong_doan), máy đúc lấy SL đóng gói chuẩn.
+function hienSlThungKanban(){
+  var slc = kanbanSlThung();
+  var el = document.getElementById('k_slChuan');
+  el.value = slc > 0 ? fmtInt(slc) + ' pcs' : '';
+  el.placeholder = slc > 0 ? '' : (document.getElementById('k_maSP').value
+    ? (laCatGate(g('k_mayDuc')) ? '⚠ Chưa khai SL/thùng "Cắt gate" ở Danh mục › Sản phẩm' : '⚠ Mã SP chưa khai "SL đóng gói chuẩn" trong Quản lý danh mục')
+    : '');
+}
+function laCatGate(may){ return !!may && mayCatGate.has(may); }
 
 async function onKanbanKhsx(){
   var ma = document.getElementById('k_maSP').value;
@@ -1340,7 +1349,9 @@ async function onKanbanKhsx(){
 // Số lượng / thùng hiện hành = theo danh mục của mã SP đang chọn (không nhập tay).
 function kanbanSlThung(){
   var item = masterMap[document.getElementById('k_maSP').value];
-  return item && item.slDongGoiChuan ? Number(item.slDongGoiChuan) || 0 : 0;
+  if (!item) return 0;
+  if (laCatGate(g('k_mayDuc'))) return Number((item.slThungCongDoan || {})['Cắt gate']) || 0;
+  return item.slDongGoiChuan ? Number(item.slDongGoiChuan) || 0 : 0;
 }
 
 function onKanbanRecalc(){
@@ -1377,7 +1388,9 @@ async function taoLoKanban(){
   if (!may) return err('Chọn Máy đúc');
   if (!ma) return err('Chọn Mã sản phẩm');
   if (!ngay) return err('Chọn Ngày chỉ thị');
-  if (slThung <= 0) return err('Mã SP "' + ma + '" chưa khai "SL đóng gói chuẩn" trong Quản lý danh mục — cập nhật trước');
+  if (slThung <= 0) return err(laCatGate(may)
+    ? 'Mã SP "' + ma + '" chưa khai SL/thùng "Cắt gate" ở Danh mục › Sản phẩm — cập nhật trước'
+    : 'Mã SP "' + ma + '" chưa khai "SL đóng gói chuẩn" trong Quản lý danh mục — cập nhật trước');
   if (!soThung || isNaN(soThung) || +soThung <= 0 || +soThung % 1 !== 0) return err('Số thùng phải là số nguyên > 0');
   if (+soThung > 500) return err('Tối đa 500 tem / lô');
   if (slCuoi && (isNaN(slCuoi) || +slCuoi <= 0)) return err('SL thùng cuối không hợp lệ');
@@ -1939,6 +1952,7 @@ async function inTem(){
   if(masterMap[ma] && masterMap[ma].chiThiKanban) return err("Mã " + ma + " chỉ thị bằng Kanban — không in tem thủ công");
   if(!sl||isNaN(sl)||+sl<=0) return err("Số lượng phải > 0");
   if(!may)  return err("Chọn Máy đúc");
+  if(laCatGate(may)) return err("Máy " + may + " in tem ở mục \"Đúc · Theo KH\", đầy thùng thì quét — không in tay");
   if(!nguoi)return err("Chọn Người thao tác");
   if(!loai) loai="hangloat";
 
@@ -2214,6 +2228,13 @@ async function inTheoUrl(){
     var nhoLoai = ''; try { nhoLoai = localStorage.getItem('intem_loai') || ''; } catch (e) {}
     if (PREFILL && PREFILL.tagNo) chonLoai('search', true);
     else if (PREFILL && PREFILL.tab === 'tp') chonLoai('bavia', true);
+    else if (PREFILL && PREFILL.tab === 'kanban') {
+      // T438: từ Bảng điều khiển Đúc (máy cắt gate) → Đúc · Theo KH, chọn sẵn máy + mã.
+      chonLoai('kanban', true);
+      if (PREFILL.mayDuc) document.getElementById('k_mayDuc').value = PREFILL.mayDuc;
+      if (PREFILL.maSP && masterMap[PREFILL.maSP]) { document.getElementById('k_maSP').value = PREFILL.maSP; onKanbanMaChange(); }
+      else { hienSlThungKanban(); onKanbanKhsx(); }
+    }
     else if (PREFILL && PREFILL.maSP) chonLoai('print', true);
     else if (PREFILL && PREFILL.xem === 'nhatky') chonLoai('nhatky', true);
     else if (PREFILL && PREFILL.xem === 'chitiet') {
