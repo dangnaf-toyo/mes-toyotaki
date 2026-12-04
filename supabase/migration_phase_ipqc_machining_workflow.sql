@@ -25,6 +25,7 @@ create table if not exists public.ipqc_gc_correction (
 alter table public.ipqc_gc_correction enable row level security;
 revoke all on public.ipqc_gc_correction from public,anon,authenticated;
 grant select (id,id_inspection,changed_at,actor_name,reason,previous_note,new_note) on public.ipqc_gc_correction to authenticated;
+drop policy if exists ipqc_gc_correction_read on public.ipqc_gc_correction;
 create policy ipqc_gc_correction_read on public.ipqc_gc_correction for select to authenticated using (true);
 
 -- A station can handle several operations. Use the same ordinal as gc_quet.
