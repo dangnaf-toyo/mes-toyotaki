@@ -128,10 +128,7 @@ const IpqcGiaCong = (() => {
   }
   function renderQueue() {
     const phrase = $("gcQueueSearch").value.trim().toLocaleLowerCase("vi");
-    const rows = queueRows.map(r => {
-      const mapped = M.pending(r);
-      return { ...mapped, st:mapped.st === "wait" && r.last_at ? "checked" : mapped.st };
-    }).sort((a,b) => Object.keys(pendingLabels).indexOf(a.st) - Object.keys(pendingLabels).indexOf(b.st) ||
+    const rows = queueRows.map(r => M.pending(r)).sort((a,b) => Object.keys(pendingLabels).indexOf(a.st) - Object.keys(pendingLabels).indexOf(b.st) ||
       Date.parse(a.due_at) - Date.parse(b.due_at));
     const filters = [["","Tất cả"], ...Object.entries(pendingLabels)].filter(([key]) => !key || rows.some(r => r.st === key));
     if (!filters.some(([key]) => key === queueFilter)) queueFilter = "";
@@ -141,7 +138,6 @@ const IpqcGiaCong = (() => {
       .join(" ").toLocaleLowerCase("vi").includes(phrase));
     $("gcActive").innerHTML = filtered.map((r,index) => {
       const beforeClose = Date.parse(r.due_at) < Date.parse(r.deadline_at) || r.started_at;
-      const progress = r.started_at ? 100 : Math.max(0, Math.min(100,100 - r.remain / 1.2));
       const modelName = products.find(p => p.ma_sp === r.ma_sp)?.ten_sp;
       const operation = r.buoc == null ? "Chưa xác định OP" : M.operation(r.buoc);
       return '<article class="gc-card" data-state="' + r.st + '" data-station="' + index + '">' +
@@ -149,12 +145,14 @@ const IpqcGiaCong = (() => {
         '<span class="gc-card-tag">' + E(checkLabels[r.loai_kiem]) + '</span><span class="gc-card-state">' + pendingLabels[r.st] + '</span></div></div>' +
         '<div class="gc-card-facts"><span><b>' + E(r.ma_sp) + '</b>' + (modelName && modelName !== r.ma_sp ? ' · ' + E(modelName) : '') +
         '</span><span>' + E(r.ten_loai_may || "Gia công") + ' · <b>' + E(operation) + '</b></span><span>' + E(r.ca) + '</span></div>' +
+        '<div class="gc-card-pills"><span class="gc-card-tag">' + E(M.byProcess[r.trang_thai] || "") + '</span>' +
+        (r.ngoai_ke_hoach ? '<span class="gc-card-tag gc-outside-plan">Ngoài kế hoạch</span>' : '') + '</div>' +
         '<div class="gc-card-times"><span><small>Kiểm gần nhất</small><b>' + E(r.last_at ? stamp(r.last_at) + ' · ' + labelFor(r.last_result) : "Chưa ghi nhận trong ca") +
         '</b></span><span><small>Hạn kiểm</small><b>' + E(beforeClose ? showClock(r.due_at) : "Sau khi kết ca") + '</b></span></div>' +
-        '<div class="gc-card-progress"><progress max="100" value="' + progress + '" aria-label="Tiến độ chu kỳ"></progress>' +
-        '<span class="gc-card-time">' + (r.st === "stop" ? 'Đang dừng' : beforeClose ? '<span data-check-time="' + E(r.started_at || r.due_at) +
-          '"' + (r.started_at ? ' data-started="1"' : '') + '></span>' : 'Trong ca') + '</span></div>' +
-        (r.nguoi_kiem ? '<div>Người kiểm · ' + E(r.nguoi_kiem) + '</div>' : '') + '<div class="gc-card-actions"></div></article>';
+        '<div class="gc-card-clock"><span class="gc-card-time">' + (r.st === "stop" ? 'Đang dừng' :
+          beforeClose ? '<span data-check-time="' + E(r.started_at || r.due_at) + '"' +
+          (r.started_at ? ' data-started="1"' : '') + '></span>' : 'Ca kết thúc trước hạn') + '</span>' +
+        (r.nguoi_kiem ? '<span>' + E(r.nguoi_kiem) + '</span>' : '') + '</div><div class="gc-card-actions"></div></article>';
     }).join("");
     if (!filtered.length) $("gcActive").textContent = rows.length ? "Không tìm thấy máy theo bộ lọc." : "Chưa có máy Gia công mở trạm trong ca hiện tại.";
     for (const card of $("gcActive").querySelectorAll("[data-station]")) {
@@ -221,14 +219,14 @@ const IpqcGiaCong = (() => {
       if (serial === queueSerial) $("gcActive").textContent = "Không tải được danh sách máy: " + error.message;
     }
   }
-  const draftFields = ["gcAppearance","gcVisualQty","gcNgPcs","gcMachineCondition","gcInspectionNote"];
+  const draftFields = ["gcAppearance","gcVisualQty","gcNgPcs","gcInspectionNote","gcShots"];
   const draftKey = () => "ipqc-gia-cong:" + rights.uid + ":" + session.id;
   const selectedDefects = () => [...$("gcDefects").querySelectorAll(":checked")].map(input => input.value);
   function saveDraft() {
     if (!session || restoring || measureSaving) return;
     try {
       sessionStorage.setItem(draftKey(),JSON.stringify({
-        fields:draftFields.map(id => $(id).value), codes:selectedDefects(),
+        fields:Object.fromEntries(draftFields.map(id => [id,$(id).value])), codes:selectedDefects(),
         version:measureStandard?.id, readings:measureEntry?.draft(),
       }));
     } catch { /* Session storage may be disabled on a shared terminal. */ }
@@ -237,7 +235,8 @@ const IpqcGiaCong = (() => {
     try {
       const draft = JSON.parse(sessionStorage.getItem(draftKey()) || "null");
       if (!draft) return;
-      draftFields.forEach((id,index) => { $(id).value = draft.fields[index] || ""; });
+      const saved = Array.isArray(draft.fields) ? Object.fromEntries(["gcAppearance","gcVisualQty","gcNgPcs","legacyCondition","gcInspectionNote"].map((id,i) => [id,draft.fields[i]])) : draft.fields;
+      draftFields.forEach(id => { $(id).value = saved[id] ?? (id === "gcShots" ? "1" : ""); });
       for (const input of $("gcDefects").querySelectorAll("input")) input.checked = draft.codes.includes(input.value);
       if (draft.readings && draft.version === measureStandard?.id) measureEntry?.restoreDraft(draft.readings);
     } catch { /* Ignore obsolete drafts without affecting the saved inspection. */ }
@@ -290,7 +289,7 @@ const IpqcGiaCong = (() => {
     $("gcEntryFields").hidden = active;
     $("gcSaveMeasure").hidden = active;
     for (const id of identity) $(id).disabled = active;
-    for (const id of draftFields) $(id).value = "";
+    for (const id of draftFields) $(id).value = id === "gcShots" ? "1" : "";
     const groups = new Map();
     for (const row of defectRows) {
       if (!groups.has(row.nhom)) groups.set(row.nhom, []);
@@ -306,24 +305,25 @@ const IpqcGiaCong = (() => {
   function updateVisual() {
     if (!session) return;
     const dimensional = measureEntry?.status();
-    const dimensions = stationResolution === "none" ? "Không áp dụng" : dimensional?.complete ? (dimensional.dat ? "OK" : "NG") : "Chưa đủ";
+    const dimensions = stationResolution === "none" ? "Không áp dụng" : dimensional?.hasNg ? "NG" : dimensional?.complete ? "OK" : "Chưa đủ";
     const appearance = $("gcAppearance").value;
-    const machine = $("gcMachineCondition").value;
     const ng = appearance === "NG";
     const codes = selectedDefects();
-    const count = Number($("gcVisualQty").value);
+    const shots = Number($("gcShots").value);
+    const count = $("gcVisualQty").value === "" ? null : Number($("gcVisualQty").value);
     const ngCount = Number($("gcNgPcs").value);
     $("gcPcsField").hidden = $("gcNgPcs").disabled = !ng;
-    const checks = [[dimensions === "Chưa đủ","nhập đủ kết quả kích thước"],
-      [!appearance,"xác nhận ngoại quan"],[!Number.isInteger(count) || count<=0,"nhập số PCS kiểm"],
-      [ng && (!codes.length || !Number.isInteger(ngCount) || ngCount<=0 || ngCount>count),"chọn lỗi và nhập PCS NG hợp lệ"],
+    const checks = [[stationResolution !== "none" && !dimensional?.complete,"nhập đủ kết quả kích thước"],
+      [!appearance,"xác nhận ngoại quan"],[!Number.isInteger(shots) || shots<=0,"nhập số shot kiểm"],
+      [count !== null && (!Number.isInteger(count) || count<=0),"nhập PCS kiểm thực tế hợp lệ"],
+      [ng && (!codes.length || !Number.isInteger(ngCount) || ngCount<=0 || (count !== null && ngCount>count)),"chọn lỗi và nhập PCS NG hợp lệ"],
       [!ng && codes.length>0,"xác nhận ngoại quan NG hoặc bỏ lỗi đã chọn"],
-      [!machine,"xác nhận điều kiện máy"],[!files.length,"thêm ảnh minh chứng"]];
-    const failed = dimensions === "NG" || ng || machine === "NG";
+      [!files.length,"thêm ảnh minh chứng"]];
+    const failed = dimensions === "NG" || ng;
     checks.push([failed && $("gcInspectionNote").value.trim().length < 3,"ghi lý do NG hoặc cảnh báo"]);
     const remaining = checks.filter(([missing]) => missing).map(([, label]) => label);
     $("gcAssessmentStatus").innerHTML = [["Kích thước",dimensions],["Ngoại quan",appearance || "Chưa kiểm"],
-      ["Điều kiện máy",machine || "Chưa đánh giá"],["Kết luận",remaining.length ? "Chưa đủ" : failed ? "NG" : "OK"]]
+      ["Kết luận",failed ? "NG" : remaining.length ? "Chưa đủ" : "OK"]]
       .map(([label,mark]) => '<span class="gc-verdict" data-mark="' + E(mark) + '">' + label + ' · ' + E(mark) + '</span>').join("");
     $("gcAssessmentHelp").textContent = remaining.length ? "Cần " + remaining.join(", ") + "." : "";
     for (const button of $("gcAssessment").querySelectorAll("button")) {
@@ -607,8 +607,9 @@ const IpqcGiaCong = (() => {
         const verdict = await rpc("ipqc_gc_finish", { p_id: session.id, p_data: {
           measurement: payload, ngoai_quan: $("gcAppearance").value,
           defect_codes: ng ? [...$("gcDefects").querySelectorAll(":checked")].map((input) => input.value) : [],
-          pcs_ng: ng ? Number($("gcNgPcs").value) : 0, so_mau_ngoai_quan:Number($("gcVisualQty").value),
-          dieu_kien_may:$("gcMachineCondition").value, ket_luan:decision, ghi_chu:$("gcInspectionNote").value,
+          pcs_ng: ng ? Number($("gcNgPcs").value) : 0, so_shot_kiem:Number($("gcShots").value),
+          so_mau_ngoai_quan:$("gcVisualQty").value === "" ? null : Number($("gcVisualQty").value),
+          ket_luan:decision, ghi_chu:$("gcInspectionNote").value,
           evidence: await uploadEvidence(),
         } });
         notify("Đã kết thúc kiểm tra · " + (verdict === "CANH_BAO" ? "Cảnh báo" : verdict));
@@ -706,7 +707,8 @@ const IpqcGiaCong = (() => {
       ["Lượt kiểm",sessionResults.length],
       ["OK",sessionResults.filter(r => r.ket_qua === "OK").length],
       ["NG",sessionResults.filter(r => r.ket_qua === "NG").length],
-      ["Cảnh báo",sessionResults.filter(r => r.ket_qua === "CANH_BAO").length],
+      ["Cảnh báo",sessionResults.filter(r => (r.xu_ly || r.ket_qua) === "CANH_BAO").length],
+      ["Shot kiểm",sessionResults.reduce((sum,r) => sum+(r.so_shot_kiem || 0),0)],
       ["PCS kiểm ngoại quan",sessionResults.reduce((sum,r) => sum+(r.so_mau_ngoai_quan || 0),0)],
       ["PCS NG ngoại quan",sessionResults.reduce((sum,r) => sum+(r.pcs_ng || 0),0)],
     ].map(([key,val]) => '<div class="metric">' + E(key) + '<b>' + val + '</b></div>').join("");
@@ -957,7 +959,8 @@ const IpqcGiaCong = (() => {
       const overview = sessionResults.map(r => ({
         "Máy":r.ma_may, "Model":r.ma_sp, "Công đoạn":M.operation(r.cong_doan), "Ca":r.ca, "Loại kiểm":checkLabels[r.loai_kiem],
         "Người kiểm":r.nguoi_kiem, "Bắt đầu":stamp(r.started_at), "Kết thúc":stamp(r.completed_at),
-        "Điều kiện máy":r.dieu_kien_may,"Ngoại quan":r.ngoai_quan,"PCS kiểm":r.so_mau_ngoai_quan,"PCS NG":r.pcs_ng,
+        "Ngoại quan":r.ngoai_quan,"Shot kiểm":r.so_shot_kiem,"PCS kiểm":r.so_mau_ngoai_quan,"PCS NG":r.pcs_ng,
+        "Xử lý":labelFor(r.xu_ly || r.ket_qua),
         "Lỗi":(r.defect_codes || []).map(c => sessionDefects.get(c) || c).join(", "),"Kết luận":labelFor(r.ket_qua),
         "Sự cố":r.id_su_co,"Ghi chú":r.ghi_chu,
       }));

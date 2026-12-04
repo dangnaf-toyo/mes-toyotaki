@@ -498,7 +498,7 @@ button.link-btn:hover{background:var(--bg-sunken);border-color:var(--accent);tex
 <script src="shared/ipqc-spc.js?v=T213"></script>
 <script src="shared/ipqc-drawing-viewer.js?v=20261105-attachments"></script>
 <script src="shared/ipqc-casting-history.js?v=20261204-machining"></script>
-<script src="shared/ipqc-machining-monitor.js?v=20261204-workflow"></script>
+<script src="shared/ipqc-machining-monitor.js?v=20261204-active"></script>
 <script src="shared/ipqc-btk-qc.js?v=20261204-quality"></script>
 <script src="shared/mes-ng-status.js?v=T261"></script>
 <script>
@@ -662,7 +662,7 @@ const sectionDept = (section) => document.getElementById(section + '-department'
 const historyDepartments = new Map();
 let boardRequest = null, boardRows = null, historySerial = 0, exportedHistory = [];
 const boardFilterKeys = { machine: 'ma_may', model: 'ma_sp', inspector: 'nguoi_kiem' };
-const pendingLabelsGc = { doing:'Đang kiểm', stop:'Máy dừng', late:'Quá hạn', due:'Đến hạn', soon:'Sắp đến hạn', wait:'Chờ đến hạn' };
+const pendingLabelsGc = { doing:'Đang kiểm', stop:'Máy dừng', late:'Quá hạn', due:'Đến hạn', soon:'Sắp đến hạn', wait:'Chờ đến hạn', checked:'Đã kiểm tra' };
 function boardDangXem(){
   return document.visibilityState === 'visible' && document.getElementById('tab-monitor').classList.contains('active');
 }
@@ -746,7 +746,7 @@ function applyBoardFilters(){
     else n.tre++;
     if (r.ket_qua === 'OK') n.so_ok++;
     if (r.ket_qua === 'NG') n.so_ng++;
-    if (r.ket_qua === 'CANH_BAO') n.so_canh_bao++;
+    if ((r.xu_ly || r.ket_qua) === 'CANH_BAO') n.so_canh_bao++;
     n.tong_thoi_gian_kiem_giay += Number(r.thoi_gian_kiem_giay) || 0;
     if (MesQcUi.batThuong(r.thoi_gian_kiem_giay)) n.so_bat_thuong++;
   }
@@ -839,6 +839,27 @@ function stopMinutesForRow(d){
 
 
 const qc02Checks = new Map();
+function machiningPhotoButtons(d){
+  return (d.evidence || []).map((_,i) => '<button type="button" class="link-btn" data-gc-photo="' +
+    escapeHtml(d.id_checkpoint) + '" data-index="' + i + '">Ảnh ' + (i + 1) + '</button>').join('');
+}
+document.addEventListener('click',async e => {
+  const button = e.target.closest('[data-gc-photo]');
+  const row = button && qc02Checks.get(button.dataset.gcPhoto);
+  if (!row || button.disabled) return;
+  button.disabled = true;
+  const index = Number(button.dataset.index);
+  try {
+    const urls = await Promise.all((row.evidence || []).map(path => machining.photo(path).catch(() => null)));
+    if (!urls[index]) throw new Error('Không tải được ảnh minh chứng. Kiểm tra quyền truy cập và thử lại.');
+    Qc02View.photo(urls[index],urls.filter(Boolean));
+    button.textContent = 'Ảnh ' + (index + 1);
+    button.removeAttribute('title');
+  } catch (error) {
+    button.title = error.message;
+    button.textContent = 'Ảnh ' + (index + 1) + ' · thử lại';
+  } finally { button.disabled = false; }
+});
 async function machiningDetail(dialog,d,info){
   const measurements = document.createElement('section'), gallery = document.createElement('div');
   gallery.dataset.qcGallery = '';
@@ -863,15 +884,7 @@ async function machiningDetail(dialog,d,info){
       measurements.textContent = 'Lỗi tải kết quả đo: ' + error.message;
     }
   }
-  const evidence = await Promise.allSettled((d.evidence || []).map(path => machining.photo(path)));
-  for (const item of evidence) {
-    const url = item.status === 'fulfilled' && item.value && Qc02View.safeUrl(item.value, true);
-    if (!url) { gallery.append('Chưa mở được ảnh minh chứng. '); continue; }
-    const img = document.createElement('img');
-    img.src = url; img.alt = 'Ảnh minh chứng'; img.dataset.qcPhoto = '';
-    img.style.cssText = 'max-width:140px;max-height:100px;margin:6px';
-    gallery.append(img);
-  }
+  gallery.innerHTML = machiningPhotoButtons(d);
   if (d.id_su_co || d.id_su_co_nguon) {
     const link = document.createElement('a');
     link.href = 'gia-cong-dashboard.html?may=' + encodeURIComponent(d.ma_may);
@@ -945,8 +958,9 @@ document.addEventListener('click', event => {
   ];
   if (isGc) infoRows.push(['Bộ phận','Gia công'],['Công đoạn',machining.operation(d.cong_doan)],
     ['Ca',d.ca],['Ngoại quan',d.ngoai_quan || 'Chưa kiểm'],['Lỗi ngoại quan',d.failedAppearance.join(', ')],
-    ['Số PCS kiểm ngoại quan',d.so_mau_ngoai_quan],['PCS NG ngoại quan',d.pcs_ng],
-    ['Điều kiện máy',d.dieu_kien_may],['Sự cố phát sinh',d.id_su_co],['Kiểm sau sự cố',d.id_su_co_nguon]);
+    ['Số shot kiểm',d.so_shot_kiem],['Số PCS kiểm ngoại quan',d.so_mau_ngoai_quan],['PCS NG ngoại quan',d.pcs_ng],
+    ['Xử lý',d.xu_ly === 'CANH_BAO' ? 'Cảnh báo sản xuất' : d.xu_ly === 'NG' ? 'Dừng máy' : null],
+    ['Sự cố phát sinh',d.id_su_co],['Kiểm sau sự cố',d.id_su_co_nguon]);
   if (!visualOnly) infoRows.push(['Điều kiện máy',checked==='PASS'?'ĐẠT':checked==='NG'?'NG':'Chưa ghi nhận kết quả']);
   infoRows.push(['Ghi chú',MesQcFields.cleanText(d.ghi_chu)],['Vấn đề liên quan',d.id_van_de_lien_quan]);
   Qc02View.table(info,['Thông tin','Nội dung'],infoRows);
@@ -1003,11 +1017,12 @@ function doneRowHtml(d){
       : (d.chua_giao ? ' title="Chưa giao mẫu QC — không tính đúng hạn"' : '')}>${d.tre_phut != null ? (d.tre_phut > 0 ? MesQcUi.thoiLuong(d.tre_phut) : '0') : '—'}</td>
     <td class="mono">${MesQcUi.thoiGianKiemHtml(d.thoi_gian_kiem_giay)}</td>
     <td><span class="pill ${d.ket_qua === 'OK' ? 'ok' : (d.ket_qua === 'NG' ? 'ng' : 'warn')}">${d.ket_qua === 'CANH_BAO' ? 'CẢNH BÁO' : d.ket_qua}</span></td>
-    <td>${d.department === 'gia_cong' && d.dieu_kien_may ? ('<span class="pill ' + (d.dieu_kien_may === 'OK' ? 'ok">ĐẠT' : 'ng">NG') + '</span>') : visualOnly ? '—' : `<span class="pill ${machineChecked === 'PASS' ? 'ok' : machineChecked === 'NG' ? 'ng' : 'neutral'}">${machineChecked === 'PASS' ? 'ĐẠT' : machineChecked === 'NG' ? 'NG' : 'Chưa ghi nhận kết quả'}</span>`}</td>
+    <td>${visualOnly ? '—' : `<span class="pill ${machineChecked === 'PASS' ? 'ok' : machineChecked === 'NG' ? 'ng' : 'neutral'}">${machineChecked === 'PASS' ? 'ĐẠT' : machineChecked === 'NG' ? 'NG' : 'Chưa ghi nhận kết quả'}</span>`}</td>
     <td class="link-list">
       ${(d.anh_bang_chung_urls || []).map((u, i) => '<button type="button" data-qc-photo data-qc-image-url="' + escapeHtml(u) + '" data-qc-image-group="' + escapeHtml(d.id_checkpoint) + '" class="link-btn">Ảnh' + ((d.anh_bang_chung_urls.length > 1) ? ' ' + (i + 1) : '') + '</button>').join('')}
       ${d.id_su_co ? '<span class="pill ng">Sự cố #' + escapeHtml(d.id_su_co) + '</span>' : ''}
-      ${d.evidence?.length ? '<span class="pill neutral">' + d.evidence.length + ' ảnh</span>' : ''}
+      ${machiningPhotoButtons(d)}
+      ${d.xu_ly === 'CANH_BAO' ? '<span class="pill warn">Cảnh báo SX</span>' : ''}
       ${scBadge}
       ${d.id_van_de_lien_quan ? '<span class="pill neutral" title="Đã tạo bản ghi vấn đề khuôn ' + escapeHtml(d.id_van_de_lien_quan) + '">Đã báo khuôn</span>' : ''}
       ${ipqcNote}
@@ -1019,11 +1034,15 @@ function doneRowHtml(d){
 function renderBoard(b){
   const summary = Qc02View.summarize(b.done.map(r => {
     const department = machining.departmentLabel(r);
-    const checklist = r.department === 'gia_cong' ? r.failedAppearance.map(muc => ({ muc, dat:false })) : r.checklist;
+    const checklist = r.department === 'gia_cong'
+      ? [...(r.failedAppearance || []).map(muc => 'Ngoại quan · ' + muc),
+         ...(r.failedDimensions || []).map(muc => 'Kích thước · ' + muc)].map(muc => ({ muc, dat:false }))
+      : r.checklist;
     return { ...r, ma_may:department + ' · ' + (r.ma_may || '—'),
       checklist:(checklist || []).map(item => ({ ...item, muc:department + ' · ' + (item.muc || item.muc_kiem || item.ten || item.label || 'Mục không đạt') })) };
   }));
-  Qc02View.table(document.getElementById("qc02-machines"), ["Máy", "Lượt kiểm", "OK", "NG", "Cảnh báo"], summary.machines.map(m => [m.machine,m.total,m.ok,m.ng,m.warning]));
+  Qc02View.table(document.getElementById("qc02-machines"), ["Máy", "Lượt kiểm", "OK", "NG", "Cảnh báo"], summary.machines.map(m => [m.machine,m.total,m.ok,m.ng,m.warning + b.done.filter(r =>
+    r.xu_ly === 'CANH_BAO' && r.ket_qua !== 'CANH_BAO' && machining.departmentLabel(r) + ' · ' + (r.ma_may || '—') === m.machine).length]));
   Qc02View.table(document.getElementById("qc02-defects"), ["Mục không đạt", "Lượt ghi nhận"], summary.defects);
   // T141: điểm kiểm đã đến hạn mà chờ > 24 giờ = tồn đọng → nhóm riêng, thu gọn.
   const laTon = p => p.da_den_han && p.phut_da_troi >= MesQcUi.TON_PHUT;
@@ -1031,7 +1050,9 @@ function renderBoard(b){
   const pendingRow = p => p.department === 'gia_cong' ? `
     <tr class="${p.st === 'late' ? 'row-alarm' : ''}"><td><b>${escapeHtml(p.ma_may)}</b> · Gia công</td>
       <td class="mono">${escapeHtml(p.ma_sp)}</td><td>${escapeHtml(LOAI_LABEL[p.loai_kiem] || p.loai_kiem)} · ${escapeHtml(machining.operation(p.buoc))}</td>
-      <td>${pendingLabelsGc[p.st]}${p.nguoi_kiem ? ' · ' + escapeHtml(p.nguoi_kiem) : ''}</td></tr>` : `
+      <td><span class="pill ${p.st === 'late' || p.st === 'stop' ? 'ng' : p.st === 'soon' || p.st === 'due' ? 'warn' : p.st === 'checked' ? 'ok' : 'neutral'}">${pendingLabelsGc[p.st]}</span>
+        ${p.ngoai_ke_hoach ? '<span class="pill warn">Ngoài kế hoạch</span>' : ''} ${escapeHtml(machining.byProcess[p.trang_thai] || '')}
+        ${p.nguoi_kiem ? ' · ' + escapeHtml(p.nguoi_kiem) : ''}</td></tr>` : `
     <tr class="${Qc02View.overdue(p.phut_da_troi) && p.loai_kiem === 'dinh_ky' ? 'row-alarm' : p.da_den_han ? levelForMinutes(p.phut_da_troi) : ''}">
       <td><b>${escapeHtml(p.ma_may)}</b> · Đúc</td>
       <td class="mono">${escapeHtml(p.ma_sp)}</td>
@@ -1253,7 +1274,9 @@ function exportHistory(){
     'Thời điểm':MesQcFields.display(r.thoi_diem_kiem_thuc_te), 'Người kiểm':r.nguoi_kiem,
     'Số phút trễ':r.tre_phut, 'Thời gian kiểm (giây)':r.thoi_gian_kiem_giay,
     'Kết quả':r.ket_qua, 'Ngoại quan':r.ngoai_quan, 'Lỗi ngoại quan':r.failedAppearance?.join(', '),
-    'PCS kiểm ngoại quan':r.so_mau_ngoai_quan, 'PCS NG ngoại quan':r.pcs_ng, 'Điều kiện máy':r.dieu_kien_may,
+    'Shot kiểm':r.so_shot_kiem, 'PCS kiểm ngoại quan':r.so_mau_ngoai_quan, 'PCS NG ngoại quan':r.pcs_ng,
+    'Điều kiện máy':r.department === 'duc' ? MesQcFields.machine(r) : null,
+    'Kích thước NG':r.failedDimensions?.join(', '), 'Xử lý':r.xu_ly,
     'Sự cố':r.id_su_co, 'Kiểm sau sự cố':r.id_su_co_nguon, 'Ghi chú':r.ghi_chu,
   }));
   const book = XLSX.utils.book_new();
