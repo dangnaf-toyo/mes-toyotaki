@@ -17,6 +17,9 @@
       (ghi-nhan-tem-thanh-pham.html; giờ = ngay_gio_ghi_nhan, người = nguoi_tt).
       Tem Đúc (tram_cong_doan null) không tính: ngay_gio_ghi_nhan của tem Đúc
       là giờ SX thực tế, không phải lượt quét.
+   3) T437: Đúc Kẽm — tem chỉ thị Kanban quét ghi nhận (duc_ghi_nhan_tem_kanban:
+      ghi_chu_sl = 'Đã ghi nhận Kanban', giờ = ngay_gio_ghi_nhan = now() lúc quét,
+      người = nguoi_tt); cột Từ hiện máy đúc (may_tt).
   Lọc cột dùng bang-dai.js (navbar tự nạp). Bấm Tag No → truy-xuat-nguon-goc.
   Mở thẳng: lich-su-quet-tem.html?ngay=YYYY-MM-DD&cd=<công đoạn>
 -->
@@ -133,7 +136,7 @@ async function taiNgay(){
   const tu = ngay + 'T00:00:00+07:00', den = congNgay(ngay, 1) + 'T00:00:00+07:00';
   const url = new URL(location.href); url.searchParams.set('ngay', ngay); history.replaceState(null, '', url);
 
-  const [chuyenR, gnR] = await Promise.all([
+  const [chuyenR, gnR, kemR] = await Promise.all([
     sbTaiHet(() => sb.from('cd_chuyen_cong_doan_log')
       .select('id_phieu,thoi_gian_chuyen,tag_no,ma_sp,ten_sp,sl_thuc_chuyen,cong_doan_giao,cong_doan_nhan,nguoi_nhan,trang_thai_xac_nhan')
       .gte('thoi_gian_chuyen', tu).lt('thoi_gian_chuyen', den)
@@ -143,8 +146,13 @@ async function taiNgay(){
       .not('tram_cong_doan', 'is', null)
       .gte('ngay_gio_ghi_nhan', tu).lt('ngay_gio_ghi_nhan', den)
       .order('tag_no')),
+    sbTaiHet(() => sb.from('duc_tem')
+      .select('tag_no,ma_sp,ten_sp,so_luong,so_luong_tt,may_tt,ngay_gio_ghi_nhan,nguoi_tt,trang_thai')
+      .eq('ghi_chu_sl', 'Đã ghi nhận Kanban').is('tram_cong_doan', null)
+      .gte('ngay_gio_ghi_nhan', tu).lt('ngay_gio_ghi_nhan', den)
+      .order('tag_no')),
   ]);
-  if (chuyenR.error || gnR.error){ showMsg('Lỗi tải: ' + (chuyenR.error || gnR.error).message); return; }
+  if (chuyenR.error || gnR.error || kemR.error){ showMsg('Lỗi tải: ' + (chuyenR.error || gnR.error || kemR.error).message); return; }
 
   tatCa = [
     ...(chuyenR.data || []).map(r => ({
@@ -157,6 +165,12 @@ async function taiNgay(){
     ...(gnR.data || []).filter(r => !(chuyenR.data || []).some(c => c.tag_no === r.tag_no
         && new Date(c.thoi_gian_chuyen).getTime() === new Date(r.ngay_gio_ghi_nhan).getTime())).map(r => ({
       gio: r.ngay_gio_ghi_nhan, cd: r.tram_cong_doan, loai: 'gn', tu: '',
+      tag: r.tag_no, ma_sp: r.ma_sp, ten_sp: r.ten_sp, sl: r.so_luong_tt ?? r.so_luong, nguoi: r.nguoi_tt,
+      tt: r.trang_thai || '',
+    })),
+    // T437: Đúc Kẽm quét tem chỉ thị Kanban — Từ = máy đúc.
+    ...(kemR.data || []).map(r => ({
+      gio: r.ngay_gio_ghi_nhan, cd: 'Đúc Kẽm', loai: 'gn', tu: r.may_tt || '',
       tag: r.tag_no, ma_sp: r.ma_sp, ten_sp: r.ten_sp, sl: r.so_luong_tt ?? r.so_luong, nguoi: r.nguoi_tt,
       tt: r.trang_thai || '',
     })),
@@ -213,7 +227,7 @@ function ve(){
     '<span>Tổng SL <b>' + fmtNum(tongSl) + '</b></span>' +
     (ds.length ? '<span>Đầu <b>' + fmtGio(ds[0].gio) + '</b> · Cuối <b>' + fmtGio(ds[ds.length - 1].gio) + '</b></span>' : '') +
     '<button type="button" class="info-btn" id="btnInfo" title="Giải thích">ⓘ</button>' +
-    '<div class="info-txt" id="infoTxt" hidden>Nhận = công đoạn nhận quét tem khi chuyển công đoạn. Ghi nhận = quét tem thành phẩm tại công đoạn. Bấm Tag No để xem nguồn gốc tem.</div>';
+    '<div class="info-txt" id="infoTxt" hidden>Nhận = công đoạn nhận quét tem khi chuyển công đoạn. Ghi nhận = quét tem thành phẩm tại công đoạn; Đúc Kẽm = quét tem Kanban, cột Từ là máy đúc. Bấm Tag No để xem nguồn gốc tem.</div>';
   document.getElementById('btnInfo').onclick = () => { const t = document.getElementById('infoTxt'); t.hidden = !t.hidden; };
 }
 
