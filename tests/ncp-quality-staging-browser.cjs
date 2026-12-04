@@ -73,6 +73,64 @@ const openIssue = async locator => { if (await locator.getAttribute("open") === 
   fs.mkdirSync(screenshots,{recursive:true});
   const browser = await chromium.launch(process.env.MES_CHROME ? {executablePath:process.env.MES_CHROME,headless:true} : {channel:"chrome",headless:true});
   try {
+    if(process.argv.includes("--countermeasures-only")){
+      assert.ok(offline,"Use isolated database fixtures for the countermeasure test.");
+      const {randomUUID}=require("node:crypto");
+      const call = async (account,name,args) => {
+        const r=await db.bridge(account.uid,{kind:"rpc",name,args});
+        if(r.error)throw Error(r.error.message);
+        return r.data;
+      };
+      const id=await call(accounts.qc,"ncp_m_create",{p_request:randomUUID(),p_case:{source:"Nội bộ"},
+        p_issues:[{title:"Kiểm thử nhiều người thực hiện",responders:[accounts.responder.uid]}]});
+      const open = async account => {
+        const page=await browserPage(browser,account);
+        await page.getByRole("button",{name:"Danh sách phiếu",exact:true}).click();
+        await page.locator('[data-case="'+id+'"]').first().click();
+        return page;
+      };
+      const writer=await open(accounts.responder);
+      let response=writer.locator("[data-response]");
+      await response.getByRole("button",{name:"+ Dòng đối sách",exact:true}).last().click();
+      const row=response.locator("[data-action-row]").last();
+      await row.locator('[name="content"]').fill("Nội dung gốc");
+      await choose(row,"owners",accounts.responder.uid);
+      await choose(row,"owners",accounts.handler.uid);
+      await choose(row,"roles","ky_thuat");
+      await row.locator("[data-ef-input]").first().setInputFiles({name:"khoi-tao.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF")});
+      await response.getByRole("button",{name:"Lưu nháp",exact:true}).click();
+      await response.locator("[data-existing-action]").waitFor();
+      await response.getByText(/khoi-tao\.pdf/).waitFor();
+      assert.equal(await response.locator("[data-existing-action] [data-remove-action]").count(),0);
+      await response.getByRole("button",{name:"Gửi duyệt",exact:true}).click();
+      await response.getByRole("button",{name:"Gửi duyệt",exact:true}).waitFor({state:"detached"});
+      const manager=await open(accounts.qc);
+      await manager.locator("[data-work]").getByRole("button",{name:"Duyệt",exact:true}).click();
+      await manager.locator("[data-response] [name='implementation']").waitFor();
+      const direct=await open(accounts.handler);
+      const byRole=await open(accounts.role);
+      const roleRow=byRole.locator("[data-response] [data-existing-action]");
+      assert.equal(await roleRow.locator("[data-ef-remove]").count(),0);
+      const directRow=direct.locator("[data-response] [data-existing-action]");
+      await directRow.locator('[name="implementation"]').fill("Đã nhập từ tài khoản được tag");
+      await directRow.getByRole("button",{name:"Lưu dòng",exact:true}).click();
+      await directRow.locator("[data-action-status]").getByText("Đã lưu").waitFor();
+      await roleRow.locator('[name="implementation"]').fill("Nội dung thay đổi bị xung đột");
+      await roleRow.getByRole("button",{name:"Lưu dòng",exact:true}).click();
+      await byRole.locator("#ncp-quality-dialog [data-message]").getByText(/vừa được cập nhật/).waitFor();
+      assert.equal(await roleRow.locator('[name="implementation"]').inputValue(),"Nội dung thay đổi bị xung đột");
+      const refreshed=await open(accounts.role);
+      const fresh=refreshed.locator("[data-response] [data-existing-action]");
+      assert.equal(await fresh.locator('[name="implementation"]').inputValue(),"Đã nhập từ tài khoản được tag");
+      await fresh.locator("[data-ef-input]").first().setInputFiles({name:"ket-qua.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF")});
+      await fresh.getByRole("button",{name:"Hoàn thành",exact:true}).click();
+      await refreshed.locator("[data-action-progress]").getByText("1 / 1 đối sách hoàn thành").waitFor();
+      await fresh.locator("[data-action-history] > summary").click();
+      await fresh.locator("[data-action-log]").getByText(/Hoàn thành ·.*EMP003/).waitFor();
+      assert.match(await fresh.locator("[data-action-log]").textContent(),/Cập nhật minh chứng/);
+      console.log("PASS Chrome countermeasures: role and names, no delete, stale-write conflict, evidence, completion and history.");
+      return;
+    }
     const qc = await browserPage(browser,accounts.qc);
     await qc.getByRole("button",{name:"Mở phiếu mới",exact:true}).click();
     let form = qc.locator("form[data-create]");

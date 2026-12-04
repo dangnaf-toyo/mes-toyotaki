@@ -49,13 +49,34 @@ const NcpDoiSachBoard = (() => {
     <div class="field-row"><label>Loại <select name="loai" required><option value="">Chọn loại</option><option value="noi_bo">Nội bộ</option><option value="khach_hang">Khách hàng</option></select></label></div>
     <div class="field-row"><label>Nội dung vấn đề <textarea name="van_de" required></textarea></label></div>
     <div class="field-row"><label>Người phụ trách <input name="nguoi_phu_trach" id="ncp-board-owner"></label></div>
+    <div class="field-row" data-assignments><label>Tài khoản thực hiện <select name="owners" multiple size="4"></select></label>
+    <label>Vai trò thực hiện <select name="roles" multiple size="4"></select></label></div>
     <div class="field-row"><label>Hạn trả lời (giờ Việt Nam) <input name="han_tra_loi" type="datetime-local" step="1"></label></div>
     <div class="field-row"><label>Nội dung trả lời <textarea name="noi_dung_tra_loi"></textarea></label></div>
+    <div class="field-row" data-implementation hidden><label>Nội dung thực hiện <textarea name="implementation"></textarea></label></div>
+    <div data-board-evidence></div><p data-board-progress></p>
     <p data-error role="alert"></p><details hidden data-details><summary>Chi tiết kỹ thuật</summary><pre></pre></details>
-    <button class="btn" type="submit">Lưu</button> <button class="btn" type="button" data-close>Đóng</button>
-    <h4>Lịch sử thay đổi</h4><div data-history></div></form>`;
+    <button class="btn" type="submit" value="plan">Lưu đối sách</button>
+    <button class="btn" type="submit" value="save" formnovalidate hidden>Lưu thực hiện</button>
+    <button class="btn" type="submit" value="complete" formnovalidate hidden>Hoàn thành</button>
+    <button class="btn" type="submit" value="delete" formnovalidate hidden>Xóa</button>
+    <button class="btn" type="button" data-close>Đóng</button>
+    <div data-action-history-panel></div><details><summary>Lịch sử trước nâng cấp</summary><div data-history></div></details></form>`;
   document.body.append(dialog);
   const form = dialog.querySelector("form");
+  const evidence = NcpFormEvidence;
+  evidence.mount(dialog);
+  const rpc = async (name,args = {}) => {
+    const r = await sb.rpc(name,args);
+    if (r.error) throw r.error;
+    return r.data;
+  };
+  const button = mode => form.querySelector('[value="' + mode + '"][type="submit"]');
+  const identity = new Map();
+  dialog.addEventListener("toggle",event => {
+    if (event.target.open && event.target.hasAttribute("data-action-history") && selected)
+      evidence.loadHistory(event.target,selected.id_ncp,true,id => identity.get(id) || id);
+  },true);
   let rows = [],
     selected = null,
     limit = 50;
@@ -95,9 +116,14 @@ const NcpDoiSachBoard = (() => {
     panel.querySelector("[data-more]").hidden = filtered.length <= limit;
   }
   async function open(row) {
-    selected = row;
     form.reset();
-    const cases = await Qc02Data.readAll("duc_ncp");
+    const [cases,access,people,details] = await Promise.all([
+      Qc02Data.readAll("duc_ncp"),rpc("ncp_m_action_context"),rpc("ncp_m_people"),
+      row ? rpc("ncp_legacy_action_info",{p_row:row.id}) : null,
+    ]);
+    selected = row ? details : null;
+    if (row && !selected) throw Error("Đối sách đã thay đổi. Hãy tải lại.");
+    for (const p of people || []) identity.set(p.uid,[p.code,p.name].filter(Boolean).join(" · "));
     form.elements.id_ncp.innerHTML = cases
       .map((r) => `<option value="${E(r.id_ncp)}">${E(r.id_ncp)}</option>`)
       .join("");
@@ -109,10 +135,33 @@ const NcpDoiSachBoard = (() => {
       form.elements.han_tra_loi.value = new Date(new Date(row.han_tra_loi).getTime() + 7 * 3600000)
         .toISOString()
         .slice(0, 19);
+    const canPlan = !selected || selected.can_plan;
+    const canAssign = canPlan && (!selected || selected.can_assign);
+    for (const [key,items,values] of [
+      ["owners",[...identity],selected?.assignee_ids || []],
+      ["roles",(access?.roles || []).map(code => [code,evidence.roleLabel(code)]),selected?.assignee_roles || []],
+    ]) {
+      form.elements[key].replaceChildren(...items.map(([value,label]) => new Option(label,value,false,values.includes(value))));
+      form.elements[key].disabled = !canAssign;
+    }
+    for (const key of ["loai","van_de","han_tra_loi","nguoi_phu_trach"]) form.elements[key].disabled = !canAssign;
+    form.elements.noi_dung_tra_loi.disabled = !canPlan;
+    form.elements.implementation.value = selected?.implementation || "";
+    form.elements.implementation.disabled = !selected?.can_implement;
+    form.querySelector("[data-implementation]").hidden = !selected?.can_implement && !selected?.implementation;
+    button("plan").hidden = !canPlan;
+    button("save").hidden = !selected?.can_implement;
+    button("complete").hidden = !selected?.can_complete || !!selected.completed_at;
+    button("delete").hidden = !selected?.can_delete;
+    form.querySelector("[data-board-progress]").textContent = selected?.completed_at ? "Đã hoàn thành" : "";
+    form.querySelector("[data-action-history-panel]").innerHTML = selected ? evidence.historyMarkup(selected.id) : "";
+    const gallery = form.querySelector("[data-board-evidence]");
+    gallery.innerHTML = selected ? evidence.markup("action-" + selected.id,selected.can_plan || selected.can_implement) : "";
     dialog.querySelector("[data-error]").textContent = "";
     dialog.querySelector("[data-details]").hidden = true;
     dialog.querySelector("[data-history]").textContent = "";
     dialog.showModal();
+    if (selected) await evidence.refresh(gallery,"legacy/" + selected.id_ncp);
     if (row) {
       const h = await sb.from("ncp_doi_sach_lich_su").select("*").eq("id_doi_sach", row.id).order("id");
       dialog.querySelector("[data-history]").innerHTML = (h.data || [])
@@ -125,18 +174,30 @@ const NcpDoiSachBoard = (() => {
   }
   form.onsubmit = async (event) => {
     event.preventDefault();
-    const button = form.querySelector("[type=submit]");
-    button.disabled = true;
+    const submitter = event.submitter || button("plan");
+    const mode = submitter.value;
+    if (mode === "delete" && !confirm("Xóa đối sách? Lịch sử và minh chứng đã lưu được giữ lại.")) return;
+    form.inert = true;
     try {
       const data = Object.fromEntries(new FormData(form));
       data.id_ncp = selected?.id_ncp || current || form.elements.id_ncp.value;
       data.han_tra_loi = form.elements.han_tra_loi.value ? form.elements.han_tra_loi.value + "+07:00" : null;
-      data.cap_nhat_luc = selected?.cap_nhat_luc || null;
-      const r = await sb.rpc("ncp_luu_doi_sach", { p_id: selected?.id || null, p_data: data });
-      if (r.error) throw r.error;
+      data.content = form.elements.noi_dung_tra_loi.value;
+      data.owners = [...form.elements.owners.selectedOptions].map(o => o.value);
+      data.roles = [...form.elements.roles.selectedOptions].map(o => o.value);
+      if (!selected) {
+        const id = await rpc("ncp_luu_doi_sach",{p_id:null,p_data:data});
+        selected = await rpc("ncp_legacy_action_info",{p_row:id});
+      }
+      const row = selected;
+      if (mode !== "delete") {
+        const uploaded = await evidence.stage(form,"legacy/" + row.id_ncp);
+        evidence.finish(uploaded);
+      }
+      const updated = await rpc("ncp_legacy_action_save",{p_row:row.id,p_expected:row.cap_nhat_luc,p_mode:mode,p_payload:data});
       window.dispatchEvent(
         new CustomEvent("ncp-doi-sach-saved", {
-          detail: { id: r.data, nhom_cu: selected?.nhom_cu, data },
+          detail: { id:row.id,nhom_cu:row.nhom_cu,data:{...updated,id_ncp:row.id_ncp} },
         }),
       );
       dialog.close();
@@ -147,7 +208,7 @@ const NcpDoiSachBoard = (() => {
       dialog.querySelector("[data-details]").hidden = false;
       dialog.querySelector("[data-details] pre").textContent = e.message || String(e);
     } finally {
-      button.disabled = false;
+      form.inert = false;
     }
   };
   panel.querySelector("[data-add]").onclick = () =>
