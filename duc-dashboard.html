@@ -2775,7 +2775,8 @@ function makeRowHTML(row, stateClass, isActive){
   }
 
   const tdBadge = (isActive && window.ThayDoi) ? ThayDoi.badge(row.ma_may) : '';   // T307: điểm thay đổi đang mở
-  const machineHTML = '<span class="name">' + escapeHtml(row.ma_may) + '</span>' + swapBtn + closedBadge + extendBadge + ipqcBadge + tdBadge + kanbanNoteHTML;
+  const machineHTML = '<span class="name">' + escapeHtml(row.ma_may) + '</span>' + swapBtn + closedBadge + extendBadge + ipqcBadge + tdBadge + kanbanNoteHTML
+    + nutQuetThung(row.ma_may, row.ma_sp);
 
   const moldBadge = _renderMoldBadge(row);
   const moldIssueBadge = _renderMoldIssueBadge(row);
@@ -2893,15 +2894,28 @@ function makeRowHTML(row, stateClass, isActive){
       '<div class="col-issue">' + issueHTML + '</div>' +
       '<div class="col-chips">' + chipsHTML + '</div>' +
       '<div class="col-action">' +
-        (row.ma_sp ? '<button class="action-btn" title="In tem QR — tự điền mã SP/tên SP/máy/người thao tác" onclick=\'openTemPrint(' + idDongJson + ')\'>🖨</button>' : '') +
+        (row.ma_sp ? '<button class="action-btn" title="' + (laMayCatGate(row.ma_may) ? 'In tem trước theo KH (dán thùng, đầy thùng quét)' : 'In tem QR — tự điền mã SP/tên SP/máy/người thao tác') + '" onclick=\'openTemPrint(' + idDongJson + ')\'>🖨</button>' : '') +
         '<button class="action-btn" title="Chỉnh sửa kế hoạch" onclick=\'openPlanModal(' + JSON.stringify(row.ma_may) + ', ' + idDongJson + ')\'>⋯</button>' +
       '</div>' +
     '</div>';
 }
 
+// T438: máy cắt gate 8001/8002 — in tem trước theo KH (intem › Đúc · Theo KH), đầy thùng bấm
+// "Quét thùng" mở màn quét đã chọn sẵn công đoạn Cắt gate + máy + mã.
+function laMayCatGate(maMay){ return /^Cắt gate/i.test(maMay || ''); }
+function nutQuetThung(maMay, maSp){
+  if (!laMayCatGate(maMay)) return '';
+  const q = new URLSearchParams({ cd: 'Cắt gate', may: maMay, ve: '1' });
+  if (maSp) q.set('sp', maSp);
+  return '<a class="btn btn-ghost" style="display:inline-block;margin-top:4px;padding:3px 10px;font-size:12px" href="ghi-nhan-tem-thanh-pham.html?' + q.toString() + '">📷 Quét thùng</a>';
+}
 function openTemPrint(idDong){
   const row = state.rows.find(r => r.id_dong === idDong);
   if (!row || !row.ma_sp) return;
+  if (laMayCatGate(row.ma_may)) {
+    window.open(TEM_PRINT_URL + '?' + new URLSearchParams({ tab: 'kanban', mayDuc: row.ma_may, maSP: row.ma_sp }).toString(), '_blank');
+    return;
+  }
   const isDayShift = (state.ca === 'Ca ngày' || state.ca === 'Ca 1');
   const nguoiTT = (isDayShift ? row.nv_ca_ngay : row.nv_ca_dem) || '';
   const params = new URLSearchParams({
@@ -2921,7 +2935,7 @@ function makeNoPlanRowHTML(maMay){
   }
   return '<div class="row" data-state="no-plan" data-ma-may="' + escapeHtml(maMay) + '">' +
       '<div class="stripe"></div>' +
-      '<div class="col-machine"><span class="name">' + escapeHtml(maMay) + '</span>' + kanbanNoteHTML + '</div>' +
+      '<div class="col-machine"><span class="name">' + escapeHtml(maMay) + '</span>' + kanbanNoteHTML + nutQuetThung(maMay, '') + '</div>' +
       '<div class="col-product empty">Không có kế hoạch</div>' +
       '<div class="col-mold"><span class="no-plan-note">—</span></div>' +
       '<div class="col-prod"><span class="no-plan-note">—</span></div>' +

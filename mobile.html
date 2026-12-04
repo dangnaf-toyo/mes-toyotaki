@@ -1259,6 +1259,11 @@ function openMachineDetail(idDong, isRefresh, maMayNoPlan){
   }).join('') : '';
 
   const btns = [];
+  // T438: máy cắt gate — đầy thùng quét tem (mở màn quét chọn sẵn Cắt gate + máy + mã).
+  if (laMayCatGate(row.ma_may)) {
+    const q = new URLSearchParams({ cd: 'Cắt gate', may: row.ma_may, sp: row.ma_sp || '', ve: '1' });
+    btns.push(`<a class="action-btn primary" style="text-decoration:none" href="ghi-nhan-tem-thanh-pham.html?${q.toString()}"><span class="ic">📷</span>Quét thùng<span class="chev">›</span></a>`);
+  }
   btns.push(`<button class="action-btn" onclick='openPlanScreen(${JSON.stringify(idDong)})'><span class="ic">📋</span>Sửa kế hoạch<span class="chev">›</span></button>`);
   if (row.open_gio_phat_sinh) {
     suCoList.forEach(s => {
@@ -1658,9 +1663,14 @@ async function submitShotMobile(){
 // =============================================================================
 // IN TEM QR
 // =============================================================================
+function laMayCatGate(maMay){ return /^Cắt gate/i.test(maMay || ''); }   // T438
 function openTemPrintMobile(){
   const row = state.rows.find(r => r.id_dong === state.currentIdDong);
   if (!row || !row.ma_sp) return;
+  if (laMayCatGate(row.ma_may)) {   // T438: in tem trước theo KH
+    window.open(TEM_PRINT_URL + '?' + new URLSearchParams({ tab: 'kanban', mayDuc: row.ma_may, maSP: row.ma_sp }).toString(), '_blank');
+    return;
+  }
   const isDayShift = (state.ca === 'Ca ngày' || state.ca === 'Ca 1');
   const nguoiTT = (isDayShift ? row.nv_ca_ngay : row.nv_ca_dem) || '';
   const params = new URLSearchParams({
