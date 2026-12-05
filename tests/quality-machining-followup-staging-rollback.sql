@@ -40,6 +40,12 @@ begin
   select * into strict q from ipqc_gc_queue_v2() where ma_may=machine;
   if q.trang_thai<>'dung' or q.due_at is not null then raise exception 'Dừng sản xuất đang bị tính hạn'; end if;
   update gc_su_co set gio_tro_lai=now() where id=sc;
+  insert into gc_su_co(ma_may,id_tram,ngay,ca,ma_sp,loai_su_co,gio_phat_sinh,van_de)
+    values(machine,machine,shift.ngay,shift.ca,model,'B2 — Sự cố CL phôi đầu vào',now()-interval '1 minute','QA QC phôi') returning id into sc;
+  select * into strict q from ipqc_gc_queue_v2() where ma_may=machine;
+  if q.trang_thai<>'cho_qc' or q.check_type<>'sau_su_co' or q.incident_id is distinct from sc then
+    raise exception 'Sự cố chất lượng phôi B2 bị xếp vào dừng sản xuất'; end if;
+  update gc_su_co set huy_luc=now() where id=sc;
 
   result:=ipqc_gc_luu_tieu_chuan(jsonb_build_object('ma_sp',model,'phien_ban','A','buoc_gia_cong','OP 1','ma_ban_ve','QA',
     'ngay_hieu_luc',(test_day-1)::text,'dung_sai_co_dau',true,
@@ -66,14 +72,23 @@ begin
   if not exists(select 1 from ipqc_btk_muc where id_btk=release_cast and no_hien_thi='LOT-A/2' and muc_no>0)
     then raise exception 'Ký hiệu Đúc chưa được lưu'; end if;
 
-  perform set_config('request.jwt.claim.sub',helper::text,true);
-  if not ipqc_gc_active_account() then raise exception 'Tài khoản MES đang hoạt động bị từ chối'; end if;
+  perform set_config('role','authenticated',true);
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
+  if not ipqc_gc_active_account() then raise exception 'Admin đang hoạt động bị từ chối'; end if;
   sid:=ipqc_gc_start(machine,model,1,null,'dinh_ky');
+  if ipqc_gc_read_draft(sid)->>'id' is distinct from sid::text then raise exception 'Admin không mở được phiên vừa tạo'; end if;
+  if has_column_privilege('authenticated','public.ipqc_gc_inspection','draft_data','select')
+    or has_function_privilege('anon','public.ipqc_gc_read_draft(uuid)','execute') then
+    raise exception 'Bản nháp bị mở rộng quyền đọc ngoài RPC'; end if;
+  perform set_config('request.jwt.claim.sub',helper::text,true);
+  if not ipqc_gc_active_account() or ipqc_gc_start(machine,model,1,null,'dinh_ky')<>sid then
+    raise exception 'Tài khoản MES thứ hai không tiếp tục được phiên Admin'; end if;
   if ipqc_gc_session_standard(sid)->'btk'->>'id'<>rev::text then raise exception 'Sai tiêu chuẩn'; end if;
   if ipqc_gc_save_draft(sid,0,'{"note":"1"}')<>1 then raise exception 'Chưa lưu bản nháp'; end if;
   perform set_config('request.jwt.claim.sub',admin_id::text,true);
   if ipqc_gc_start(machine,model,1,null,'dinh_ky')<>sid then raise exception 'Tạo trùng phiên'; end if;
-  if not ipqc_gc_open_access(sid::text) then raise exception 'Không tiếp tục được phiên của người khác'; end if;
+  if not ipqc_gc_open_access(sid::text) or ipqc_gc_read_draft(sid)->'draft_data'->>'note' is distinct from '1' then
+    raise exception 'Không đọc được bản nháp của phiên người khác'; end if;
   rejected:=false;
   begin perform ipqc_gc_save_draft(sid,0,'{"note":"2"}'); exception when serialization_failure then rejected:=true; end;
   if not rejected then raise exception 'Cho phép ghi đè bản nháp'; end if;
@@ -105,8 +120,9 @@ begin
   if not rejected then raise exception 'Xác nhận không tái phát với hạng mục chưa đo'; end if;
   payload:=payload||jsonb_build_object('recurrence',jsonb_build_object(sid||':defect:GC01','khong_tai_phat'));
   if ipqc_gc_finish_shared(followup,0,payload)<>'OK' then raise exception 'Kết luận ngoại quan sai'; end if;
-  if not exists(select 1 from ipqc_gc_inspection where id=followup and recurrence ? (sid||':defect:GC01')) then
+  if not exists(select 1 from ipqc_gc_session_history h where h.session_id=followup and h.action='finish'
+    and h.after_data->'recurrence' ? (sid||':defect:GC01')) then
     raise exception 'Xác nhận tái phát không được lưu theo kết quả ngoại quan'; end if;
 end $check$;
-select 'PASS labels, actual production clock, non-quality pauses, shared draft, audit, partial NG, and recurrence' result;
+select 'PASS authenticated Admin start, actual production clock, non-quality pauses, shared draft, audit, partial NG, and recurrence' result;
 rollback;

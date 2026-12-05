@@ -1127,7 +1127,7 @@
         const saved = matches.flat().filter(k => typeof k.dat === 'boolean');
         const ng = saved.filter(k => !k.dat).length;
         const numeric = m.kieu === 'so';
-        const measured = saved.filter(k => k.gia_tri != null && Number.isFinite(Number(k.gia_tri)));
+        const measured = saved.filter(k => Number.isFinite(S().num(k.gia_tri)));
         const scopes = casting ? [...new Set(measured.map(k => k.ma_cvt || ''))] : [''];
         const series = numeric ? scopes.map(code => diemVaViPham(data, m, loc, st.cd, code)) : [];
         const vals = series.flatMap(s => s.pts.flatMap(p => p.vals));
@@ -1147,7 +1147,7 @@
         if (!tags.length) tags.push(numeric ? '<span class="tag ok">Ổn định</span>' :
           saved.length ? '<span class="tag ok">OK</span>' : '<span class="tag no">Chưa kiểm</span>');
         const sessions = casting
-          ? matches.filter(group => group.some(k => numeric ? k.gia_tri != null && Number.isFinite(Number(k.gia_tri)) : typeof k.dat === 'boolean')).length
+          ? matches.filter(group => group.some(k => numeric ? Number.isFinite(S().num(k.gia_tri)) : typeof k.dat === 'boolean')).length
           : numeric ? series[0].pts.length : saved.length;
         const link = numeric ? ' class="clk' + (m.muc_no === st.no ? ' sel' : '') + '" data-chonno="' + m.muc_no + '"' : '';
         const dimension = numeric ? ' <span class="mono">' + esc(casting ? S().chuanText(m) : IpqcGcStandard.dimension(m)) + '</span>' : '';

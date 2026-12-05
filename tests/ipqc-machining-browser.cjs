@@ -40,10 +40,14 @@ function fixture() {
         {...gc,id_tram:"WAIT",ma_may:"MC02",trang_thai:"cho_hang",due_at:null}]};
       case "ipqc_gc_preview_standard": return {data:{status:"ok",btk:standard,muc:[feature]}};
       case "ipqc_gc_ng_history": return {data:[{...saved,cong_doan:"2",points:[{no:1,label:"PIN-A",item:"Đường kính",mau:1,value:0.2}]}]};
-      case "ipqc_gc_save_draft": session.draft_data=args.p_draft; session.draft_version=(session.draft_version || 0)+1; return {data:session.draft_version};
+      case "ipqc_gc_save_draft":
+        if ((session.draft_version || 0) !== (args.p_version || 0)) return {error:{code:"40001",message:"Bản nháp đã thay đổi"}};
+        session.draft_data = structuredClone(args.p_draft);
+        return {data:session.draft_version=(session.draft_version || 0)+1};
       case "ipqc_gc_open_sessions": return {data:started?[session]:[]};
       case "ipqc_gc_start":
         db.beginArgs = args; started = true; return {data:session.id};
+      case "ipqc_gc_read_draft": return {data:structuredClone(session)};
       case "ipqc_gc_session_standard": return {data:{status:"ok",btk:standard,muc:[feature]}};
       case "ipqc_gc_finish_shared": db.finished = args; started = false; return {data:"NG"};
       case "ipqc_do_du_lieu":
@@ -52,7 +56,7 @@ function fixture() {
             kq:[{muc_no:1,gia_tri:-0.2,dat:true}]},
           {id_btk:2,thoi_diem:stamp(10),ma_may:"MC01",tieu_chuan:{id:2,phien_ban:"B",buoc_gia_cong:"OP 3"},
             muc_tieu_chuan:[{...feature,hang_muc:"Lỗ OP 3",danh_nghia:20,lsl:19,usl:21}],
-            kq:[{muc_no:1,gia_tri:20,dat:true}]},
+            kq:[{muc_no:1,gia_tri:20,dat:true},{muc_no:1,gia_tri:null},{muc_no:1,gia_tri:" "},{muc_no:1}]},
         ]}};
       case "ipqc_qc_history_filters":
         return {data:{days:[day],machines:["MC01"],models:args.p_department==="gia_cong"?["PART","OLD"]:
@@ -62,7 +66,7 @@ function fixture() {
   };
   window.sb = db;
   window.IS_PROD = false;
-  window.MesAuth = {getSession:async()=>({user:{id:"u1"}}),getMyRow:async()=>({role:"nhan_vien"}),getCurrentUserIdentity:async()=>"Inspector"};
+  window.MesAuth = {getSession:async()=>({user:{id:"u1"}}),requireAuth:async()=>({user:{id:"u1"}}),getMyRow:async()=>({role:"admin"}),getCurrentUserIdentity:async()=>"Inspector"};
   window.MesNav = {setTitle(){}};
   window.sbTaiHet = async make => await make();
   window.XLSX = {utils:{book_new:()=>({}),json_to_sheet:r=>r,book_append_sheet:(book,rows)=>book.rows=rows},
@@ -103,7 +107,7 @@ function fixture() {
     assert.equal(await page.locator("#gcDefects input:checked").count(),0);
     assert.equal(await page.locator(".gc-card progress").count(),0);
     await page.locator("[data-result]").first().fill("−0,3");
-    await page.getByRole("button",{name:"Không tái phát",exact:true}).first().click();
+    assert.equal(await page.getByRole("button",{name:"Không tái phát",exact:true}).first().getAttribute("aria-pressed"),"false");
     assert.equal(await page.locator(".measure-ok").count(),1);
     assert.equal(await page.locator(".measure-ng").count(),0);
     await page.locator("[data-cvt]").nth(1).fill("PIN-B");
@@ -113,6 +117,25 @@ function fixture() {
     await page.locator("#gcInspectionNote").fill("Kiểm tra NG trong fixture.");
     await page.locator("#gcSaveDraft").click();
     await page.waitForFunction(() => document.getElementById("gcDraftStatus").textContent==="Đã lưu nháp");
+    await page.evaluate(() => {
+      const server=sb.tables.ipqc_gc_inspection[0];
+      server.draft_data.appearance["2"]={mark:"OK",codes:[],note:""};
+      server.draft_version++;
+    });
+    await page.getByRole("button",{name:"Không tái phát",exact:true}).first().click();
+    await page.locator("#gcSaveDraft").click();
+    await page.waitForFunction(() => sb.tables.ipqc_gc_inspection[0].draft_data.recurrence["GC-SAVED:size:1"]==="khong_tai_phat");
+    await page.evaluate(() => {
+      const server=sb.tables.ipqc_gc_inspection[0];
+      server.draft_data.appearance["1"]={mark:"OK",codes:[],note:""};
+      server.draft_version++;
+    });
+    await page.locator('[data-group="1"] textarea').fill("Ghi chú đầu đo");
+    await page.locator("#gcSaveDraft").click();
+    await page.locator("#gcResolveDraft").waitFor();
+    assert.equal(await page.getByLabel("Cào xước").isChecked(),true);
+    await page.locator("#gcResolveDraft").click();
+    await page.waitForFunction(() => sb.tables.ipqc_gc_inspection[0].draft_data.appearance["1"].note==="Ghi chú đầu đo");
     await page.getByRole("button",{name:"Về hàng đợi",exact:true}).click();
     await page.getByRole("button",{name:"MC01",exact:true}).click();
     await page.getByRole("button",{name:"Tiếp tục kiểm tra",exact:true}).click();

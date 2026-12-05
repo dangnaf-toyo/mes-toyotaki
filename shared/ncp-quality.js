@@ -689,7 +689,7 @@ const NcpQuality = (() => {
     const ticket = { id:c.id_ncp,number:c.id_ncp,legacy:true,opened_at:c.ngay_tao,opened_name:c.nguoi_mo_case,
       occurred_at:c.thoi_diem_phat_sinh || c.ngay_phat_sinh || c.checkpoint_at,
       customer:c.source_customer_name || c.source_customer_code,searchCustomer:product?.ten_khach_hang,
-      title:c.ten_phieu,legacyStatus:c.trang_thai,legacyApproval:c.rc_trang_thai_duyet,
+      title:c.ten_phieu,opened_by:c.nguoi_mo_uid,legacyStatus:c.trang_thai,legacyApproval:c.rc_trang_thai_duyet,
       source:{ customer:"Khách hàng",machine:"IPQC",department:"Nội bộ" }[c.source_type] || c.source_type };
     const issue = { title:c.mo_ta_loi,description:c.noi_dung || c.mo_ta_van_de,
       products:[{ code:c.ma_sp,name:c.ten_sp || product?.ten_sp,model:c.model || c.ma_model || product?.ma_sp_khach_hang }],
@@ -795,7 +795,8 @@ const NcpQuality = (() => {
       (["approved","implementing"].includes(issue.status) && (assignedIssue(issue) || actionAccess.manager)));
     const view = ticket.legacy ? legacyDetail : button("Xem đối sách",'data-case="' + id + '" data-countermeasure="view"');
     const legacyReply = ticket.legacy && issues.some(issue => ["draft","returned"].includes(issue.status)) &&
-      (state.manager || ownLegacy().some(row => row.ticket.id === ticket.id));
+      (state.manager || actionAccess.manager || actionAccess.mine.includes("ipqc") || ticket.opened_by === uid ||
+        ownLegacy().some(row => row.ticket.id === ticket.id));
     const primary = legacyReply ? '<a class="btn btn-outline" href="ncp-detail.html?id=' + encodeURIComponent(ticket.id) + '#ncp-countermeasures">Trả lời đối sách</a>' :
       reply ? button("Trả lời đối sách",'data-case="' + id + '" data-issue="' + esc(reply.id) + '" data-countermeasure="reply"') : view;
     const extra = (reply || legacyReply ? view : "") + (ticket.legacy ? (updating ? legacyUpdate : "") +
