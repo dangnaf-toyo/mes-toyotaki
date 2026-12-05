@@ -1,6 +1,6 @@
 begin;
 set local lock_timeout = '5s';
-alter table public.ipqc_btk_muc drop constraint ipqc_btk_muc_no_hien_thi_check;
+alter table public.ipqc_btk_muc drop constraint if exists ipqc_btk_muc_no_hien_thi_check;
 alter table public.ipqc_btk_muc add constraint ipqc_btk_muc_no_hien_thi_check
   check (length(btrim(no_hien_thi)) between 1 and 80 and no_hien_thi !~ '[[:cntrl:]]');
 

@@ -12,7 +12,7 @@ grant execute on function public.ipqc_gc_start(text,text,integer,timestamptz,tex
 
 -- Read drafts through the same active-account and open-session checks as writes.
 -- The base table deliberately grants only its historical result columns.
-create function public.ipqc_gc_read_draft(p_id uuid) returns jsonb
+create or replace function public.ipqc_gc_read_draft(p_id uuid) returns jsonb
 language plpgsql stable security definer set search_path=public as $$
 declare draft jsonb;
 begin
@@ -31,7 +31,7 @@ revoke all on function public.ipqc_gc_read_draft(uuid) from public,anon;
 grant execute on function public.ipqc_gc_read_draft(uuid) to authenticated;
 
 -- Apply the ticket-scoped NCP permission to the old RPC entry points as well.
-create function public.ncp_legacy_can_plan(p_id_ncp text) returns boolean
+create or replace function public.ncp_legacy_can_plan(p_id_ncp text) returns boolean
 language sql stable security definer set search_path=public as $$
   select p_id_ncp is not null and ncp_anh_duoc_sua(p_id_ncp) and exists (
     select 1 from duc_ncp c where c.id_ncp=p_id_ncp and c.trang_thai is distinct from 'dong'
@@ -43,6 +43,7 @@ do $patch$
 declare ddl text; before_guard text; target text;
 begin
   ddl:=pg_get_functiondef('public.duc_ncp_update_root_cause(text,text,text,text,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'::regprocedure);
+  if strpos(ddl,'ncp_legacy_can_plan')=0 then -- T454: đã vá thì bỏ qua
   target:='into v_trang_thai_duyet, v_han_cu, v_mo_uid from duc_ncp where id_ncp = p_id_ncp;';
   if strpos(ddl,target)=0 then raise exception 'Phiên bản RPC lưu đối sách NCP chưa khớp.'; end if;
   ddl:=replace(ddl,target,$sql$into v_trang_thai_duyet, v_han_cu, v_mo_uid from duc_ncp where id_ncp = p_id_ncp for update;
@@ -50,15 +51,20 @@ begin
     raise exception 'Không có quyền lưu đối sách của phiếu này hoặc phiếu đã đóng.' using errcode='42501';
   end if;$sql$);
   execute ddl;
+  end if;
 
   ddl:=pg_get_functiondef('public.ncp_legacy_plan_save(jsonb,timestamptz)'::regprocedure);
+  if strpos(ddl,'ncp_legacy_can_plan')=0 then
   target:=$old$if auth.uid() is null then raise exception 'Cần đăng nhập MES' using errcode='42501'; end if;$old$;
   if strpos(ddl,target)=0 then raise exception 'Phiên bản RPC lưu nháp NCP chưa khớp.'; end if;
   execute replace(ddl,target,$sql$if not public.ncp_legacy_can_plan(p_payload->>'p_id_ncp') then
     raise exception 'Không có quyền lưu đối sách của phiếu này hoặc phiếu đã đóng.' using errcode='42501';
   end if;$sql$);
 
+  end if;
+
   ddl:=pg_get_functiondef('public.duc_ncp_submit_root_cause_for_approval(text,text)'::regprocedure);
+  if strpos(ddl,'ncp_legacy_can_plan')=0 then
   before_guard:=$old$if auth.uid() is not null and not public.has_role(VARIADIC ARRAY['admin', 'qc_manager', 'ipqc', 'nhan_vien_oqc', 'iqc', 'quan_ly_bo_phan', 'truong_ca', 'qlsx_truong_phong']) then
     raise exception '⛔ Tài khoản không có quyền thực hiện thao tác này — cần vai trò: %', 'QC / QLBP / trưởng ca' using errcode = '42501';
   end if;   -- T212$old$;
@@ -71,9 +77,10 @@ begin
     raise exception 'Không có quyền gửi đối sách của phiếu này hoặc phiếu đã đóng.' using errcode='42501';
   end if;$sql$);
   execute ddl;
+  end if;
 end $patch$;
 
-create function public.ncp_legacy_submit_countermeasures(p_id_ncp text,p_expected timestamptz)
+create or replace function public.ncp_legacy_submit_countermeasures(p_id_ncp text,p_expected timestamptz)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare current_update timestamptz;
 begin
