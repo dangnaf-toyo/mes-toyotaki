@@ -304,6 +304,10 @@
     { label: 'Danh mục', href: 'quan-ly-danh-muc.html' },
     { label: 'Năng lực sản xuất', href: 'nang-luc-cnc.html' },
   ] };
+  // T457: quản lý bộ phận sửa danh mục nhân sự bộ phận mình
+  const QL_BP_MENU = { label: 'Quản trị', items: [
+    { label: 'Nhân sự bộ phận', href: 'quan-ly-danh-muc.html?tab=ns' },
+  ] };
 
   // Tiêu đề chuẩn hoá cho từng trang — 1 nguồn duy nhất, thay cho header tự
   // viết riêng (không đồng nhất) ở mỗi trang. Trang nào cần đổi tiêu đề theo
@@ -702,6 +706,9 @@ body{padding-top:var(--navbar-h)}
         if (myRow) {
           if (myRow.role === 'admin') {
             document.getElementById('mnbGroups').innerHTML = groupsHtml(MENU.concat([ADMIN_MENU]), cur) + '<div class="mnb-auth-mobile" id="mnbAuthMobile"></div>';
+            wireGroupButtons();
+          } else if (myRow.role === 'quan_ly_bo_phan' && (myRow.bo_phan_phu_trach || []).length) {
+            document.getElementById('mnbGroups').innerHTML = groupsHtml(MENU.concat([QL_BP_MENU]), cur) + '<div class="mnb-auth-mobile" id="mnbAuthMobile"></div>';
             wireGroupButtons();
           }
         }
