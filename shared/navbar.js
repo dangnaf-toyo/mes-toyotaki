@@ -339,6 +339,7 @@
     'bao-cao-to-khuon-tuan.html': { icon: '📊', title: 'Báo cáo tuần tổ khuôn', desc: 'KH bảo dưỡng, vấn đề khuôn, sự cố, linh kiện, theo người — biểu đồ QC', noTitleBar: true },
     'bao-duong-thiet-bi.html': { icon: '🛠', title: 'Bảo dưỡng thiết bị', desc: 'Kế hoạch bảo dưỡng tháng / năm', noTitleBar: true },   // T451
     'checksheet-thiet-bi.html': { icon: '📋', title: 'Check sheet bảo dưỡng thiết bị', desc: 'Ghi kết quả bảo dưỡng, ảnh, IPQC sau bảo dưỡng', noTitleBar: true },
+    'su-co-thiet-bi.html': { icon: '⚠', title: 'Sự cố thiết bị', desc: 'Sự cố A1/A3 của Đúc, Gia công, Sơn, Bavia: nguyên nhân, xử lý, ảnh, linh kiện thay', noTitleBar: true },   // T453
     'linh-kien-thiet-bi.html': { icon: '🔩', title: 'Linh kiện thiết bị', desc: 'Kho linh kiện tiêu hao thiết bị: tồn, nhập, xuất thay, kiểm kê', noTitleBar: true },   // T452
     'quan-ly-thiet-bi.html': { icon: '⚙', title: 'Quản lý thiết bị', desc: 'Danh sách thiết bị, hạng mục bảo dưỡng định kỳ', noTitleBar: true },   // T450
     'quan-ly-khuon.html': { icon: '🧊', title: 'Quản lý khuôn', desc: 'Danh sách khuôn, vấn đề khuôn, hạng mục check sheet bảo dưỡng', noTitleBar: true },
@@ -396,6 +397,7 @@
     ] },
     to_thiet_bi: { label: 'Tổ thiết bị', tabs: [   // T450
       { label: 'Bảo dưỡng', href: 'bao-duong-thiet-bi.html', also: ['checksheet-thiet-bi.html'] },   // T451
+      { label: 'Sự cố', href: 'su-co-thiet-bi.html' },   // T453
       { label: 'Linh kiện', href: 'linh-kien-thiet-bi.html' },   // T452
       { label: 'Quản lý thiết bị', href: 'quan-ly-thiet-bi.html' },
     ] },

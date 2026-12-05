@@ -457,6 +457,7 @@
 <script src="shared/navbar.js?v=T413"></script>
 <script src="shared/loi-chung.js?v=T265"></script>
 <script src="shared/bavia-in-tem.js?v=t151"></script>
+<script src="shared/su-co-cd.js?v=T453"></script>
 <script>
 /* ── Danh mục cố định ─────────────────────────────────────────────────────── */
 // T265: tên lỗi NG lấy từ danh mục lỗi chung (shared/loi-chung.js), vd "D01 Rỗ khí".
@@ -582,7 +583,8 @@ async function taiLai() {
   // Đang mở báo cáo kết ca thì giữ nguyên ca đang xem; đóng báo cáo mới chuyển sang ca sau.
   if (!caTuChon && !laCaMo() && $('#rpModal').hidden) veCaMo();
   const ngay = $('#fNgay').value, ca = $('#fCa').value;
-  const { data, error } = await sb.rpc('bavia_du_lieu', { p_ngay: ngay, p_ca: ca });
+  SuCoCd.init({ congDoan: 'Bavia', onDoi: () => renderAll() });   // T453: báo dừng / sự cố
+  const [{ data, error }] = await Promise.all([sb.rpc('bavia_du_lieu', { p_ngay: ngay, p_ca: ca }), SuCoCd.tai(ngay, ca)]);
   if (error) { errFlash(error); renderAll(); return; }
   D = data;
   const maD2 = [...new Set(D.lines.filter(l => l.info && l.info.dang === 2).map(l => l.ma_sp))];
@@ -633,8 +635,9 @@ function renderKpis() {
   const b1 = L.reduce((s, l) => s + (l.thung || []).filter(b => b.dang === 1).length, 0);
   const b2 = L.reduce((s, l) => s + (l.thung || []).filter(b => b.dang === 2).length, 0);
   const pct = kh ? Math.round(ok / kh * 100) : 0;
+  const sc = SuCoCd.tong();   // T453
   $('#kpis').innerHTML =
-    '<div class="kpi"><div class="l">Kế hoạch ca</div><div class="v">' + fmt(kh) + '</div><div class="s">pcs · ' + L.length + ' line</div></div>' +
+    '<div class="kpi"><div class="l">Kế hoạch ca</div><div class="v">' + fmt(kh) + '</div><div class="s">pcs · ' + L.length + ' line' + (sc.lan ? ' · <b style="color:var(--alarm-fg)">dừng ' + sc.lan + ' lần ' + sc.phut + '′</b>' : '') + '</div></div>' +
     '<div class="kpi"><div class="l">Thực tế OK · ' + pct + '% KH</div><div class="v">' + fmt(ok) + '</div><div class="bar"><i style="width:' + Math.min(pct, 100) + '%"></i></div></div>' +
     '<div class="kpi warn"><div class="l">Hàng test</div><div class="v">' + fmt(test) + '</div><div class="s">' + dangTest + ' đang test</div></div>' +
     '<div class="kpi bad"><div class="l">NG</div><div class="v">' + fmt(ng) + '</div><div class="s">' + (ok + ng ? (ng / (ok + ng) * 100).toFixed(1) : '0.0') + '% tổng</div></div>' +
@@ -650,7 +653,7 @@ function lineCard(l) {
     : l.info.dang === 1 ? '<span class="chip ship">' + esc(String(l.info.ten_khach_hang || 'Xuất hàng').split(/[ (,]/)[0]) + '</span>'
     : '<span class="chip flow">→ ' + esc(nextStep(l)) + '</span>';
   return '<button type="button" class="line ' + (l.ten_line === selLine ? 'sel' : '') + '" data-line="' + esc(l.ten_line) + '">' +
-    '<div class="t"><span class="dot ' + (ops.length ? '' : 'idle') + '"></span>' + esc(l.ten_line) + '<span class="sp"></span>' + doBadge + chip + '</div>' +
+    '<div class="t"><span class="dot ' + (ops.length ? '' : 'idle') + '"></span>' + esc(l.ten_line) + SuCoCd.chip(l.ten_line) + '<span class="sp"></span>' + doBadge + chip + '</div>' +
     '<div class="ma">' + esc(l.ma_sp) + '</div>' +
     '<div class="who">' + (ops.length ? esc(ops.join(', ')) : 'Chưa gán người') + '</div>' +
     '<div class="who">KT: ' + (l.nguoi_kiem_tra ? esc(l.nguoi_kiem_tra) : '<b style="color:var(--alarm-fg)">chưa chọn</b>') + '</div>' +
@@ -830,7 +833,8 @@ function renderWs() {
   const T = l.thung || [];
   $('#ws').innerHTML =
     '<div class="card"><div class="ws-head">' +
-      '<div class="ws-id"><div class="l1"><b>' + esc(l.ten_line) + '</b>' + dangChip + (khoa ? '<span class="chip mute">Ca đã kết</span>' : '') + '</div>' +
+      '<div class="ws-id"><div class="l1"><b>' + esc(l.ten_line) + '</b>' + dangChip + (khoa ? '<span class="chip mute">Ca đã kết</span>' : '') +
+        SuCoCd.chip(l.ten_line) + ' ' + SuCoCd.nut(l.ten_line, { maSp: l.ma_sp, khoa }) + '</div>' +
         '<div class="l2"><span class="mono">' + esc(l.ma_sp) + '</span> · ' + esc(l.ten_sp || '') + (info.ten_khach_hang ? ' · ' + esc(info.ten_khach_hang) : '') +
         (!khoa ? ' <button class="link-btn" type="button" id="btnEditLine">Sửa line</button>' : '') + '</div>' +
         (route ? '<div class="route">' + route + '</div>' : '<div class="flash bad">' + esc(info.error || '') + '</div>') + '</div>' +

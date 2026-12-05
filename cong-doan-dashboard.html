@@ -400,6 +400,7 @@ td.num{text-align:right;font-weight:700;font-family:'JetBrains Mono',monospace}
 <script src="shared/supabase-client.js?v=T413"></script>
 <script src="shared/navbar.js?v=T413"></script>
 <script src="shared/loi-chung.js?v=T265"></script>
+<script src="shared/su-co-cd.js?v=T453"></script>
 <script>
 // "Cắt viền" KHÔNG còn là 1 dashboard riêng — coi là 1 công đoạn con của Gia
 // Công (SP có cả 2 vẫn cần 2 nhãn cong_doan riêng trong DB để phân biệt đúng
@@ -508,6 +509,8 @@ async function startDashboard(){
   document.getElementById('at-congdoan-wrap').style.display = merged ? '' : 'none';
   if (merged) fillSelect('at-congdoan', congDoanGroup, null);
   applyTramLabel();
+  // T453: báo dừng / sự cố (cd_su_co) — mọi công đoạn của màn này trừ OQC.
+  if (congDoan !== 'OQC' && window.SuCoCd) SuCoCd.init({ congDoan, onDoi: () => renderTrams() });
   document.getElementById('ngay').value = getTodayString();
   fillSelect('ca', CA_LIST, '-- Chọn ca --');
   // Công đoạn chỉ chạy 1 ca (CONG_DOAN_MOT_CA) — mặc định sẵn "Ca ngày", khoá
@@ -592,19 +595,22 @@ async function loadTrams(){
   const ca = document.getElementById('ca').value;
   const tbody = document.getElementById('tramTbody');
   tbody.innerHTML = '<tr class="empty-row"><td colspan="8">Đang tải...</td></tr>';
-  const { data, error } = await sb.from('cd_tram_hien_tai')
-    .select('*').in('cong_doan', congDoanGroup).eq('ngay', ngay).eq('ca', ca).order('ten_tram');
+  const [{ data, error }] = await Promise.all([
+    sb.from('cd_tram_hien_tai').select('*').in('cong_doan', congDoanGroup).eq('ngay', ngay).eq('ca', ca).order('ten_tram'),
+    coSuCo() ? SuCoCd.tai(ngay, ca) : null,   // T453
+  ]);
   if (error){ tbody.innerHTML = '<tr class="empty-row"><td colspan="9">Lỗi: ' + escapeHtml(error.message) + '</td></tr>'; return; }
   trams = data || [];
   renderTrams();
 }
 
+const coSuCo = () => congDoan !== 'OQC' && !!window.SuCoCd;   // T453
 function activeTramRowHtml(t, merged){
   const cdCell = merged ? `<td><span class="sub-cd-badge">${escapeHtml(t.cong_doan)}</span></td>` : '';
   return `
     <tr>
       ${cdCell}
-      <td><b>${escapeHtml(t.ten_tram)}</b></td>
+      <td><b>${escapeHtml(t.ten_tram)}</b>${coSuCo() ? SuCoCd.chip(t.ten_tram) : ''}</td>
       <td>${escapeHtml(t.ma_sp)}</td>
       <td>${escapeHtml(t.ten_sp) || '<span style="color:#999">—</span>'}</td>
       <td>${escapeHtml(t.nguoi_thao_tac) || '<span style="color:#999">—</span>'}</td>
@@ -617,6 +623,7 @@ function activeTramRowHtml(t, merged){
              (ghi-nhan-tem-thanh-pham.html?cd=Bavia + intem.html) — nút "📦 Xử lý
              thùng" ẩn khỏi UI (giữ nguyên hàm openXuLyThung()/RPC bavia_xu_ly_thung
              để tra cứu/Đối soát dữ liệu cũ, không xoá). -->
+        ${coSuCo() ? SuCoCd.nut(t.ten_tram, { idTram: t.id_tram, maSp: t.ma_sp }) : ''}
         <button type="button" class="btn-tiny" onclick="openNhapSL('${t.id_tram}')">+ SL</button>
         <button type="button" class="btn-tiny" onclick="openSuaTram('${t.id_tram}')">Sửa</button>
         <button type="button" class="btn-tiny" onclick="openDoiMa('${t.id_tram}')">Đổi SP</button>
@@ -723,6 +730,7 @@ function updateSummary(){
   set('sm-run-label', lineMode ? 'Line đang chạy' : 'Trạm đang chạy');
   set('sm-run', dangChay + (lineMode ? ' / ' + tongLine : ''));
   set('sm-run-sub', lineMode && tongLine > 0 ? 'Tỷ lệ vận hành ' + Math.round(dangChay / tongLine * 100) + '%' : (dangChay + ' đang hoạt động'));
+  if (coSuCo()) { const sc = SuCoCd.tong(); if (sc.lan) set('sm-run-sub', (sc.dangDung ? '⛔ ' + sc.dangDung + ' đang dừng · ' : '') + 'Dừng ' + sc.lan + ' lần · ' + sc.phut + '′'); }   // T453
 }
 
 function findTram(id){ return trams.find(t => t.id_tram === id); }
