@@ -26,6 +26,7 @@ const IpqcGcEntry = (() => {
       let complete = features.length > 0,
         allOk = true,
         filled = 0,
+        invalid = 0,
         total = 0;
       const rows = features.map((m) => {
         const limits = IpqcGcStandard.numericBounds(m);
@@ -49,6 +50,7 @@ const IpqcGcEntry = (() => {
                 (exact.usl == null || IpqcGcStandard.compare(signedText(raw), exact.usl) <= 0)
               : value;
           if (!valid) {
+            if (String(raw).trim()) invalid++;
             missing = true;
             complete = false;
           } else {
@@ -70,7 +72,7 @@ const IpqcGcEntry = (() => {
         }
         return { muc_no: m.muc_no, complete: !missing, dat: missing ? null : !ng };
       });
-      return { complete, hasNg: !allOk, dat: complete ? allOk : null, filled, total, rows };
+      return { complete, hasNg: !allOk, dat: complete ? allOk : null, filled, invalid, total, rows };
     }
     function update() {
       onChange(status());
@@ -228,14 +230,16 @@ const IpqcGcEntry = (() => {
         }
         render();
       },
-      payload() {
-        if (!status().complete) throw Error("Nhập đủ mẫu và kiểm tra giới hạn tiêu chuẩn trước khi lưu.");
-        const labels = Array.from({ length: Math.max(...counts.values()) }, (_, i) => code(i + 1).toLowerCase());
+      payload(partial = false) {
+        const current = status();
+        if (current.invalid || (!partial && !current.complete)) throw Error("Nhập đủ mẫu và kiểm tra giới hạn tiêu chuẩn trước khi lưu.");
+        const labels = Array.from({ length: Math.max(0,...counts.values()) }, (_, i) => code(i + 1).toLowerCase());
         if (new Set(labels).size !== labels.length || labels.some((label) => label.length > 80 || /[\x00-\x1f\x7f]/.test(label)))
           throw Error("Mỗi cột cần một mã CVT riêng, tối đa 80 ký tự.");
         return features.flatMap((m) =>
           Array.from({ length: counts.get(m.muc_no) }, (_, i) => {
             const raw = values.get(key(m.muc_no, i + 1));
+            if (partial && !String(raw ?? "").trim()) return null;
             const exact = IpqcGcStandard.normalized(signedText(raw));
             const parsed = number(raw);
             return {
@@ -245,12 +249,16 @@ const IpqcGcEntry = (() => {
               ...(m.kieu === "so" ? { gia_tri: IpqcGcStandard.compare(parsed, exact) === 0 ? parsed : exact } : { dat: raw === "true" }),
             };
           }),
-        );
+        ).filter(Boolean);
       },
       draft() {
         return { counts:[...counts], codes:[...codes], values:[...values] };
       },
       restoreDraft(saved) {
+        values.clear();
+        codes.clear();
+        counts.clear();
+        for (const m of features) counts.set(m.muc_no, Number(m.co_mau || (m.kieu === "okng" ? 1 : standard.so_mau) || 1));
         for (const [no,n] of saved.counts || []) {
           if (counts.has(no) && Number.isInteger(n) && n >= counts.get(no) && n <= 100) counts.set(no,n);
         }
