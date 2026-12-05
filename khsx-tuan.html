@@ -100,11 +100,13 @@ tr:hover td{background:var(--bg-sunken)}
 .g-o{border-bottom:1px solid var(--border);cursor:pointer}
 .g-o.g-d0{border-left:1px solid var(--border-strong)}
 .g-o:hover{background:var(--bg-sunken)}
-.g-bar{z-index:1;pointer-events:none;margin:4px 2px;border-radius:6px;color:#fff;display:flex;flex-direction:column;justify-content:center;padding:0 6px;overflow:hidden;min-width:0;line-height:1.2}
-.g-bar b{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.g-bar span{font-size:11px;opacity:.9;font-family:'JetBrains Mono',monospace}
-.g-mix{flex-direction:row;padding:0;gap:1px;background:#fff}
-.g-mix i{display:block;height:100%}
+.g-bar{z-index:1;pointer-events:none;margin:3px 2px;border-radius:6px;color:#fff;display:grid;overflow:hidden;min-width:0;line-height:1.2}
+.g-n{display:flex;flex-direction:column;justify-content:flex-end;padding:0 5px 4px;min-width:0;overflow:hidden}
+.g-n+.g-n{border-left:1px solid rgba(255,255,255,.35)}
+.g-n b{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g-n span{font-size:11px;font-family:'JetBrains Mono',monospace;white-space:nowrap;overflow:hidden}
+.g-o{border-bottom:1px dashed var(--border)}
+.g-o.g-mend,.g-cell.g-mend{border-bottom:1px solid var(--border-strong)}
 .g-sel{z-index:2;pointer-events:none;margin:1px 0;border:2.5px solid var(--text);border-radius:7px;background:rgba(15,95,165,.10)}
 .g-ft{background:var(--bg-sunken);font-weight:700;font-size:11.5px;font-family:'JetBrains Mono',monospace;display:flex;align-items:center;justify-content:center;border-top:2px solid var(--border-strong)}
 .g-ft.g-may{justify-content:flex-start;font-family:inherit;background:var(--bg-sunken)}
@@ -255,7 +257,7 @@ tr:hover td{background:var(--bg-sunken)}
           <li><b>Kéo thanh màu</b>: kéo tay cầm ở mép phải thanh sang phải = chạy thêm, sang trái = bớt. Độ dài thanh = SL so với năng lực ca (nửa ô ≈ nửa ca); SL tự tính, nhả tay là lưu.</li>
           <li><b>Bấm 1 ca đã có KH</b>: chỉ hiện mã của ca đó → sửa SL → <b>Lưu</b>. Đổi mã / ca có 2–3 mã: <b>Chi tiết</b>.</li>
           <li><b>Máy nghỉ</b>: chọn các ca → <b>Xoá</b>.</li>
-          <li><b>Kiểm tra</b>: đổi màu = đổi mã; ☀ = Ca ngày / Ca 1, 🌙 = Ca đêm / Ca 2. Chú giải trên bảng = tổng tuần từng mã (bấm để làm nổi mã đó); cột Tổng = theo máy, hàng Tổng = theo ngày.</li>
+          <li><b>Kiểm tra</b>: mỗi mã 1 dòng trong máy, số trên thanh = SL từng ca; ☀ = Ca ngày / Ca 1, 🌙 = Ca đêm / Ca 2. Chú giải trên bảng = tổng tuần từng mã (bấm để làm nổi mã đó); cột Tổng = theo mã trên máy, hàng Tổng = theo ngày.</li>
           <li><b>Gửi duyệt</b> → Trưởng phòng QLSX duyệt. Sửa sau khi gửi/duyệt phải ghi lý do và KH quay về chờ duyệt lại.</li>
           <li>Tuần còn KH kiểu cũ: bấm <b>Chuyển KH cũ</b> trước. Lập nhiều máy một lúc: <b>Tải mẫu Excel</b> → điền → <b>Nhập từ Excel</b>.</li>
         </ol>
@@ -846,7 +848,7 @@ const MAU = ['#2563EB','#059669','#D97706','#DC2626','#7C3AED','#0891B2','#DB277
 let mauMa = {};      // ma_sp -> màu (theo thứ tự xuất hiện trong tuần)
 let paTuan = {};     // ma_may -> phương án ca cả tuần
 let chon = null;     // { may, a, b } — ô 0..13 (ô s = ngày s>>1, ca (s&1)+1)
-let keo = false, locMa = '', gMays = [];
+let keo = false, locMa = '', gMays = [], mayDong = {};   // mayDong: ma_may -> { r0: dòng đầu, n: số dòng (mã) }
 let gb = { ma: '', khuon: '', sl: '' };   // lựa chọn trên thanh thao tác
 
 function mauCua(ma){
@@ -865,6 +867,11 @@ function tinhPaTuan(may){
 function refCa(ma, pa, s, rate){ return nangLuc(ma, pa, (s & 1) + 1) || rate; }
 function rongCalc(span, f){ return 'calc(' + ((span - 1 + Math.max(0.2, Math.min(1, f))) / span * 100).toFixed(2) + '% - 4px)'; }
 function rongThanh(span, f){ return 'justify-self:start;width:' + rongCalc(span, f); }
+// Ô con trong thanh khớp từng ca (ô cuối rộng f) → mỗi ca 1 số SL
+function kieuONho(span, f){ const g = Math.max(0.2, Math.min(1, f)); return 'grid-template-columns:' + (span > 1 ? 'repeat(' + (span - 1) + ',1fr) ' : '') + g.toFixed(2) + 'fr'; }
+function oNhoThanh(ma, sls){
+  return sls.map((v, i) => '<div class="g-n">' + (i === 0 ? '<b>' + escapeHtml(ma) + '</b>' : '') + '<span>' + fmtNum(v) + '</span></div>').join('');
+}
 function moTaO(may, lo, hi){
   const p = [];
   for (let s = lo; s <= hi; s++) { const l = oCua(may, s); if (l.length) p.push(tenO(s) + ': ' + l.map(r => r.ma_sp + ' ' + fmtNum(r.so_luong)).join(' + ')); }
@@ -886,46 +893,63 @@ function renderCa(){
   });
   h += '<div class="g-hd g-tong" style="grid-row:1/3;grid-column:16">Tổng</div>';
   const tongNgay = [0,0,0,0,0,0,0], tongMa = {};
-  gMays.forEach((m, mi) => {
-    const row = mi + 3, pa = paTuan[m];
-    let tongMay = 0;
-    h += '<div class="g-may g-cell" style="grid-row:' + row + '"><b>' + escapeHtml(m) + '</b>'
+  // T455: mỗi máy nhiều dòng — mỗi mã 1 dòng; thanh của mã ghi SL từng ca
+  let row = 3;
+  mayDong = {};
+  gMays.forEach(m => {
+    const pa = paTuan[m], mas = [];
+    for (let s = 0; s < 14; s++) oCua(m, s).forEach(r => {
+      if (!mas.includes(r.ma_sp)) mas.push(r.ma_sp);
+      tongNgay[s >> 1] += r.so_luong; tongMa[r.ma_sp] = (tongMa[r.ma_sp] || 0) + r.so_luong;
+    });
+    const n = Math.max(1, mas.length), r0 = row;
+    mayDong[m] = { r0, n };
+    h += '<div class="g-may g-cell g-mend" style="grid-row:' + r0 + '/span ' + n + '"><b>' + escapeHtml(m) + '</b>'
       + '<button type="button" class="g-pa' + (pa === '2 ca 8h' ? ' pa8' : '') + '" data-may="' + escapeHtml(m) + '" title="Phương án ca cả tuần — bấm để đổi">' + pa.replace('2 ca ', '') + '</button></div>';
-    for (let s = 0; s < 14; s++) {
-      h += '<div class="g-o' + (s & 1 ? '' : ' g-d0') + '" data-may="' + escapeHtml(m) + '" data-s="' + s + '" style="grid-row:' + row + ';grid-column:' + (s + 2) + '"></div>';
-      oCua(m, s).forEach(r => { tongMay += r.so_luong; tongNgay[s >> 1] += r.so_luong; tongMa[r.ma_sp] = (tongMa[r.ma_sp] || 0) + r.so_luong; });
-    }
-    // gộp ô liền nhau cùng 1 mã (+ khuôn) thành 1 thanh
-    let s = 0;
-    while (s < 14) {
-      const l = oCua(m, s);
-      if (!l.length) { s++; continue; }
-      const key = l.length === 1 ? l[0].ma_sp + '|' + (l[0].so_khuon || '') : null;
-      let e = s;
-      while (key && e + 1 < 14) { const n = oCua(m, e + 1); if (n.length === 1 && n[0].ma_sp + '|' + (n[0].so_khuon || '') === key) e++; else break; }
-      const span = e - s + 1;
-      let tong = 0; const perCa = [];
-      for (let k = s; k <= e; k++) { const x = oCua(m, k); tong += x.reduce((a, r) => a + r.so_luong, 0); perCa.push(tenO(k) + ' ' + x.map(r => r.ma_sp + ' ' + fmtNum(r.so_luong)).join(' + ')); }
-      const tip = m + ' · ' + tenO(s) + (span > 1 ? ' → ' + tenO(e) : '') + '\n'
-        + (key ? l[0].ma_sp + (productMap[l[0].ma_sp] ? ' — ' + productMap[l[0].ma_sp] : '') + (l[0].so_khuon ? ' · khuôn ' + l[0].so_khuon : '') + '\n' : '')
-        + perCa.join('\n') + '\nTổng: ' + fmtNum(tong);
-      const mo = locMa && !l.some(r => r.ma_sp === locMa) ? ' g-mo' : '';
-      if (key) {
-        // ô cuối vẽ 1 phần = SL / năng lực ca → độ dài thanh ≈ thời gian chạy
-        let rate = 0;
-        for (let k = s; k <= e; k++) rate = Math.max(rate, oCua(m, k)[0].so_luong);
-        const fL = Math.min(1, oCua(m, e)[0].so_luong / (refCa(l[0].ma_sp, pa, e, rate) || 1));
-        h += '<div class="g-bar' + mo + '" data-may="' + escapeHtml(m) + '" data-s="' + s + '" data-e="' + e + '" style="grid-row:' + row + ';grid-column:' + (s + 2) + '/span ' + span + ';' + rongThanh(span, fL) + ';background:' + mauCua(l[0].ma_sp) + '" title="' + escapeHtml(tip) + '">'
-          + '<b>' + escapeHtml(l[0].ma_sp) + '</b><span>' + (span > 1 ? fmtNum(tong) : '') + '</span><i class="g-kn" title="Kéo để chạy thêm / bớt"></i></div>';
-      } else {
-        h += '<div class="g-bar g-mix' + mo + '" style="grid-row:' + row + ';grid-column:' + (s + 2) + '" title="' + escapeHtml(tip) + '">'
-          + l.map(r => '<i style="flex:' + Math.max(1, r.so_luong) + ';background:' + mauCua(r.ma_sp) + '"></i>').join('') + '</div>';
+    for (let i = 0; i < n; i++) {
+      const rw = r0 + i, cuoi = i === n - 1 ? ' g-mend' : '', ma = mas[i];
+      for (let s = 0; s < 14; s++)
+        h += '<div class="g-o' + (s & 1 ? '' : ' g-d0') + cuoi + '" data-may="' + escapeHtml(m) + '" data-s="' + s + '" style="grid-row:' + rw + ';grid-column:' + (s + 2) + '"></div>';
+      let tongDong = 0;
+      if (ma) {
+        const slO = s => oCua(m, s).filter(r => r.ma_sp === ma);
+        let s = 0;
+        while (s < 14) {
+          if (!slO(s).length) { s++; continue; }
+          let e = s;
+          while (e + 1 < 14 && slO(e + 1).length) e++;
+          const span = e - s + 1, sls = [], perCa = [], khuons = new Set();
+          let tong = 0, donMa = true;
+          for (let k = s; k <= e; k++) {
+            const x = slO(k), v = x.reduce((a, r) => a + r.so_luong, 0);
+            sls.push(v); tong += v; perCa.push(tenO(k) + ' ' + fmtNum(v));
+            x.forEach(r => khuons.add(r.so_khuon || ''));
+            if (oCua(m, k).length !== 1) donMa = false;
+          }
+          tongDong += tong;
+          // kéo dài được khi mỗi ca chỉ chạy mã này, 1 khuôn
+          const keoDuoc = donMa && khuons.size === 1;
+          const kh = [...khuons].filter(Boolean).join(', ');
+          const tip = m + ' · ' + ma + (productMap[ma] ? ' — ' + productMap[ma] : '') + (kh ? ' · khuôn ' + kh : '') + '\n'
+            + perCa.join('\n') + '\nTổng: ' + fmtNum(tong);
+          const mo = locMa && locMa !== ma ? ' g-mo' : '';
+          let fL = 1;
+          if (keoDuoc) {
+            // ô cuối vẽ 1 phần = SL / năng lực ca → độ dài thanh ≈ thời gian chạy
+            const rate = Math.max(...sls);
+            fL = Math.min(1, sls[span - 1] / (refCa(ma, pa, e, rate) || 1));
+          }
+          h += '<div class="g-bar' + mo + '"' + (keoDuoc ? ' data-may="' + escapeHtml(m) + '" data-s="' + s + '" data-e="' + e + '"' : '')
+            + ' style="grid-row:' + rw + ';grid-column:' + (s + 2) + '/span ' + span + ';' + rongThanh(span, fL) + ';' + kieuONho(span, fL) + ';background:' + mauCua(ma) + '" title="' + escapeHtml(tip) + '">'
+            + oNhoThanh(ma, sls) + (keoDuoc ? '<i class="g-kn" title="Kéo để chạy thêm / bớt"></i>' : '') + '</div>';
+          s = e + 1;
+        }
       }
-      s = e + 1;
+      h += '<div class="g-tong g-cell' + cuoi + '" style="grid-row:' + rw + '">' + (tongDong ? fmtNum(tongDong) : '') + '</div>';
     }
-    h += '<div class="g-tong g-cell" style="grid-row:' + row + '">' + (tongMay ? fmtNum(tongMay) : '') + '</div>';
+    row += n;
   });
-  const fr = gMays.length + 3;
+  const fr = row;
   if (!gMays.length) h += '<div class="g-cell" style="grid-row:3;grid-column:1/-1;text-align:center;color:var(--text-dim)">Chưa có máy Đúc trong danh mục</div>';
   else {
     h += '<div class="g-ft g-may" style="grid-row:' + fr + '">Tổng</div>'
@@ -949,7 +973,8 @@ function veChon(){
   if (!sel) return;
   if (!chon) { sel.hidden = true; bar.hidden = true; return; }
   const lo = Math.min(chon.a, chon.b), hi = Math.max(chon.a, chon.b);
-  sel.style.gridRow = String(gMays.indexOf(chon.may) + 3);
+  const md = mayDong[chon.may] || { r0: 3, n: 1 };
+  sel.style.gridRow = md.r0 + '/span ' + md.n;
   sel.style.gridColumn = (lo + 2) + '/span ' + (hi - lo + 1);
   sel.hidden = false;
   veThanh();
@@ -1045,7 +1070,11 @@ function keoDaiToi(x, y){
   const t = tinhKeoDai(ko, P), span = t.end - ko.s + 1;
   ko.bar.style.gridColumn = (ko.s + 2) + '/span ' + span;
   ko.bar.style.width = rongCalc(span, t.f);
-  const sp = ko.bar.querySelector('span'); if (sp) sp.textContent = fmtNum(t.tong);
+  ko.bar.style.gridTemplateColumns = kieuONho(span, t.f).split(':')[1];
+  const kn = ko.bar.querySelector('.g-kn');
+  ko.bar.querySelectorAll('.g-n').forEach(x => x.remove());
+  const sls = []; for (let k = ko.s; k <= t.end; k++) sls.push(t.o[k][0].so_luong);
+  kn.insertAdjacentHTML('beforebegin', oNhoThanh(ko.ma, sls));
   ko.tip.textContent = tenO(t.end) + ' ' + Math.round(t.f * 100) + '% = ' + fmtNum(t.slCuoi) + ' · Tổng ' + fmtNum(t.tong);
   ko.tip.style.left = Math.min(window.innerWidth - 230, x + 12) + 'px';
   ko.tip.style.top = (y - 34) + 'px';
