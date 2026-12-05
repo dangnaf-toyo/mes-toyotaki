@@ -566,7 +566,7 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 <div class="modal-mask" id="modal-add">
   <div class="modal">
     <div class="modal-head">
-      <div class="modal-title"><span class="machine-tag" id="ma-tag">—</span>Thêm sự cố mới</div>
+      <div class="modal-title"><span class="machine-tag" id="ma-tag">—</span><span id="ma-title">Thêm sự cố mới</span></div>
       <button class="modal-close" onclick="closeModal()">✕</button>
     </div>
     <div class="modal-body">
@@ -2606,20 +2606,43 @@ function choIpqcHTML(row){
       '</div>';
   }).join('');
 }
-// T446: IPQC kiểm NG → chưa mở F1; Trưởng ca bấm "Dừng máy" thì mới mở F1, tính dừng từ lúc bấm.
+// T446/T448: IPQC kiểm NG → chưa mở F1; Trưởng ca bấm "Tiếp nhận" → form sự cố F1 điền sẵn vấn đề,
+// điền xử lý + người xử lý → mở F1, tính dừng từ giờ phát sinh (mặc định lúc bấm).
 function ngChoHTML(row){
   return ((state.choIpqc || {}).ng_cho || []).filter(n => n.ma_may === row.ma_may).map(n => {
     const tip = 'IPQC ' + (n.nguoi_kiem || '') + ' kiểm NG lúc ' + gioPhut_(n.tao_luc) + (n.ma_sp ? ' · ' + n.ma_sp : '') +
-      '\n' + IpqcText.gon(n.noi_dung || '') + '\n\nBấm "Dừng máy" để mở sự cố F1 — tính dừng từ lúc bấm.';
+      '\n' + IpqcText.gon(n.noi_dung || '') + '\n\nBấm "Tiếp nhận" để mở sự cố F1 — tính dừng từ lúc bấm.';
     return '<div class="sb-cho loi ng-cho" title="' + escapeHtml(tip) + '">' +
       '<span>🧪 <b>IPQC NG</b> ' + gioPhut_(n.tao_luc) + ' · ' + escapeHtml(IpqcText.gon(n.noi_dung || '')) + '</span>' +
-      '<button class="btn-resolve" onclick=\'xacNhanNgIpqc(' + n.id + ', ' + JSON.stringify(row.ma_may) + ')\'>Dừng máy</button>' +
+      (row.open_gio_phat_sinh
+        ? '<button class="btn-resolve" onclick=\'xacNhanNgIpqc(' + n.id + ', ' + JSON.stringify(row.ma_may) + ')\'>Ghi vào sự cố</button>'
+        : '<button class="btn-resolve" onclick=\'tiepNhanNgIpqc(' + n.id + ', ' + JSON.stringify(row.id_dong) + ')\'>Tiếp nhận</button>') +
       '</div>';
   }).join('');
 }
+// T448: mở form Thêm sự cố với loại F1 + vấn đề IPQC báo; Trưởng ca điền xử lý, người xử lý.
+async function tiepNhanNgIpqc(id, idDong){
+  const n = ((state.choIpqc || {}).ng_cho || []).find(x => x.id === id);
+  if (!n) return showToast('Thông báo đã được xử lý — tải lại trang', true);
+  const f1 = (state.loaiSuCo || []).find(l => l.code === 'F1');
+  const giaTri = f1 ? f1.code + ' — ' + f1.name : 'F1';
+  await openAddIncidentModal(idDong);
+  if (!document.getElementById('modal-add').classList.contains('open')) return;
+  const sel = document.getElementById('ma-loai');
+  const opt = document.createElement('option');
+  opt.value = opt.textContent = giaTri;
+  sel.appendChild(opt);
+  sel.value = giaTri; sel.disabled = true;
+  sel.dispatchEvent(new Event('change'));
+  document.getElementById('ma-van-de').value = n.noi_dung || '';
+  document.getElementById('ma-title').textContent = 'Tiếp nhận IPQC NG';
+  document.getElementById('ma-submit').textContent = 'Tiếp nhận · Dừng máy';
+  state.ngTiepNhan = id;
+  document.getElementById('ma-xu-ly').focus();
+}
 async function xacNhanNgIpqc(id, maMay){
   if (!(await ensureAuth())) return;
-  if (!confirm('Dừng máy ' + maMay + ' vì IPQC kiểm NG?\nMở sự cố F1, tính dừng từ bây giờ.')) return;
+  if (!confirm('Máy ' + maMay + ' đang có sự cố mở — ghi kết quả IPQC NG vào sự cố đó?')) return;
   showOverlay('Đang lưu...');
   try {
     const r = await rpcWrite('duc_ipqc_ng_xac_nhan', { p_id: id, p_user: state.user });
@@ -3979,8 +4002,11 @@ async function onDeletePlan(){
 async function openAddIncidentModal(idDong){
   if (!(await ensureAuth())) return;
   state.currentTarget = { id_dong: idDong };
+  state.ngTiepNhan = null;   // T448
   const row = state.rows.find(r => r.id_dong === idDong);
   document.getElementById('ma-tag').textContent = row ? row.ma_may : '—';
+  document.getElementById('ma-title').textContent = 'Thêm sự cố mới';
+  document.getElementById('ma-loai').disabled = false;
   populateLoaiSuCo('ma-loai');
   document.getElementById('ma-loai').value = '';
   const nowStr = toLocalInputValue(nowServer());
@@ -4079,20 +4105,23 @@ async function submitAddIncident(){
   const ctCo = ctAp && document.getElementById('ma-ct-co').checked;
   const ct = ctCo && maCtPicker ? maCtPicker.giaTri() : null;
   if (ctCo && (!ct || !ct.hang_muc.length)) return showToast('Đã tick "cần can thiệp khuôn" — chọn ít nhất 1 việc sẽ làm trên khuôn', true);
+  const ngId = state.ngTiepNhan;   // T448: tiếp nhận IPQC NG
+  if (ngId && !document.getElementById('ma-dam-nhiem').value.trim()) { showToast('Nhập người xử lý', true); document.getElementById('ma-dam-nhiem').focus(); return; }
   if (!(await ensureAuthOnSubmit('modal-add'))) return;
 
   const damNhiem = document.getElementById('ma-dam-nhiem').value;
   showOverlay('Đang ghi nhận sự cố...');
   try {
-    const d = await rpcWrite('duc_open_incident', {
+    const d = await rpcWrite(ngId ? 'duc_ipqc_ng_tiep_nhan' : 'duc_open_incident', Object.assign(ngId ? { p_id: ngId } : {}, {
       p_id_dong: state.currentTarget.id_dong, p_loai: loai,
       p_gio_phat_sinh: new Date(gioPS).toISOString(),
       p_van_de: document.getElementById('ma-van-de').value,
       p_noi_dung_xu_ly: document.getElementById('ma-xu-ly').value,
       p_dam_nhiem: damNhiem, p_user: state.user,
-    });
+    }));
+    state.ngTiepNhan = null;
     hideOverlay(); closeModal();
-    showToast('✓ Đã ghi nhận sự cố đang xử lý');
+    showToast(ngId ? '⚠ Đã tiếp nhận — mở sự cố F1 ' + ((d && d.id_su_co) || '') : '✓ Đã ghi nhận sự cố đang xử lý');
     // T210f: ghi phiếu can thiệp khuôn theo lựa chọn trong form (lỗi thì vẫn giữ sự cố, khai lại ở nút 🔧).
     if (ctAp && d && d.id_su_co) {
       const r = ct
