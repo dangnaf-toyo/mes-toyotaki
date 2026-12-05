@@ -165,6 +165,7 @@ button{cursor:pointer}
 .ac-empty{padding:.65rem .8rem;color:var(--text-muted);font-size:.9rem}
 
 input[readonly].ng-auto{background:var(--bg-sunken);color:var(--text-muted)}
+input.kh-co-dinh{background:var(--bg-sunken);font-weight:600}
 
 .es-machine{background:var(--bg-panel);border:1px solid var(--border);border-radius:.6rem;padding:.85rem;margin:0 .75rem .6rem}
 .es-machine-head{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem}
@@ -268,7 +269,7 @@ input[readonly].ng-auto{background:var(--bg-sunken);color:var(--text-muted)}
       <div class="form-hint" id="pl-so-khuon-hint"></div>
     </div>
     <div class="field-row">
-      <div class="field"><label>KH ca <span class="req">*</span></label><input type="number" id="pl-kh-ca" min="0"></div>
+      <div class="field"><label>KH ca 🔒</label><input type="number" id="pl-kh-ca" min="0" readonly tabindex="-1" class="kh-co-dinh" title="Theo KH tuần của ca — không sửa"></div>
       <div class="field"><label>KH tuần</label><input type="number" id="pl-kh-tuan" min="0"></div>
     </div>
     <div class="field-row">
@@ -344,7 +345,7 @@ input[readonly].ng-auto{background:var(--bg-sunken);color:var(--text-muted)}
       <div class="form-hint" id="cp-so-khuon-hint"></div>
     </div>
     <div class="field-row">
-      <div class="field"><label>KH ca mới <span class="req">*</span></label><input type="number" id="cp-kh-ca" min="0"></div>
+      <div class="field"><label>KH ca mới 🔒</label><input type="number" id="cp-kh-ca" min="0" readonly tabindex="-1" class="kh-co-dinh" title="Theo KH tuần của ca — không sửa"></div>
       <div class="field"><label>KH tuần mới</label><input type="number" id="cp-kh-tuan" min="0"></div>
     </div>
     <div class="field"><label>Giờ bắt đầu đổi khuôn <span class="req">*</span></label><input type="datetime-local" id="cp-gio"></div>
@@ -384,7 +385,7 @@ input[readonly].ng-auto{background:var(--bg-sunken);color:var(--text-muted)}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script src="shared/supabase-client.js?v=T413"></script>
-<script src="shared/ca-theo-kh.js?v=T442"></script>
+<script src="shared/ca-theo-kh.js?v=T456"></script>
 <script src="shared/ipqc-text.js?v=T418"></script>
 <script src="shared/khuon-nam-van-de.js?v=T418"></script>
 <script src="shared/su-co-anh.js?v=T418"></script>
@@ -553,8 +554,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   // T442: có KH theo ca → nhóm ca (8h/12h) có ca hiện tại kết thúc sớm nhất.
   const suggested = goiYCaTheoKh_() || detectCurrentShift(savedPhuongAn || '2 ca 12h');
 
-  setupProductAutocomplete('pl-ma-sp', 'pl-ma-sp-dropdown', 'pl-ten-sp', ma => populateSoKhuonMobile('pl', ma, null));
-  setupProductAutocomplete('cp-ma-sp', 'cp-ma-sp-dropdown', 'cp-ten-sp', ma => populateSoKhuonMobile('cp', ma, null));
+  setupProductAutocomplete('pl-ma-sp', 'pl-ma-sp-dropdown', 'pl-ten-sp', ma => { populateSoKhuonMobile('pl', ma, null); dienKhCaM_('pl'); });
+  setupProductAutocomplete('cp-ma-sp', 'cp-ma-sp-dropdown', 'cp-ten-sp', ma => { populateSoKhuonMobile('cp', ma, null); dienKhCaM_('cp'); });
+  ['pl', 'cp'].forEach(t => document.getElementById(t + '-ma-sp').addEventListener('input', () => dienKhCaM_(t)));   // T456
   setupSimpleAutocomplete('pl-nv-ngay', 'pl-nv-ngay-dropdown', () => state.personnelDuc);
   setupSimpleAutocomplete('pl-nv-dem', 'pl-nv-dem-dropdown', () => state.personnelDuc);
   setupSimpleAutocomplete('in-dam-nhiem', 'in-dam-nhiem-dropdown', () => state.personnel);
@@ -651,6 +653,22 @@ function buildShiftPlans(){
  * Dropdown chọn mã SP tự viết (thay <datalist> — trên nhiều trình duyệt di
  * động, datalist không mở khi chạm vào ô trống, phải gõ trước mới hiện gợi ý).
  */
+// T456: KH ca CỐ ĐỊNH = số KH tuần đã lập cho (ngày, ca, máy, mã); không có KH → 0.
+// Người dùng không sửa; server cũng tự đặt (trigger duc_ca_hien_tai_kh_ca_theo_khsx).
+const khCaCtxM_ = {};   // 'pl' | 'cp' -> { ngay, ca, may }
+function dienKhCaM_(tienTo){
+  const c = khCaCtxM_[tienTo];
+  const ma = (document.getElementById(tienTo + '-ma-sp').value || '').trim();
+  document.getElementById(tienTo + '-kh-ca').value = ma && c ? CaKH.khCa(c.ngay, c.ca, c.may, ma) : '';
+}
+// Ca kế tiếp (ngày, ca) sau 1 ca — dùng hiện KH ca mới lúc kết ca.
+function caKeTiepM_(ngay, ca){
+  const d = new Date(ngay + 'T00:00:00'); d.setDate(d.getDate() + 1);
+  const mai = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  return ca === 'Ca ngày' ? { ngay, ca: 'Ca đêm' } : ca === 'Ca 1' ? { ngay, ca: 'Ca 2' }
+    : { ngay: mai, ca: ca === 'Ca 2' ? 'Ca 1' : 'Ca ngày' };
+}
+
 function setupProductAutocomplete(inputId, dropdownId, tenSpId, onPicked){
   const input = document.getElementById(inputId);
   const dropdown = document.getElementById(dropdownId);
@@ -1481,7 +1499,9 @@ async function openPlanScreen(idDong){
   document.getElementById('pl-ma-sp').value = row ? row.ma_sp : '';
   document.getElementById('pl-ten-sp').value = row ? (row.ten_sp||'') : '';
   populateSoKhuonMobile('pl', row ? row.ma_sp : '', row ? (row.so_khuon||'') : '');
-  document.getElementById('pl-kh-ca').value = row ? (row.kh_ca||'') : '';
+  const tKh = row ? { ngay: row.ngay, ca: row.ca } : caTheoMayMobile_(state.currentMaMay);   // T456
+  khCaCtxM_.pl = { ngay: tKh.ngay, ca: tKh.ca, may: row ? row.ma_may : state.currentMaMay };
+  dienKhCaM_('pl');
   document.getElementById('pl-kh-tuan').value = row ? (row.kh_tuan||'') : '';
   document.getElementById('pl-nv-ngay').value = row ? (row.nv_ca_ngay||'') : '';
   document.getElementById('pl-nv-dem').value = row ? (row.nv_ca_dem||'') : '';
@@ -1489,10 +1509,10 @@ async function openPlanScreen(idDong){
 }
 async function submitPlanMobile(){
   const maSp = document.getElementById('pl-ma-sp').value.trim();
-  const khCa = Number(document.getElementById('pl-kh-ca').value);
+  dienKhCaM_('pl');   // T456: KH ca theo KH tuần của ca
+  const khCa = Number(document.getElementById('pl-kh-ca').value) || 0;
   const soKhuonPl = document.getElementById('pl-so-khuon').value.trim();
   if (!maSp) return showToast('Nhập mã SP', true);
-  if (!khCa || khCa <= 0) return showToast('Nhập KH ca hợp lệ', true);
   if (!soKhuonPl) return showToast('Bắt buộc nhập số khuôn', true);
   if (!kiemTraKhuonBdMobile(soKhuonPl)) return;
   if (!(await KhuonNamVanDe.damBao(soKhuonPl, state.currentMaMay || ''))) return;   // T127
@@ -1752,6 +1772,8 @@ async function openChangeProductScreen(){
   populateSoKhuonMobile('cp', '', '');
   document.getElementById('cp-kh-ca').value = '';
   document.getElementById('cp-kh-tuan').value = '';
+  const rowKh = state.rows.find(r => r.id_dong === state.currentIdDong);   // T456
+  khCaCtxM_.cp = rowKh ? { ngay: rowKh.ngay, ca: rowKh.ca, may: rowKh.ma_may } : null;
   const nowStr = toLocalInputValue(nowServer());
   document.getElementById('cp-gio').value = nowStr;
   document.getElementById('cp-gio').max = nowStr;
@@ -1772,11 +1794,11 @@ async function openChangeProductScreen(){
 }
 async function submitChangeProductMobile(){
   const newMaSp = document.getElementById('cp-ma-sp').value.trim();
-  const khCa = Number(document.getElementById('cp-kh-ca').value);
+  dienKhCaM_('cp');   // T456: KH ca theo KH tuần của ca
+  const khCa = Number(document.getElementById('cp-kh-ca').value) || 0;
   const gio = document.getElementById('cp-gio').value;
   const soKhuonCp = document.getElementById('cp-so-khuon').value.trim();
   if (!newMaSp) return showToast('Nhập mã SP mới', true);
-  if (!khCa || khCa <= 0) return showToast('Nhập KH ca mới', true);
   if (!gio) return showToast('Nhập giờ bắt đầu đổi khuôn', true);
   if (!soKhuonCp) return showToast('Bắt buộc nhập số khuôn', true);
   if (!kiemTraKhuonBdMobile(soKhuonCp)) return;
@@ -1884,6 +1906,9 @@ async function openEndShiftScreen(){
   if (activeRows.length === 0) {
     list.innerHTML = '<div class="empty-note">Không có máy nào có kế hoạch trong ca này.</div>';
   } else {
+    const keTiep = caKeTiepM_(state.ngay, state.ca);   // T456
+    await CaKH.tai(sb, keTiep.ngay);
+    const khCaKeTiep = r => CaKH.khCa(keTiep.ngay, keTiep.ca, r.ma_may, r.ma_sp);
     list.innerHTML = activeRows.map((r, idx) => {
       const hasOpen = !!r.open_gio_phat_sinh;
       const cavity = state.cavityMap[r.ma_sp];
@@ -1893,7 +1918,7 @@ async function openEndShiftScreen(){
           <div><div class="nm">${escapeHtml(r.ma_may)} ${hasOpen ? '🔴' : ''}</div><div class="sp">${escapeHtml(r.ma_sp)} · TT ${fmtNum(r.tt_ca)}</div></div>
         </div>
         <div class="es-grid">
-          <div class="field"><label>KH ca mới</label><input type="number" id="es-kh-${idx}" min="0" value="${r.kh_ca||0}"></div>
+          <div class="field"><label>KH ca mới 🔒</label><input type="number" id="es-kh-${idx}" min="0" value="${khCaKeTiep(r)}" readonly tabindex="-1" class="kh-co-dinh" title="Theo KH tuần của ca sau — không sửa"></div>
           <div class="field"><label>Shot nóng</label><input type="number" id="es-nong-${idx}" min="0" value="${r.so_shot_nong_khuon||0}"></div>
           <div class="field"><label>NG</label><input type="number" id="es-ng-${idx}" min="0" value="${r.so_luong_ng||0}"></div>
           <div class="field"><label>Phân loại NG</label><input type="text" autocomplete="off" id="es-loi-${idx}" value="${escapeHtml(r.phan_loai_ng||'')}"></div>
