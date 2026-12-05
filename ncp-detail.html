@@ -250,7 +250,7 @@ details.panel>summary{cursor:pointer;font-weight:700;font-size:13px;min-height:3
     </div>
     <div class="cach-ly-list" id="cach-ly-list"></div>
   </details>
-  <section class="nfe-section" data-ncp-body><h3>Nguyên nhân</h3><div class="nfe-cause-grid">
+  <section class="nfe-section" id="ncp-countermeasures" data-ncp-body><h3>Nguyên nhân</h3><div class="nfe-cause-grid">
     <div class="nfe-evidence-area" data-evidence-area><label for="f-nn-phat-sinh">Nguyên nhân phát sinh</label>
       <textarea id="f-nn-phat-sinh"></textarea><div class="img-gallery" id="img-phat_sinh"></div><div id="legacy-occurrence-evidence"></div></div>
     <div class="nfe-evidence-area" data-evidence-area><label for="f-nn-luu-xuat">Nguyên nhân lưu xuất</label>
@@ -261,7 +261,7 @@ details.panel>summary{cursor:pointer;font-weight:700;font-size:13px;min-height:3
   <section class="nfe-section" data-ncp-body data-evidence-area><h3>Xác nhận hiệu quả</h3><div id="legacy-effect-evidence"></div></section>
 
   <div class="footer-actions" data-ncp-body>
-    <button class="btn btn-outline" id="btn-save" onclick="saveDraft()">Lưu nháp</button>
+    <button class="btn btn-outline" id="btn-save" onclick="saveDraft()">Lưu đối sách</button>
     <button class="btn btn-primary" id="btn-submit" onclick="submitForApproval()">Gửi phê duyệt</button>
   </div>
 </div>
@@ -456,7 +456,7 @@ async function capNhatQuyenDoiHan(c){
 function renderAll(){
   const c = state.case;
   Qc02Ncp.render(document.getElementById('qc02-ncp-detail'),c,state.checkpoint);
-  state.locked = c.rc_trang_thai_duyet === 'cho_duyet' || c.rc_trang_thai_duyet === 'da_duyet';
+  state.locked = c.rc_trang_thai_duyet === 'cho_duyet' || c.rc_trang_thai_duyet === 'da_duyet' || new URLSearchParams(location.search).get('doisach') === 'xem';
 
   document.getElementById('h-id-ncp').textContent = c.id_ncp;
   const gv = document.getElementById('btn-giao-viec'); gv.classList.remove('hidden'); // T161: giao việc khắc phục, điền sẵn tiêu đề + liên kết NCP
@@ -582,7 +582,7 @@ function dsCardHtml(key,idx,item){
   const ro = state.locked ? 'readonly' : '';
   const stored = state.tracked.has(item.id_doi_sach);
   const permission = state.actionPermissions.get(item.id_doi_sach);
-  const mayAttach = (state.mayAttach && !state.locked) || !!permission?.can_implement;
+  const mayAttach = new URLSearchParams(location.search).get('doisach') !== 'xem' && ((state.mayAttach && !state.locked) || !!permission?.can_implement);
   return `<tr data-evidence-area data-legacy-action="${key}" data-index="${idx}"><td></td>
     <td><textarea ${ro} aria-label="Nội dung đối sách" data-legacy-field="noi_dung">${escapeHtml(item.noi_dung)}</textarea></td>
     <td><input type="text" autocomplete="off" ${ro} list="qc02-employees" aria-label="Người thực hiện" value="${escapeHtml(item.nguoi_thuc_hien)}" data-legacy-field="nguoi_thuc_hien"></td>
@@ -663,8 +663,8 @@ async function saveDraft(){
     await persistLegacyPlan();
     for(const key of DS_KEYS)renderDoiSachList(key);
     await NcpFormEvidence.refresh(document,legacyFolder());
-    alert('✓ Đã lưu nháp');
-  }catch(e){showError('Chưa hoàn tất lưu nháp hoặc minh chứng',e);}
+    alert('✓ Đã lưu đối sách');
+  }catch(e){showError('Chưa hoàn tất lưu đối sách hoặc minh chứng',e);}
   finally{hideOverlay();}
 }
 
