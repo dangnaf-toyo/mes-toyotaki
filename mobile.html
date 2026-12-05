@@ -289,7 +289,7 @@ input[readonly].ng-auto{background:var(--bg-sunken);color:var(--text-muted)}
 
 <!-- ============ SCREEN: Báo sự cố ============ -->
 <div class="screen" id="scr-incident">
-  <div class="appbar"><button class="back" onclick="showScreen('scr-detail')">←</button><div class="title">Báo sự cố</div></div>
+  <div class="appbar"><button class="back" onclick="showScreen('scr-detail')">←</button><div class="title" id="in-title">Báo sự cố</div></div>
   <div class="form-wrap">
     <div class="field"><label>Loại sự cố <span class="req">*</span></label><select id="in-loai"></select></div>
     <div class="field" id="in-gio-wrap"><label>Giờ phát sinh <span class="req">*</span></label><input type="datetime-local" id="in-gio"></div>
@@ -303,7 +303,7 @@ input[readonly].ng-auto{background:var(--bg-sunken);color:var(--text-muted)}
       <div class="ac-dropdown hidden" id="in-dam-nhiem-dropdown"></div>
     </div>
     <div class="field" id="in-anh"></div>
-    <button class="btn-submit danger" onclick="submitIncidentMobile()">Ghi nhận</button>
+    <button class="btn-submit danger" id="in-submit" onclick="submitIncidentMobile()">Ghi nhận</button>
   </div>
 </div>
 
@@ -1143,7 +1143,7 @@ function choIpqcHTMLM(row){
       `<small>IPQC OK / Cảnh báo thì tự đóng</small></div>`;
   }).join('');
 }
-// T446: IPQC kiểm NG → chưa mở F1; Trưởng ca bấm "Dừng máy" thì mới mở F1, tính dừng từ lúc bấm.
+// T446/T448: IPQC kiểm NG → chưa mở F1; Trưởng ca bấm "Tiếp nhận" → màn báo sự cố F1 điền sẵn vấn đề.
 function ngChoCuaDongM(row){
   return row ? ((state.choIpqc || {}).ng_cho || []).filter(n => n.ma_may === row.ma_may) : [];
 }
@@ -1151,13 +1151,33 @@ function ngChoHTMLM(row){
   return ngChoCuaDongM(row).map(n => {
     const t = new Date(n.tao_luc);
     return `<div class="dk-dong can">🧪 IPQC NG ${pad(t.getHours())}:${pad(t.getMinutes())}` +
-      ` <button type="button" class="tp-nut-mini" onclick='xacNhanNgIpqcM(${n.id}, ${JSON.stringify(row.ma_may)})'>Dừng máy</button>` +
+      (row.open_gio_phat_sinh
+        ? ` <button type="button" class="tp-nut-mini" onclick='xacNhanNgIpqcM(${n.id}, ${JSON.stringify(row.ma_may)})'>Ghi vào sự cố</button>`
+        : ` <button type="button" class="tp-nut-mini" onclick='tiepNhanNgIpqcM(${n.id}, ${JSON.stringify(row.id_dong)})'>Tiếp nhận</button>`) +
       `<small>${escapeHtml(IpqcText.gon(n.noi_dung || ''))}</small></div>`;
   }).join('');
 }
+// T448: mở màn Báo sự cố với F1 + vấn đề IPQC báo; Trưởng ca điền xử lý, người xử lý.
+async function tiepNhanNgIpqcM(id, idDong){
+  const n = ((state.choIpqc || {}).ng_cho || []).find(x => x.id === id);
+  if (!n) return showToast('Thông báo đã được xử lý — tải lại trang', true);
+  state.currentIdDong = idDong;
+  await openIncidentScreen();
+  const sel = document.getElementById('in-loai');
+  if (!sel.options.length || !document.getElementById('scr-incident').classList.contains('active')) return;
+  const o = document.createElement('option');
+  o.value = 'F1'; o.textContent = hienLoai('F1');
+  sel.appendChild(o);
+  sel.value = 'F1'; sel.disabled = true;
+  sel.dispatchEvent(new Event('change'));
+  document.getElementById('in-van-de').value = n.noi_dung || '';
+  document.getElementById('in-title').textContent = 'Tiếp nhận IPQC NG';
+  document.getElementById('in-submit').textContent = 'Tiếp nhận · Dừng máy';
+  state.ngTiepNhan = id;
+}
 async function xacNhanNgIpqcM(id, maMay){
   if (!(await ensureAuth())) return;
-  if (!(await hoiXacNhan('Dừng máy ' + maMay + ' vì IPQC kiểm NG? Mở sự cố F1, tính dừng từ bây giờ.', { nutOk: 'Dừng máy', nguyHiem: true }))) return;
+  if (!(await hoiXacNhan('Máy ' + maMay + ' đang có sự cố mở — ghi kết quả IPQC NG vào sự cố đó?', { nutOk: 'Ghi' }))) return;
   showOverlay('Đang lưu...');
   try {
     const r = await rpcWrite('duc_ipqc_ng_xac_nhan', { p_id: id, p_user: state.user });
@@ -1530,7 +1550,11 @@ function hienLoai(str){
 }
 async function openIncidentScreen(){
   if (!(await ensureAuth())) return;
+  state.ngTiepNhan = null;   // T448
+  document.getElementById('in-title').textContent = 'Báo sự cố';
+  document.getElementById('in-submit').textContent = 'Ghi nhận';
   const sel = document.getElementById('in-loai');
+  sel.disabled = false;
   sel.innerHTML = '<option value="">-- Chọn loại sự cố --</option>';
   const groups = {};
   state.loaiSuCo.forEach(l => { if (l.code === 'F1') return; if (!groups[l.group]) groups[l.group] = []; groups[l.group].push(l); });   // T248: F1 do IPQC tự mở
@@ -1592,16 +1616,19 @@ async function submitIncidentMobile(){
   if (!gio) return showToast('Nhập giờ phát sinh', true);
   if (!document.getElementById('in-van-de').value.trim()) return showToast('Nhập vấn đề', true);  // T305
   if (!document.getElementById('in-xu-ly').value.trim()) return showToast('Nhập nội dung xử lý', true);
+  const ngId = state.ngTiepNhan;   // T448: tiếp nhận IPQC NG
+  if (ngId && !document.getElementById('in-dam-nhiem').value.trim()) return showToast('Nhập người xử lý', true);
   if (!(await ensureAuth())) return;
 
   const damNhiem = document.getElementById('in-dam-nhiem').value;
   showOverlay('Đang ghi nhận...');
   try {
-    const d = await rpcWrite('duc_open_incident', {
+    const d = await rpcWrite(ngId ? 'duc_ipqc_ng_tiep_nhan' : 'duc_open_incident', Object.assign(ngId ? { p_id: ngId } : {}, {
       p_id_dong: state.currentIdDong, p_loai: loai, p_gio_phat_sinh: new Date(gio).toISOString(),
       p_van_de: document.getElementById('in-van-de').value, p_noi_dung_xu_ly: document.getElementById('in-xu-ly').value,
       p_dam_nhiem: damNhiem, p_user: state.user,
-    });
+    }));
+    state.ngTiepNhan = null;
     if (anhSuCoM.add && anhSuCoM.add.hasPending()) {
       // Mã sự cố do duc_open_incident sinh (T178: có thể là sự cố phụ) -> gắn ảnh theo mã trả về.
       showOverlay('Đang tải ảnh hiện trạng...');
@@ -1616,7 +1643,7 @@ async function submitIncidentMobile(){
       }
     }
     hideOverlay();
-    showToast('✓ Đã ghi nhận sự cố');
+    showToast(ngId ? '⚠ Đã tiếp nhận — mở sự cố F1 ' + ((d && d.id_su_co) || '') : '✓ Đã ghi nhận sự cố');
     addPersonnelToListMobile(damNhiem);
     showScreen('scr-list');
     loadShiftState();
