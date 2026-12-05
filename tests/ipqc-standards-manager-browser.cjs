@@ -40,7 +40,7 @@ async function verifyExcel(page, root, rpc, casting) {
     await context.addInitScript({
       content: `window.sb=(${backend.toString()})();window.IS_PROD=false;
     window.sbTaiHet=async make=>await make();window.MesNav={setTitle(){}};
-    window.MesAuth={getSession:async()=>({user:{id:'u1'}}),getCurrentUserIdentity:async()=>'Inspector'};
+    window.MesAuth={getSession:async()=>({user:{id:'u1'}}),getMyRow:async()=>({role:'ipqc'}),getCurrentUserIdentity:async()=>'Inspector'};
     sb.tables.ipqc_btk[0].tai_lieu_goc={path:'u1/old.pdf',name:'old.pdf'};
     sb.tables.ipqc_btk[0].ban_ve_vi_tri=[{no:1,x:20,y:30}];
     sb.tables.ipqc_btk_muc.forEach(row=>row.phuong_phap='CMM point');
@@ -104,6 +104,7 @@ async function verifyExcel(page, root, rpc, casting) {
     await root.locator("[data-f=phien_ban]").fill("B");
     await root.locator("[data-f=noi_dung_sua_doi]").fill("Revise in shared manager");
     await root.locator('[data-c=dung_cu]').first().selectOption('Cân trọng lượng');
+    await root.locator('[data-c=no_hien_thi]').first().fill('Ø-A/1');
     await root.locator("[data-c=usl]").first().fill("20.04");
     await root.locator("[data-c=usl]").first().dispatchEvent("change");
     await root.locator('[data-sao-chep="0"]').click();
@@ -114,7 +115,7 @@ async function verifyExcel(page, root, rpc, casting) {
     assert.equal(await root.locator("[data-c=co_mau]").nth(3).inputValue(), "2");
     await root.locator('[data-xoa="3"]').click();
     await root.locator("[data-luu]").click();
-    assert.ok((await root.locator("[data-msg]").textContent()).includes("xác nhận từng đặc tính"));
+    assert.ok((await root.locator("[data-msg]").textContent()).includes("tích cột Xác nhận cho No Ø-A/1"));
     assert.equal(
       await page.evaluate(() => sb.calls.filter((c) => c.name === "ipqc_gc_luu_tieu_chuan").length),
       0,
@@ -137,6 +138,8 @@ async function verifyExcel(page, root, rpc, casting) {
     assert.equal(payload.muc[0].phuong_phap, "CMM point");
     assert.equal(payload.muc[0].don_vi, "mm");
     assert.equal(payload.muc[0].dung_cu, 'Cân trọng lượng');
+    assert.equal(payload.muc[0].no_hien_thi, 'Ø-A/1');
+    assert.equal(String(payload.muc[0].muc_no), '1');
     assert.equal(await root.locator('[data-c=dung_cu]').first().inputValue(), 'Cân trọng lượng');
     await root.locator('[data-pb]').selectOption('1');
     await page.waitForFunction(() => document.querySelector('#btk-root [data-c=dung_cu]')?.value === 'CMM');
@@ -181,10 +184,11 @@ async function verifyExcel(page, root, rpc, casting) {
       await page.locator("[data-tab=standards],[data-panel=standards],#gcStandardForm").count(),
       0,
     );
-    assert.equal(await page.locator('body > header a, main > nav a, main > nav [onclick]').count(),0);
-    assert.deepEqual(await page.locator('main > nav button').allTextContents(),['Nhập kết quả','Dashboard IPQC']);
+    assert.equal(await page.locator('body > header a[href="ipqc.html"], main > nav [onclick]').count(),0);
+    assert.deepEqual(await page.locator('main > nav button').allTextContents(),['Hàng đợi','Đo ngoài hàng đợi','Dashboard IPQC']);
     await page.waitForFunction(() => document.getElementById("gcMachine").options.length === 1);
     await page.evaluate(() => { sb.tables.ipqc_btk_muc[0].dung_cu = 'Cân trọng lượng'; });
+    await page.getByRole('button',{name:'Đo ngoài hàng đợi',exact:true}).click();
     await page.locator("#gcMeasureProduct").fill("PART");
     await page.locator("#gcMeasureProduct").dispatchEvent("change");
     await page.waitForFunction(() => document.querySelectorAll("#gcMeasureRows [data-result]").length === 6);

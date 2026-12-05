@@ -200,7 +200,7 @@ const IpqcResultImport = (() => {
                       (String(m.muc_no) === String(c.muc_no) ? " selected" : "") +
                       ">" +
                       E(
-                        (m.ma_dac_tinh || m.muc_no) +
+                        (m.ma_dac_tinh || m.no_hien_thi || m.muc_no) +
                           " · " +
                           m.hang_muc +
                           " · " +

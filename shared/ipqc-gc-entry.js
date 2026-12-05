@@ -114,7 +114,7 @@ const IpqcGcEntry = (() => {
                 : m.tieu_chuan || "OK/NG";
             return (
               "<tr><td>" +
-              E(m.muc_no) +
+              E(m.no_hien_thi ?? m.muc_no) +
               "</td><td>" +
               E(m.ma_dac_tinh || m.muc_no) +
               "</td><td>" +
@@ -142,7 +142,7 @@ const IpqcGcEntry = (() => {
                   '" required ' +
                   (disabled ? "disabled" : "") +
                   ' aria-label="' +
-                  E((m.ma_dac_tinh || m.muc_no) + " · Mẫu " + sample) +
+                  E((m.ma_dac_tinh || m.no_hien_thi || m.muc_no) + " · Mẫu " + sample) +
                   '"';
                 return (
                   "<td>" +

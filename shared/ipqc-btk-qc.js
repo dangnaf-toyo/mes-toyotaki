@@ -31,7 +31,7 @@
   let dongDaSaoChep = null;
   const noText = item => item.no_hien_thi ?? item.muc_no;
   const itemOrder = (a, b) => (a.thu_tu_hien_thi ?? a.muc_no) - (b.thu_tu_hien_thi ?? b.muc_no);
-  const validCastingNo = /^[0-9]+(?:-[0-9]+)*$/;
+  const validDisplayNo = value => !!value && value.length <= 80 && !/[\u0000-\u001f\u007f]/.test(value);
   const noiDungDong = row => Object.fromEntries(COT_SAO_CHEP.map(key => [key, row[key] ?? '']));
   const dungCuHopLe = value => !String(value || '').trim() || DUNG_CU.includes(String(value).trim());
 
@@ -275,7 +275,7 @@
       st.xem = b; st.sua = false;
       st.rows = b ? st.mucAll.filter(x => x.id_btk === b.id).map(x => ({ ...x })) : [{ muc_no: 1, kieu: 'so', hang_muc: 'Kích thước', tan_suat: '2h/lần' }];
       if(gc())st.rows=st.rows.map(row=>IpqcGcStandard.toSigned(row));
-      else st.rows = b ? st.rows.sort(itemOrder).map(row => ({ ...row, no_hien_thi: String(noText(row)) }))
+      st.rows = b ? st.rows.sort(itemOrder).map(row => ({ ...row, no_hien_thi: String(noText(row)) }))
         : st.rows.map(row => ({ ...row, muc_no: -1, no_hien_thi: '1' }));
       if (!gc()) st.noDat = st.rows[0]?.muc_no ?? null;
       st.viTri = b ? (b.ban_ve_vi_tri || []).map(x => ({ ...x })) : [];
@@ -313,7 +313,7 @@
       if (!cur) return null;
       const goc = {}; st.mucAll.filter(x => x.id_btk === cur.id).forEach(x => { goc[+x.muc_no] = x; });
       const doi = st.rows.map(r => { const g = goc[+r.muc_no]; return g ? COT_SS.filter(c => !giongNhau(r[c], g[c])).concat(
-        !gc() && String(noText(r)) !== String(noText(g)) ? ['no_hien_thi'] : []) : null; });
+        String(noText(r)) !== String(noText(g)) ? ['no_hien_thi'] : []) : null; });
       const nos = new Set(st.rows.map(r => +r.muc_no));
       return { cur, doi, bo: Object.values(goc).filter(g => !nos.has(+g.muc_no)) };
     }
@@ -361,7 +361,7 @@
       return ['ma_dac_tinh','don_vi','phuong_phap','lsl','usl','co_mau'].map(key=>
         '<td'+(doi?.includes(key)?' class="doi"':'')+'><input data-c="'+key+'" value="'+esc(row[key]??'')+'"'+
         (key==='co_mau'?' type="number" min="1" max="100" step="1"':'')+dis+' style="width:100px"></td>').join('')+
-        '<td><input type="checkbox" data-c="da_xac_nhan" aria-label="Xác nhận đặc tính '+esc(row.muc_no)+'"'+
+        '<td><input type="checkbox" data-c="da_xac_nhan" aria-label="Xác nhận đặc tính '+esc(noText(row))+'"'+
         (row.da_xac_nhan?' checked':'')+dis+'></td>';
     }
     function gcDrawing(sua) {
@@ -469,9 +469,8 @@
               const td = c => '<td' + (doi && doi.includes(c) ? ' class="doi"' : '') + '>';
               const dso = so ? dis : ' disabled';
               return '<tr data-r="' + i + '"' + (ss && !doi ? ' class="moi"' : '') + '>' +
-                td('no_hien_thi') + '<input aria-label="NO" data-c="' + (gc() ? 'muc_no' : 'no_hien_thi') + '" value="' +
-                esc((gc() ? r.muc_no : noText(r)) ?? '') + '"' +
-                (gc() ? ' style="width:44px" inputmode="numeric"' : ' style="width:58px"') + dis + '></td>' +
+                td('no_hien_thi') + '<input aria-label="NO" data-c="no_hien_thi" value="' +
+                esc(noText(r) ?? '') + '" maxlength="80" style="width:82px"' + dis + '></td>' +
                 td('hang_muc') + '<input data-c="hang_muc" value="' + esc(r.hang_muc || '') + '" style="width:150px"' + dis + '></td>' +
                 td('kieu') + '<select data-c="kieu"' + dis + '><option value="so"' + (so ? ' selected' : '') + '>Đo số</option><option value="okng"' + (!so ? ' selected' : '') + '>OK / NG</option></select></td>' +
                 td('danh_nghia') + '<input data-c="danh_nghia" value="' + esc(r.danh_nghia ?? '') + '" style="width:70px" inputmode="decimal"' + dso + '></td>' +
@@ -488,7 +487,7 @@
                     ' <button class="btn sm d" type="button" data-xoa="' + i + '" aria-label="Xoá hạng mục">✕</button>' : '') + '</td></tr>';
             }).join('') + '</table></div>' +
             (ss ? '<div class="hint"><b>So với bản đang dùng ' + esc(ss.cur.phien_ban) + ':</b> ô vàng = đã sửa, vạch xanh đầu dòng = hạng mục mới' +
-              (ss.bo.length ? '; bỏ: ' + ss.bo.map(g => 'No ' + esc(gc() ? g.muc_no : noText(g)) + ' ' + esc(g.hang_muc)).join(', ') : '') +
+              (ss.bo.length ? '; bỏ: ' + ss.bo.map(g => 'No ' + esc(noText(g)) + ' ' + esc(g.hang_muc)).join(', ') : '') +
               (b.so_mau !== ss.cur.so_mau ? '; số mẫu/lần ' + ss.cur.so_mau + ' → ' + b.so_mau : '') +
               (b.ban_ve_url !== ss.cur.ban_ve_url ? '; bản vẽ mới' : JSON.stringify(b.ban_ve_vi_tri || []) !== JSON.stringify(ss.cur.ban_ve_vi_tri || []) ? '; đổi vị trí đo trên bản vẽ' : '') + '.</div>' : '') +
             '<div class="hint">Sao chép rồi Dán vào dòng đích hoặc Dán thành dòng mới. Dán giữ nguyên No và vị trí đo của dòng đích.</div>' +
@@ -526,9 +525,9 @@
         ma_bieu: f('ma_bieu'), noi_dung_sua_doi: f('noi_dung_sua_doi'),
         ban_ve_url: st.banVe || '', ban_ve_vi_tri: st.viTri,
         ...(gc()?{ma_sp:st.ma,dung_sai_co_dau:true,ma_ban_ve:f('ma_ban_ve'),buoc_gia_cong:f('buoc_gia_cong'),tai_lieu_goc:st.uploaded||st.taiLieuGoc}:{}),
-        ...(!gc() ? { id_nguon: st.xem?.id } : {}),
+        id_nguon: st.xem?.id,
         muc: st.rows.map(r => ({ muc_no: String(r.muc_no ?? '').trim(),
-          ...(!gc() ? { no_hien_thi: String(noText(r)).trim() } : {}), hang_muc: r.hang_muc, kieu: r.kieu,
+          no_hien_thi: String(noText(r)).trim(), hang_muc: r.hang_muc, kieu: r.kieu,
           danh_nghia: soVN(r.danh_nghia), dung_sai_tren: soVN(r.dung_sai_tren), dung_sai_duoi: soVN(r.dung_sai_duoi),
           tieu_chuan: r.tieu_chuan, dung_cu: r.dung_cu, tan_suat: r.tan_suat,
           ma_dac_tinh:r.ma_dac_tinh,don_vi:r.don_vi,phuong_phap:r.phuong_phap,
@@ -705,9 +704,9 @@
         docBang();
         const source = st.rows[+copy.dataset.saoChep];
         dongDaSaoChep = copyContent(source);
-        if (!gc()) dongDaSaoChep.no_hien_thi = noText(source);
+        dongDaSaoChep.no_hien_thi = noText(source);
         el.querySelectorAll('[data-dan],[data-dan-moi]').forEach(button => { button.disabled = false; });
-        return msg(main.querySelector('[data-msg]'), 'Đã sao chép dòng No ' + (gc() ? source.muc_no : noText(source)) + '. Chọn Dán hoặc Dán thành dòng mới.');
+        return msg(main.querySelector('[data-msg]'), 'Đã sao chép dòng No ' + noText(source) + '. Chọn Dán hoặc Dán thành dòng mới.');
       }
       const zb = t.closest('[data-zoom]');
       if (zb) {
@@ -745,16 +744,13 @@
         const copied = gc() ? copyContent(dongDaSaoChep) : dongDaSaoChep;
         if (paste) Object.assign(st.rows[+paste.dataset.dan], copied, { da_xac_nhan: false });
         else {
-          const no = gc() ? Math.max(0, ...st.rows.map(row => +row.muc_no || 0)) + 1 : nextItemKey();
-          st.rows.push({ ...(!gc() ? { no_hien_thi: copied.no_hien_thi ?? suggestedNo() } : {}),
-            ...copied, muc_no: no });
+          st.rows.push({ ...copied, muc_no: nextItemKey(), no_hien_thi: copied.no_hien_thi ?? suggestedNo() });
         }
         return ve();
       }
       if (t.closest('[data-them]')) {
         docBang();
-        const numbering = gc() ? { muc_no: Math.max(0, ...st.rows.map(r => +r.muc_no || 0)) + 1, dung_sai_co_dau: true }
-          : { muc_no: nextItemKey(), no_hien_thi: suggestedNo() };
+        const numbering = { muc_no: nextItemKey(), no_hien_thi: suggestedNo(), dung_sai_co_dau: gc() };
         st.rows.push({ ...numbering, kieu: 'so', tan_suat: '2h/lần' });
         return ve();
       }
@@ -784,18 +780,19 @@
       if (saveDraft || t.closest('[data-luu]')) {
         const m = main.querySelector('[data-msg]');
         const pl = payload();
-        if (!gc()) {
+        {
           const seen = new Set();
           for (const row of pl.muc) {
             const no = row.no_hien_thi;
-            if (!validCastingNo.test(no)) return msg(m, 'Nhập NO theo dạng 1 hoặc 1-1.', 'err');
+            if (!validDisplayNo(no)) return msg(m, 'Nhập ký hiệu No hợp lệ (tối đa 80 ký tự).', 'err');
             if (seen.has(no)) return msg(m, 'Trùng NO ' + no + ' trong phiên bản.', 'err');
             seen.add(no);
           }
         }
         const invalidLimits=gc()&&pl.muc.find(row=>IpqcGcStandard.validate({...row,dung_sai_co_dau:true}));
-        if(invalidLimits)return msg(m,'No '+invalidLimits.muc_no+': '+IpqcGcStandard.validate({...invalidLimits,dung_sai_co_dau:true}),'err');
-        if(gc()&&pl.muc.some(row=>!row.da_xac_nhan))return msg(m,'Đối chiếu và xác nhận từng đặc tính trước gửi duyệt.','err');
+        if(invalidLimits)return msg(m,'No '+noText(invalidLimits)+': '+IpqcGcStandard.validate({...invalidLimits,dung_sai_co_dau:true}),'err');
+        const unchecked = gc() && pl.muc.filter(row => !row.da_xac_nhan);
+        if (unchecked?.length) return msg(m,'Đối chiếu và tích cột Xác nhận cho No ' + unchecked.map(noText).join(', ') + ' trước khi gửi duyệt.','err');
         const invalid = pl.muc.find(row => !dungCuHopLe(row.dung_cu));
         if (invalid) return msg(m, 'No ' + noText(invalid) + ': chọn dụng cụ kiểm tra trong danh sách cho phép.', 'err');
         if (!pl.noi_dung_sua_doi.trim()) return msg(m, 'Nhập nội dung sửa đổi.', 'err');
@@ -888,7 +885,7 @@
   }
   function xuatExcel(ma, b, rows) {
     if (typeof XLSX === 'undefined') return alert('Chưa tải được thư viện Excel — tải lại trang.');
-    const aoa = [cotExcel(b?.cong_doan)].concat(rows.map(r => [ma, b ? b.phien_ban : '', b ? b.ngay_hieu_luc : '', b ? b.so_mau : 1, b?.cong_doan === 'duc' ? String(noText(r)) : r.muc_no, r.hang_muc,
+    const aoa = [cotExcel(b?.cong_doan)].concat(rows.map(r => [ma, b ? b.phien_ban : '', b ? b.ngay_hieu_luc : '', b ? b.so_mau : 1, String(noText(r)), r.hang_muc,
       r.kieu === 'so' ? 'Đo số' : 'OK-NG', r.danh_nghia ?? '', r.dung_sai_tren ?? '', r.dung_sai_duoi ?? '', r.tieu_chuan || '', r.dung_cu || '', r.tan_suat || '',
       b ? b.noi_dung_sua_doi || '' : '', b ? b.nguoi_phe_duyet || b.nguoi_xac_nhan || '' : '']));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Bang tuan kiem');
@@ -925,7 +922,7 @@
         const kieuTxt = norm(v(C.kieu));
         const dn = soVN(v(C.dn));
         const kieu = /ok/.test(kieuTxt) ? 'okng' : /số|so|đo/.test(kieuTxt) ? 'so' : (dn !== '' && isFinite(+dn) ? 'so' : 'okng');
-        const m = { muc_no: String(v(C.no)).trim(), hang_muc: String(v(C.hm)).trim(), kieu, danh_nghia: kieu === 'so' ? dn : '',
+        const m = { muc_no: -(d.muc.length + 1), no_hien_thi: String(v(C.no)).trim(), hang_muc: String(v(C.hm)).trim(), kieu, danh_nghia: kieu === 'so' ? dn : '',
           dung_sai_tren: soVN(v(C.tren)), dung_sai_duoi: cd==='gia_cong'?soVN(v(C.duoi)):soVN(v(C.duoi)).replace(/^-/, ''), tieu_chuan: String(v(C.tc)).trim(),
           dung_cu: String(v(C.dc)).trim(), tan_suat: String(v(C.ts)).trim() };
         if(cd==='gia_cong'){
@@ -935,8 +932,7 @@
         }
         const dong = 'Dòng ' + (hi + k + 2);
         if (!dungCuHopLe(m.dung_cu)) g.loi.push(dong + ': dụng cụ kiểm tra không có trong danh sách cho phép');
-        if (!(cd === 'duc' ? validCastingNo : /^\d+$/).test(m.muc_no))
-          g.loi.push(dong + (cd === 'duc' ? ': NO phải có dạng 1 hoặc 1-1' : ': No phải là số'));
+        if (!validDisplayNo(m.no_hien_thi)) g.loi.push(dong + ': ký hiệu No không hợp lệ');
         if (!m.hang_muc) g.loi.push(dong + ': thiếu Hạng mục');
         if (kieu === 'so' && (dn === '' || !isFinite(+dn))) g.loi.push(dong + ': Danh nghĩa không phải số');
         if (kieu === 'so' && m.dung_sai_tren === '' && m.dung_sai_duoi === '') g.loi.push(dong + ': thiếu dung sai');
@@ -947,7 +943,7 @@
       const ds = Object.values(nhom);
       ds.forEach(g => {
         if (!coMa.has(g.ma)) g.loi.unshift('Mã SP không có trong Danh mục SP');
-        const nos = g.data.muc.map(m => m.muc_no); if (new Set(nos).size !== nos.length) g.loi.push('Trùng No');
+        const nos = g.data.muc.map(noText); if (new Set(nos).size !== nos.length) g.loi.push('Trùng No');
       });
       xemTruoc(ds, cd, xong);
     };
@@ -1076,7 +1072,7 @@
       locEl.innerHTML =
         '<label class="f">Công đoạn<select data-l="cd">' + Object.keys(CD).map(c => '<option value="' + c + '"' + (c === st.cd ? ' selected' : '') + '>' + CD[c] + ' (' + st.dsMa.filter(x => x.cong_doan === c).length + ' mã)</option>').join('') + '</select></label>' +
         '<label class="f">Mã SP<select data-l="ma">' + dsCd().map(x => '<option' + (x.ma_sp === st.ma ? ' selected' : '') + '>' + esc(x.ma_sp) + '</option>').join('') + '</select></label>' +
-        '<label class="f">Hạng mục<select data-l="no">' + mucSo.map(m => '<option value="' + m.muc_no + '"' + (m.muc_no === st.no ? ' selected' : '') + '>' + esc(st.cd === 'duc' ? noText(m) : m.muc_no) + '. ' + esc(m.hang_muc) + ' ' + esc(st.cd==='gia_cong'?IpqcGcStandard.dimension(m):S().chuanText(m)) + '</option>').join('') + '</select></label>' +
+        '<label class="f">Hạng mục<select data-l="no">' + mucSo.map(m => '<option value="' + m.muc_no + '"' + (m.muc_no === st.no ? ' selected' : '') + '>' + esc(noText(m)) + '. ' + esc(m.hang_muc) + ' ' + esc(st.cd==='gia_cong'?IpqcGcStandard.dimension(m):S().chuanText(m)) + '</option>').join('') + '</select></label>' +
         '<label class="f">Máy<select data-l="may"><option value="">Tất cả</option>' + mays.map(x => '<option' + (x === st.may ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label>' +
         '<label class="f">Khuôn<select data-l="khuon"><option value="">Tất cả</option>' + khuons.map(x => '<option' + (x === st.khuon ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label>' +
         '<label class="f">Khoảng thời gian<select data-l="ngay">' + [[7, '7 ngày'], [30, '30 ngày'], [90, '90 ngày'], [0, 'Tất cả']].map(([v, t]) => '<option value="' + v + '"' + (v === st.ngay ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>' +
@@ -1102,7 +1098,7 @@
       const ptsX = pts.map((p, i) => ({ x: p.x, mau: mau(p, i), nhan: nhan(p), tg: ngayVN(p.t) }));
       const rVals = soMau <= 1 ? pts.slice(1).map((p, i) => ({ x: Math.abs(p.x - pts[i].x), tg: ngayVN(p.t) })) : pts.map(p => ({ x: p.r, tg: ngayVN(p.t) }));
       trai.innerHTML =
-        '<div class="card"><div class="ttl"><span class="sp" style="text-transform:none;font-size:14px;color:#0F172A;letter-spacing:0">' + (soMau <= 1 ? 'Biểu đồ giá trị đơn (I)' : 'Biểu đồ trung bình (X̄), ' + soMau + ' mẫu/lần') + ' — ' + esc(st.cd === 'duc' ? noText(m) : m.muc_no) + '. ' + esc(m.hang_muc) + ' ' + esc(st.cd==='gia_cong'?IpqcGcStandard.dimension(m):S().chuanText(m)) + '</span>' +
+        '<div class="card"><div class="ttl"><span class="sp" style="text-transform:none;font-size:14px;color:#0F172A;letter-spacing:0">' + (soMau <= 1 ? 'Biểu đồ giá trị đơn (I)' : 'Biểu đồ trung bình (X̄), ' + soMau + ' mẫu/lần') + ' — ' + esc(noText(m)) + '. ' + esc(m.hang_muc) + ' ' + esc(st.cd==='gia_cong'?IpqcGcStandard.dimension(m):S().chuanText(m)) + '</span>' +
           (lim ? (lim.tam ? '<span class="tag w">Giới hạn tạm (' + lim.n + ' lần)</span>' : '<span class="tag ok">Giới hạn đã khoá</span>') : '<span class="tag no">Chưa đủ dữ liệu tính giới hạn</span>') + '</div>' +
           (pts.length ? S().bieuDo({ pts: ptsX, lim, usl: sp.usl, lsl: sp.lsl, d, h: 290, vung, aria: 'Biểu đồ kiểm soát ' + m.hang_muc }) : '<div class="hint">Chưa có lần đo nào trong khoảng đã chọn.</div>') +
           '<div class="lg"><span style="color:#B91C1C">- - USL / LSL (tiêu chuẩn)</span><span style="color:#B45309">··· UCL / LCL (±3σ)</span><span><span style="color:#DC2626">●</span> ngoài tiêu chuẩn</span><span><span style="color:#D97706">●</span> vi phạm quy tắc</span><span>Rê chuột lên điểm để xem chi tiết</span></div></div>' +
@@ -1113,7 +1109,7 @@
       // Năng lực
       const tatCa = []; pts.forEach(p => tatCa.push(...p.vals));
       const nl = S().nangLuc(tatCa, sp);
-      el.querySelector('[data-nl]').innerHTML = '<div class="ttl"><span class="sp">Năng lực quá trình — hạng mục ' + esc(st.cd === 'duc' ? noText(m) : m.muc_no) + '</span></div><div class="kpi">' +
+      el.querySelector('[data-nl]').innerHTML = '<div class="ttl"><span class="sp">Năng lực quá trình — hạng mục ' + esc(noText(m)) + '</span></div><div class="kpi">' +
         '<div><div class="k">Số giá trị đo</div><div class="v">' + nl.n + '</div></div><div><div class="k">Trung bình</div><div class="v">' + S().fmt(nl.tb, d) + '</div></div>' +
         '<div><div class="k">Cp</div><div class="v">' + (!comparable || nl.cp === null ? '—' : nl.cp.toFixed(2)) + '</div></div>' +
         '<div style="background:' + (comparable && nl.cpk !== null && nl.cpk < 1.33 ? '#FEF2F2' : '#F8FAFC') + '"><div class="k">Cpk (mục tiêu ≥ 1.33)</div><div class="v" style="color:' + (comparable && nl.cpk !== null && nl.cpk < 1.33 ? '#B91C1C' : '#166534') + '">' + (!comparable || nl.cpk === null ? '—' : nl.cpk.toFixed(2)) + '</div></div></div>' +
@@ -1157,7 +1153,7 @@
         const dimension = numeric ? ' <span class="mono">' + esc(casting ? S().chuanText(m) : IpqcGcStandard.dimension(m)) + '</span>' : '';
         const counts = casting ? '<td>' + saved.length + '</td><td>' + (saved.length - ng) + '</td><td>' + ng + '</td><td>' +
           (saved.length ? (100 * ng / saved.length).toFixed(1) + '%' : 'Chưa kiểm') + '</td>' : '';
-        return '<tr' + link + '><td><span class="no">' + esc(casting ? noText(m) : m.muc_no) + '</span></td><td>' + esc(m.hang_muc) + dimension +
+        return '<tr' + link + '><td><span class="no">' + esc(noText(m)) + '</span></td><td>' + esc(m.hang_muc) + dimension +
           '</td><td class="mono">' + sessions + '</td><td class="mono">' + S().fmt(average, S().soLe(m)) +
           '</td><td class="mono" style="font-weight:700;color:' + (cpk !== null && cpk < 1.33 ? '#B91C1C' : '#166534') + '">' + (cpk === null ? '—' : cpk.toFixed(2)) +
           '</td><td class="mono">' + (numeric ? ngoai : '—') + '</td>' + counts + '<td>' + tags.join(' ') + '</td></tr>';
@@ -1176,7 +1172,7 @@
       const { data: ls } = await sb.from('ipqc_gioi_han').select('*').eq('ma_sp', st.ma).eq('cong_doan', st.cd).eq('muc_no', m.muc_no).order('tao_luc', { ascending: false }).limit(10);
       const CACH = { tu_dong: 'Tự khoá 30 lần đầu', tinh_lai: 'Tính lại', tay: 'Nhập tay' };
       const homNay = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-      box.innerHTML = '<div class="ttl"><span class="sp">Giới hạn kiểm soát — hạng mục ' + esc(st.cd === 'duc' ? noText(m) : m.muc_no) + '</span></div>' +
+      box.innerHTML = '<div class="ttl"><span class="sp">Giới hạn kiểm soát — hạng mục ' + esc(noText(m)) + '</span></div>' +
         (lim ? '<div class="mono" style="font-size:12.5px">UCL ' + S().fmt(lim.ucl, d) + ' · CL ' + S().fmt(lim.cl, d) + ' · LCL ' + S().fmt(lim.lcl, d) + '</div><div class="hint">' + (lim.tam ? 'Tạm tính từ ' + lim.n + ' lần đo (tự khoá khi đủ 30 lần).' : CACH[lim.cach] + ' · ' + esc(lim.raw.ghi_chu || '') + ' · ' + esc(ngayVN(lim.raw.tao_luc))) + '</div>' : '<div class="hint">Chưa đủ dữ liệu.</div>') +
         '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700;color:#0F5FA5">Đặt lại giới hạn (cải tiến / điều chỉnh)</summary>' +
           '<div class="flds" style="margin-top:8px"><label class="f">Cách<select data-gc><option value="tinh_lai">Tính lại từ khoảng thời gian</option><option value="tay">Nhập tay</option></select></label></div>' +
@@ -1220,7 +1216,7 @@
           const revisionLabel = revision ? ' · ' + (scope.btk.buoc_gia_cong || 'Dùng chung') + ' · ' + (scope.btk.phien_ban || revision) : '';
           if (m.kieu !== 'so') {
             (scope.lan || []).filter(l => x.cong_doan !== 'duc' && new Date(l.thoi_diem) >= moc).forEach(l => (l.kq || []).filter(k => k.muc_no === m.muc_no && !k.dat)
-              .forEach(() => ds.push({ ng: true, ma: x.ma_sp, cd: x.cong_doan, revision, no: m.muc_no, t: l.thoi_diem, tieuDe: tenMa + revisionLabel + ' · ' + esc(st.cd === 'duc' ? noText(m) : m.muc_no) + '. ' + m.hang_muc + ' NG', moTa: (l.ma_may || '') + (l.so_khuon ? ' · ' + l.so_khuon : '') })));
+              .forEach(() => ds.push({ ng: true, ma: x.ma_sp, cd: x.cong_doan, revision, no: m.muc_no, t: l.thoi_diem, tieuDe: tenMa + revisionLabel + ' · ' + esc(noText(m)) + '. ' + m.hang_muc + ' NG', moTa: (l.ma_may || '') + (l.so_khuon ? ' · ' + l.so_khuon : '') })));
             return;
           }
           const codes = x.cong_doan === 'duc' ? ['', ...new Set((data.lan || []).flatMap(l => (l.kq || []).filter(k => k.muc_no === m.muc_no && k.ma_cvt != null).map(k => k.ma_cvt)))] : [''];
@@ -1229,9 +1225,9 @@
           r.pts.forEach((p, i) => {
             if (new Date(p.t) < moc) return;
             const ngoai = p.vals.filter(v => S().datGiaTri(v, r.sp) === false);
-            if (ngoai.length && x.cong_doan !== 'duc') ds.push({ ng: true, ma: x.ma_sp, cd: x.cong_doan, revision, no: m.muc_no, t: p.t, tieuDe: tenMa + revisionLabel + ' · ' + esc(st.cd === 'duc' ? noText(m) : m.muc_no) + '. ' + m.hang_muc + ' = ' + ngoai.map(v => S().fmt(v, d)).join(' / ') + ' ngoài tiêu chuẩn', moTa: (p.may || '') + (p.khuon ? ' · ' + p.khuon : '') + ' · ' + (p.nguoi || '') });
+            if (ngoai.length && x.cong_doan !== 'duc') ds.push({ ng: true, ma: x.ma_sp, cd: x.cong_doan, revision, no: m.muc_no, t: p.t, tieuDe: tenMa + revisionLabel + ' · ' + esc(noText(m)) + '. ' + m.hang_muc + ' = ' + ngoai.map(v => S().fmt(v, d)).join(' / ') + ' ngoài tiêu chuẩn', moTa: (p.may || '') + (p.khuon ? ' · ' + p.khuon : '') + ' · ' + (p.nguoi || '') });
           });
-          r.vp.filter(v => new Date(r.pts[v.i].t) >= moc).forEach(v => ds.push({ ma: x.ma_sp, cd: x.cong_doan, revision, no: m.muc_no, t: r.pts[v.i].t, tieuDe: tenMa + revisionLabel + ' · ' + esc(st.cd === 'duc' ? noText(m) : m.muc_no) + '. ' + m.hang_muc + ' — ' + v.msg, moTa: 'Quy tắc ' + v.quy_tac + (r.lim && r.lim.tam ? ' (giới hạn tạm)' : '') + ' · ' + (r.pts[v.i].may || '') }));
+          r.vp.filter(v => new Date(r.pts[v.i].t) >= moc).forEach(v => ds.push({ ma: x.ma_sp, cd: x.cong_doan, revision, no: m.muc_no, t: r.pts[v.i].t, tieuDe: tenMa + revisionLabel + ' · ' + esc(noText(m)) + '. ' + m.hang_muc + ' — ' + v.msg, moTa: 'Quy tắc ' + v.quy_tac + (r.lim && r.lim.tam ? ' (giới hạn tạm)' : '') + ' · ' + (r.pts[v.i].may || '') }));
           }
         });
       }
