@@ -1143,6 +1143,29 @@ function choIpqcHTMLM(row){
       `<small>IPQC OK / Cảnh báo thì tự đóng</small></div>`;
   }).join('');
 }
+// T446: IPQC kiểm NG → chưa mở F1; Trưởng ca bấm "Dừng máy" thì mới mở F1, tính dừng từ lúc bấm.
+function ngChoCuaDongM(row){
+  return row ? ((state.choIpqc || {}).ng_cho || []).filter(n => n.ma_may === row.ma_may) : [];
+}
+function ngChoHTMLM(row){
+  return ngChoCuaDongM(row).map(n => {
+    const t = new Date(n.tao_luc);
+    return `<div class="dk-dong can">🧪 IPQC NG ${pad(t.getHours())}:${pad(t.getMinutes())}` +
+      ` <button type="button" class="tp-nut-mini" onclick='xacNhanNgIpqcM(${n.id}, ${JSON.stringify(row.ma_may)})'>Dừng máy</button>` +
+      `<small>${escapeHtml(IpqcText.gon(n.noi_dung || ''))}</small></div>`;
+  }).join('');
+}
+async function xacNhanNgIpqcM(id, maMay){
+  if (!(await ensureAuth())) return;
+  if (!(await hoiXacNhan('Dừng máy ' + maMay + ' vì IPQC kiểm NG? Mở sự cố F1, tính dừng từ bây giờ.', { nutOk: 'Dừng máy', nguyHiem: true }))) return;
+  showOverlay('Đang lưu...');
+  try {
+    const r = await rpcWrite('duc_ipqc_ng_xac_nhan', { p_id: id, p_user: state.user });
+    hideOverlay();
+    showToast(r && r.gop ? '✓ Đã ghi NG vào sự cố ' + (r.id_su_co || '') : '⚠ ' + maMay + ' dừng — sự cố F1 ' + ((r && r.id_su_co) || ''));
+    loadShiftState();
+  } catch (e) { hideOverlay(); showToast('Lỗi: ' + e.message, true); }
+}
 // Sự cố mở từ ca trước mà ca này đã có sản lượng → máy nhiều khả năng đã chạy.
 function coSanLuongKhiMoM(row){
   return Number(row.tt_ca) > 0 && !!row.sp_start_time && new Date(row.open_gio_phat_sinh) < new Date(row.sp_start_time);
@@ -1284,6 +1307,7 @@ function renderMachineList(){
         <div class="mcard-sp">${escapeHtml(row.ma_sp)} — ${escapeHtml(row.ten_sp||'')}</div>
         <div class="mcard-meta">TT ${fmtNum(row.tt_ca)} / KH ${fmtNum(row.kh_ca)} (${pct}%)</div>
         ${ipqcMeta}
+        ${ngChoCuaDongM(row).length ? `<div class="mcard-meta" style="color:#B91C1C;font-weight:700">🧪 IPQC NG — chờ xác nhận dừng máy</div>` : ''}
         ${choIpqcCuaDongM(row).length ? `<div class="mcard-meta" style="color:var(--warn-fg);font-weight:600">⏳ Đã chạy lại, sự cố chờ IPQC kiểm</div>` : ''}
         ${taiPhatCanHoiM(row).length ? `<div class="mcard-meta" style="color:var(--warn-fg);font-weight:600">↻ ${taiPhatCanHoiM(row).length} sự cố ca trước chờ xác nhận</div>` : ''}
         ${window.ThayDoi && ThayDoi.badge(m) ? '<div class="mcard-meta">' + ThayDoi.badge(m) + '</div>' : ''}
@@ -1348,7 +1372,7 @@ function openMachineDetail(idDong, isRefresh, maMayNoPlan){
   const suCoList = suCoMoCuaDongM(row);
   if (suCoList.length) {
     issueBox.classList.remove('hidden');
-    issueBox.innerHTML = suCoList.map((s, i) => {
+    issueBox.innerHTML = ngChoHTMLM(row) + suCoList.map((s, i) => {
       const elapsed = Math.round((nowServer() - new Date(s.open_gio_phat_sinh)) / 60000);
       const arg = escapeHtml(JSON.stringify(s.open_id_su_co || null));
       return `<div${i ? ' style="border-top:1px solid #FCA5A5;margin-top:.6rem;padding-top:.6rem"' : ''}>
@@ -1359,9 +1383,9 @@ function openMachineDetail(idDong, isRefresh, maMayNoPlan){
         ? `<div class="dk-dong can">⚠ Ca này có ${fmtNum(row.tt_ca)} sp — máy chạy rồi?<small>${(state.giaoQc || {})[s.open_id_su_co] ? 'Bấm ▶ Chạy lại' : 'Giao QC rồi ▶ Chạy lại'} để ngừng tính dừng máy</small></div>` : '') +
       `</div>`;
     }).join('') + choIpqcHTMLM(row);
-  } else if (choIpqcCuaDongM(row).length) {   // T445: máy chạy, sự cố còn chờ IPQC
+  } else if (choIpqcCuaDongM(row).length || ngChoCuaDongM(row).length) {   // T445/T446
     issueBox.classList.remove('hidden');
-    issueBox.innerHTML = choIpqcHTMLM(row);
+    issueBox.innerHTML = ngChoHTMLM(row) + choIpqcHTMLM(row);
   } else {
     issueBox.classList.add('hidden');
   }

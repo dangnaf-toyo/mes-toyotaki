@@ -256,6 +256,9 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .sb-cho.ipqc.tre{color:#FFF;background:#DC2626;border-color:#B91C1C}
 .sb-cho.xong{color:#047857;background:#ECFDF5;border-color:#6EE7B7}
 .sb-cho.loi{color:#B91C1C;background:#FEF2F2;border-color:#FCA5A5}
+.sb-cho.ng-cho{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.sb-cho.ng-cho span{flex:1 1 120px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wallboard-mode .sb-cho.ng-cho button{display:none!important}
 .cho-ipqc{display:flex;align-items:center;gap:4px;margin:3px 0}
 .cho-ipqc .btn-edit-open{margin-left:auto}
 .cho-ai{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;padding:6px 12px;margin-top:8px;box-shadow:var(--shadow-sm)}
@@ -2603,6 +2606,28 @@ function choIpqcHTML(row){
       '</div>';
   }).join('');
 }
+// T446: IPQC kiểm NG → chưa mở F1; Trưởng ca bấm "Dừng máy" thì mới mở F1, tính dừng từ lúc bấm.
+function ngChoHTML(row){
+  return ((state.choIpqc || {}).ng_cho || []).filter(n => n.ma_may === row.ma_may).map(n => {
+    const tip = 'IPQC ' + (n.nguoi_kiem || '') + ' kiểm NG lúc ' + gioPhut_(n.tao_luc) + (n.ma_sp ? ' · ' + n.ma_sp : '') +
+      '\n' + IpqcText.gon(n.noi_dung || '') + '\n\nBấm "Dừng máy" để mở sự cố F1 — tính dừng từ lúc bấm.';
+    return '<div class="sb-cho loi ng-cho" title="' + escapeHtml(tip) + '">' +
+      '<span>🧪 <b>IPQC NG</b> ' + gioPhut_(n.tao_luc) + ' · ' + escapeHtml(IpqcText.gon(n.noi_dung || '')) + '</span>' +
+      '<button class="btn-resolve" onclick=\'xacNhanNgIpqc(' + n.id + ', ' + JSON.stringify(row.ma_may) + ')\'>Dừng máy</button>' +
+      '</div>';
+  }).join('');
+}
+async function xacNhanNgIpqc(id, maMay){
+  if (!(await ensureAuth())) return;
+  if (!confirm('Dừng máy ' + maMay + ' vì IPQC kiểm NG?\nMở sự cố F1, tính dừng từ bây giờ.')) return;
+  showOverlay('Đang lưu...');
+  try {
+    const r = await rpcWrite('duc_ipqc_ng_xac_nhan', { p_id: id, p_user: state.user });
+    hideOverlay();
+    showToast(r && r.gop ? '✓ Máy đang có sự cố ' + (r.id_su_co || '') + ' — đã ghi NG vào đó' : '⚠ ' + maMay + ' dừng — mở sự cố F1 ' + ((r && r.id_su_co) || ''));
+    loadShiftState(false);
+  } catch (e) { onError(e); }
+}
 // Sự cố mở từ ca trước mà ca này đã có sản lượng → máy nhiều khả năng đã chạy.
 function coSanLuongKhiMo(row){
   return Number(row.tt_ca) > 0 && !!row.sp_start_time && new Date(row.open_gio_phat_sinh) < new Date(row.sp_start_time);
@@ -3032,7 +3057,7 @@ function makeRowHTML(row, stateClass, isActive){
   if (row.open_gio_phat_sinh) {
     // T241: mỗi máy chỉ 1 sự cố mở. Vẫn vẽ cả sự cố phụ còn sót (duc_su_co_mo_them, T178) để sửa / đóng được.
     const list = suCoMoCuaDong(row);
-    issueHTML = list.map(s => {
+    issueHTML = ngChoHTML(row) + list.map(s => {
       const startTime = new Date(s.open_gio_phat_sinh);
       const args = idDongJson + ',' + JSON.stringify(s.open_id_su_co || null);
       const b = buocSuCo(s);
@@ -3063,7 +3088,8 @@ function makeRowHTML(row, stateClass, isActive){
         : '') + (isActive && window.ThayDoi ? ThayDoi.nut(row, 'no-issue-add') : '');
   } else if (isActive) {
     const choQc = choIpqcHTML(row);   // T445
-    issueHTML = (choQc || '<span class="running-badge">Đang chạy ổn định</span>') +
+    const ngCho = ngChoHTML(row);   // T446
+    issueHTML = ngCho + (choQc || (ngCho ? '' : '<span class="running-badge">Đang chạy ổn định</span>')) +
       '<button class="no-issue-add" onclick=\'openAddIncidentModal(' + idDongJson + ')\'>+ Thêm sự cố nếu phát sinh</button>' +
       (window.ThayDoi ? ThayDoi.nut(row, 'no-issue-add') : '');
   } else {
