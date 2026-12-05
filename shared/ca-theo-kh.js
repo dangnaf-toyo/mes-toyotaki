@@ -93,6 +93,17 @@
     return d;
   }
 
-  window.CaKH = { PA_CA, tai, pa, coKh, dong, paTrongNgay, mayCoKhCa, ngayCoKh, caHienTai, ketThuc, paCuaCa, caSo,
+  /**
+   * T456: KH ca CỐ ĐỊNH theo KH tuần lập theo ca — đúng số của (ngày, ca, máy, mã);
+   * phương án ca của máy ngày đó phải khớp tên ca (chưa khai = 12h). Không có → 0.
+   * Server cũng tự đặt (trigger duc_ca_hien_tai_kh_ca_theo_khsx), đây chỉ để hiện.
+   */
+  function khCa(ngay, ca, may, maSp) {
+    if (!ngay || !ca || !may || !maSp) return 0;
+    if ((pa(ngay, may) || '2 ca 12h') !== paCuaCa(ca)) return 0;
+    return dong(ngay, may, caSo(ca)).filter(r => r.ma_sp === maSp).reduce((a, r) => a + r.so_luong, 0);
+  }
+
+  window.CaKH = { PA_CA, tai, pa, coKh, dong, paTrongNgay, mayCoKhCa, ngayCoKh, caHienTai, ketThuc, paCuaCa, caSo, khCa,
     get daTai() { return daTai; } };
 })();
