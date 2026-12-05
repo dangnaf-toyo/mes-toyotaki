@@ -40,7 +40,7 @@ async function verifyExcel(page, root, rpc, casting) {
     await context.addInitScript({
       content: `window.sb=(${backend.toString()})();window.IS_PROD=false;
     window.sbTaiHet=async make=>await make();window.MesNav={setTitle(){}};
-    window.MesAuth={getSession:async()=>({user:{id:'u1'}}),getMyRow:async()=>({role:'ipqc'}),getCurrentUserIdentity:async()=>'Inspector'};
+    window.MesAuth={getSession:async()=>({user:{id:'u1'}}),requireAuth:async()=>({user:{id:'u1'}}),getMyRow:async()=>({role:'ipqc'}),getCurrentUserIdentity:async()=>'Inspector'};
     sb.tables.ipqc_btk[0].tai_lieu_goc={path:'u1/old.pdf',name:'old.pdf'};
     sb.tables.ipqc_btk[0].ban_ve_vi_tri=[{no:1,x:20,y:30}];
     sb.tables.ipqc_btk_muc.forEach(row=>row.phuong_phap='CMM point');
@@ -57,6 +57,7 @@ async function verifyExcel(page, root, rpc, casting) {
         sb.tables.ipqc_btk_muc.push(...p.muc.map(row=>({...row,id_btk:id})));
         return {data:{ok:true,id,phien_ban:p.phien_ban}};
       }
+      if(name==='ipqc_gc_active_account')return {data:true};
       if(name!=='ipqc_gc_luu_tieu_chuan')return rpc(name,args);
       sb.calls.push({name,args});const p=args.p_data;
       if(window.failNextStandard){window.failNextStandard=false;return {error:{message:'Temporary save failure'}};}

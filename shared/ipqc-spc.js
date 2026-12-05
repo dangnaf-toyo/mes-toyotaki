@@ -10,7 +10,11 @@
   const A2 = { 2: 1.880, 3: 1.023, 4: 0.729, 5: 0.577 };
   const D4 = { 2: 3.267, 3: 2.574, 4: 2.282, 5: 2.114 };
 
-  function num(v) { return v === null || v === undefined || v === '' ? null : Number(v); }
+  function num(v) {
+    if (typeof v !== 'number' && (typeof v !== 'string' || v.trim() === '')) return null;
+    const result = Number(v);
+    return Number.isFinite(result) ? result : null;
+  }
   function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
   // Số chữ số thập phân hiển thị theo danh nghĩa/dung sai (tối thiểu 2).
@@ -53,7 +57,7 @@
   // Chuỗi điểm theo thời gian cho 1 hạng mục: x = giá trị (1 mẫu) hoặc trung bình nhóm.
   function chuoi(data, mucNo, loc) {
     return (data.lan || []).filter(l => !loc || loc(l)).map(l => {
-      const vs = (l.kq || []).filter(k => k.muc_no === mucNo && k.gia_tri !== null).map(k => Number(k.gia_tri));
+      const vs = (l.kq || []).filter(k => k.muc_no === mucNo).map(k => num(k.gia_tri)).filter(Number.isFinite);
       if (!vs.length) return null;
       const x = vs.reduce((s, v) => s + v, 0) / vs.length;
       return { t: l.thoi_diem, may: l.ma_may, khuon: l.so_khuon, nguoi: l.nguoi, id: l.id_checkpoint, vals: vs, x, r: Math.max(...vs) - Math.min(...vs) };

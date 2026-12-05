@@ -206,7 +206,7 @@ const IpqcGiaCong = (() => {
       appearance:groupReview(),note:$("gcInspectionNote").value,version:measureStandard?.id ?? null,
       readings:data ? Object.fromEntries(Object.entries(data).map(([key,value]) => [key,Object.fromEntries(value)])) : null,
       photos:Object.fromEntries(files.filter(f => f.uploaded).map(f => [f.path,f.group || ""])),
-      recurrence,
+      recurrence:{...recurrence},
     };
   };
   function same(a,b) {
@@ -219,7 +219,10 @@ const IpqcGiaCong = (() => {
     if (same(local,base)) return remote;
     if (same(remote,base) || same(remote,local)) return local;
     const isMap = value => value != null && typeof value === "object" && !Array.isArray(value);
-    if ([base,local,remote].every(value => value === undefined || isMap(value))) {
+    // A changed mark and its defect details must be chosen together.
+    const changedMark = path[0] === "appearance" && path.length === 2 &&
+      (local?.mark !== base?.mark || remote?.mark !== base?.mark);
+    if (!changedMark && [base,local,remote].every(value => value === undefined || isMap(value))) {
       const keys = new Set([...Object.keys(base || {}), ...Object.keys(local || {}), ...Object.keys(remote || {})]);
       return Object.fromEntries([...keys].map(key => [key,mergeDraft(base?.[key],local?.[key],remote?.[key],takeLocal,conflicts,[...path,key])])
         .filter(([,value]) => value !== undefined));
@@ -227,7 +230,7 @@ const IpqcGiaCong = (() => {
     conflicts.push(path.join(" / "));
     return takeLocal ? local : remote;
   }
-  function applyDraft(draft) {
+  function applyDraft(draft, keepPendingPhotos = false) {
     const wasRestoring = restoring;
     restoring = true;
     try {
@@ -244,7 +247,9 @@ const IpqcGiaCong = (() => {
           [key,Object.entries(values).map(([id,value]) => [key === "values" ? id : Number(id),value])])));
       }
       const localFiles = new Map(files.map(file => [file.path,file]));
+      const pending = keepPendingPhotos ? files.filter(file => !file.uploaded) : [];
       files = Object.entries(draft.photos || {}).map(([path,group]) => ({...(localFiles.get(path) || {}),path,group,uploaded:true}));
+      files.push(...pending);
       renderEvidence();
       updateVisual();
     } finally { restoring = wasRestoring; }
@@ -262,9 +267,10 @@ const IpqcGiaCong = (() => {
   }
   async function flushDraft(takeLocal) {
     clearTimeout(draftTimer);
-    if (!session) return;
-    if (draftRequest) await draftRequest.catch(() => {});
     const current = session;
+    if (!current) return;
+    while (draftRequest) await draftRequest.catch(() => {});
+    if (session !== current) return;
     const run = async () => {
       await uploadEvidence();
       const data = collectDraft();
@@ -285,12 +291,12 @@ const IpqcGiaCong = (() => {
         current.draft_version = await rpc("ipqc_gc_save_draft",{p_id:current.id,p_version:remote.draft_version,p_draft:merged});
         savedDraft = merged;
         const during = mergeDraft(local,collectDraft(),merged,true,[]);
-        applyDraft(during);
+        applyDraft(during,true);
       }
       $("gcResolveDraft").hidden = true;
       $("gcDraftStatus").textContent = "Đã lưu nháp";
       try { sessionStorage.setItem(draftKey(),JSON.stringify({version:current.draft_version,base:savedDraft,draft:collectDraft()})); } catch {}
-      if (!same(collectDraft(),savedDraft)) saveDraft();
+      if (files.some(file => !file.uploaded) || !same(collectDraft(),savedDraft)) saveDraft();
       loadContributions().catch(() => {});
     };
     const request = run();
@@ -313,8 +319,7 @@ const IpqcGiaCong = (() => {
         ({start:"Bắt đầu",save:"Lưu nháp",finish:"Kết thúc"}[row.action] || row.action)) + '</summary><pre>' +
         E(JSON.stringify({ "Trước":row.before_data,"Sau":row.after_data },null,2)) + '</pre></details>').join("");
   }
-  const readSession = id => M.checked(sb.from("ipqc_gc_inspection").select(
-    "id,ma_may,ma_sp,ca,ngay_kiem,buoc,started_at,completed_at,loai_kiem,id_su_co_nguon,draft_version,draft_data").eq("id",id).single());
+  const readSession = id => rpc("ipqc_gc_read_draft",{p_id:id});
   async function switchSession(getId, button) {
     if (measureSaving || switching) return;
     switching = true;
@@ -324,7 +329,6 @@ const IpqcGiaCong = (() => {
       const [next, catalog, standard] = await Promise.all([
         readSession(id),defectRows.length ? defectRows : M.defects(),rpc("ipqc_gc_session_standard", {p_id:id}),
       ]);
-      if (next.completed_at) throw Error("Lần kiểm đã hoàn thành. Xem kết quả ở lịch sử.");
       defectRows = catalog;
       session = next;
       preview = null;
@@ -1080,7 +1084,7 @@ const IpqcGiaCong = (() => {
       values = [],
       groups = [];
     for (const r of data) {
-      const ks = r.kq.filter((k) => String(k.muc_no) === no && k.gia_tri != null),
+      const ks = r.kq.filter((k) => String(k.muc_no) === no && Number.isFinite(IpqcSpc.num(k.gia_tri))),
         vs = ks.map((k) => Number(k.gia_tri));
       ks.forEach((k) =>
         values.push({
@@ -1209,8 +1213,9 @@ const IpqcGiaCong = (() => {
   };
   async function boot() {
     MesNav.setTitle("IPQC Gia công");
-    rights = await IpqcBtkQc.quyen();
-    canInspect = !!(await rpc("ipqc_gc_active_account"));
+    const login = await MesAuth.requireAuth();
+    rights = { ...(await IpqcBtkQc.quyen()), uid:login.user.id };
+    canInspect = (await rpc("ipqc_gc_active_account")) === true;
     $("gcUser").textContent = (await MesAuth.getCurrentUserIdentity()) || "";
     [products, machines] = await Promise.all([
       Qc02Data.readAll("master_products"),
