@@ -713,31 +713,53 @@ function ngForm(n, i) {
 }
 // T365: tách tem con từ tem Đúc đang làm (xong 1 xe con).
 // T368: Ghép — tem cuối lấy phần lẻ của tem này + phần thiếu từ tem khác cùng Line.
+// T459: ghép được nhiều xe/thùng (＋ Xe/thùng), lấy lần lượt theo thứ tự chọn.
+let tachKhac = [];
+function tachBuRow(id) {
+  return '<span class="tach-bu-row"><select class="tach-bu" aria-label="Tem ghép cho tem cuối">' +
+    tachKhac.map(x => '<option value="' + x.id + '" data-con="' + x.con + '"' + (String(x.id) === String(id) ? ' selected' : '') + '>' +
+      esc(x.tag_no) + ' (' + fmt(x.con) + ')</option>').join('') + '</select>' +
+    '<button class="tiny" type="button" data-tachbudel title="Bỏ tem ghép">✕</button></span>';
+}
 function tachForm(l, n, i) {
   const con = Number(n.con) || 0, thung = Number(l.info.sl_thung) || 0;
   const khac = (l.nguon || []).filter((x, j) => j !== i && Number(x.con) > 0);
+  tachKhac = khac;
   const ghep = khac.length && thung > 0 && con < thung;
   const sl = ghep ? thung : Math.min(con, thung || con);
+  // Tự chọn sẵn đủ tem ghép theo thứ tự cho tới khi đủ 1 thùng
+  const chon = []; let thieu = ghep ? thung - con : 0;
+  for (const x of khac) { if (thieu <= 0) break; chon.push(x.id); thieu -= Number(x.con) || 0; }
   return '<div class="tach-form" data-con="' + con + '"><span>SL/tem</span><input id="tachSl" type="number" min="1" value="' + sl + '" aria-label="Số lượng mỗi tem con">' +
     '<span>× Số tem</span><input id="tachSo" type="number" min="1" max="20" value="1" aria-label="Số tem con">' +
-    (khac.length ? '<span>Ghép</span><select id="tachBu" aria-label="Tem bù cho tem cuối"><option value="">Không</option>' +
-      khac.map((x, j) => '<option value="' + x.id + '" data-con="' + x.con + '"' + (ghep && j === 0 ? ' selected' : '') + '>' +
-        esc(x.tag_no) + ' (' + fmt(x.con) + ')</option>').join('') + '</select>' : '') +
+    (khac.length ? '<span>Ghép</span><span id="tachBuDs" style="display:contents">' + chon.map(tachBuRow).join('') + '</span>' +
+      '<button class="tiny" type="button" id="tachBuAdd" data-tachbuadd>＋ Xe/thùng</button>' : '') +
     '<span class="ng-sum" id="tachSum"></span><span class="sp"></span>' +
     '<button class="tiny xe" type="button" data-tachsave="' + i + '">Tách · In</button><button class="tiny" type="button" data-cancel>Huỷ</button></div>';
 }
-// Kiểm SL tách (+ ghép). Trả về lỗi hoặc '' và phần lấy từ tem bù.
+function tachBuIds() { return [...document.querySelectorAll('.tach-form .tach-bu')].map(s => s.value).filter(Boolean); }
+// Kiểm SL tách (+ ghép nhiều tem). Trả về lỗi hoặc '' và phần lấy từ các tem ghép.
 function tachKiem() {
   const f = document.querySelector('.tach-form'); if (!f) return { loi: '' };
   const sl = Number($('#tachSl').value) || 0, so = Number($('#tachSo').value) || 0, tong = sl * so, con = Number(f.dataset.con) || 0;
-  const b = $('#tachBu'), o = b && b.value ? b.selectedOptions[0] : null, conBu = o ? Number(o.dataset.con) || 0 : 0;
-  if (!o) return { tong, can: 0, loi: tong > con ? 'chỉ còn ' + fmt(con) : '' };
+  const ss = [...f.querySelectorAll('.tach-bu')];
+  if (!ss.length) return { tong, can: 0, loi: tong > con ? 'chỉ còn ' + fmt(con) + ', bấm ＋ Xe/thùng để ghép' : '' };
+  const ids = ss.map(s => s.value);
+  if (new Set(ids).size !== ids.length) return { tong, can: 0, loi: 'chọn trùng tem ghép' };
   const can = tong - con;
-  return { tong, can, loi: can <= 0 ? 'đủ, không cần ghép' : can >= sl ? 'chỉ ghép tem cuối (tối đa ' + (Math.floor(con / sl) + 1) + ' tem)' : can > conBu ? 'tem ghép chỉ còn ' + fmt(conBu) : '' };
+  if (can <= 0) return { tong, can, loi: 'đủ, không cần ghép' };
+  if (can >= sl) return { tong, can, loi: 'chỉ ghép tem cuối (tối đa ' + (Math.floor(con / sl) + 1) + ' tem)' };
+  let thieu = can;
+  for (const s of ss) {
+    if (thieu <= 0) return { tong, can, loi: 'đã đủ, bỏ bớt tem ghép' };
+    thieu -= Number(s.selectedOptions[0] && s.selectedOptions[0].dataset.con) || 0;
+  }
+  return { tong, can, loi: thieu > 0 ? 'còn thiếu ' + fmt(thieu) + ', bấm ＋ Xe/thùng' : '' };
 }
 function tachTong() {
   if (!document.querySelector('.tach-form')) return;
   const k = tachKiem();
+  const add = $('#tachBuAdd'); if (add) add.hidden = tachBuIds().length >= tachKhac.length;
   $('#tachSum').textContent = '= ' + fmt(k.tong) + (k.can > 0 && !k.loi ? ' · ghép ' + fmt(k.can) : '') + (k.loi ? ' — ' + k.loi : '');
 }
 // Mở màn In tem với các tem con (in A6 như tem Đúc).
@@ -1033,23 +1055,29 @@ document.addEventListener('click', async e => {
   if (t.dataset.in) { await chay(async () => { await inLai(t.dataset.in, l.ten_line); setFlash('ok', 'Đã gửi in lại tem <b>' + esc(t.dataset.in) + '</b>.'); renderWs(); }); return; }
   if (t.dataset.tach !== undefined) { tachOpen = Number(t.dataset.tach); ngOpen = testOpen = null; flash = null; renderWs(); const q = $('#tachSl'); if (q) { q.focus(); q.select(); } tachTong(); return; }
   if (t.dataset.intach) { inTemCon(t.dataset.intach.split(',')); return; }
+  if (t.dataset.tachbuadd !== undefined) {
+    const da = tachBuIds(), x = tachKhac.find(k => !da.includes(String(k.id)));
+    if (x) $('#tachBuDs').insertAdjacentHTML('beforeend', tachBuRow(x.id));
+    tachTong(); return;
+  }
+  if (t.dataset.tachbudel !== undefined) { t.closest('.tach-bu-row').remove(); tachTong(); return; }
   if (t.dataset.tachsave !== undefined) {
     const n = (l.nguon || [])[Number(t.dataset.tachsave)]; if (!n) return;
     const sl = Number($('#tachSl').value), so = Number($('#tachSo').value);
     if (!(sl > 0) || !Number.isInteger(sl)) { setFlash('bad', 'SL mỗi tem phải là số nguyên > 0.'); renderWs(); return; }
     if (!(so >= 1 && so <= 20) || !Number.isInteger(so)) { setFlash('bad', 'Số tem từ 1 đến 20.'); renderWs(); return; }
-    const k = tachKiem(), bu = $('#tachBu') && $('#tachBu').value ? Number($('#tachBu').value) : null;
+    const k = tachKiem(), dsBu = tachBuIds().map(Number);
     if (k.loi) { setFlash('bad', 'Tem ' + esc(n.tag_no) + ': ' + esc(k.loi) + '.'); renderWs(); return; }
     if (busy) return;
     // T371: mở cửa sổ in NGAY lúc bấm (mở sau await bị trình duyệt chặn) → tách xong chuyển sang trang in
     let w = null; try { w = window.open('', '_blank'); if (w) w.document.write('<p style="font:14px sans-serif;padding:16px">Đang tách tem…</p>'); } catch (e) { w = null; }
     let daIn = false;
     await chay(async () => {
-      const r = await goi('bavia_tach_tem', { p_id_tram: l.id_tram, p_id: Number(n.id), p_sl: sl, p_so_tem: so, p_id_bu: bu });
+      const r = await goi('bavia_tach_tem', { p_id_tram: l.id_tram, p_id: Number(n.id), p_sl: sl, p_so_tem: so, p_ds_bu: dsBu.length ? dsBu : null });
       const ds = r.tem_con || [];
       if (w && !w.closed && ds.length) { w.location.href = 'intem.html?in=' + encodeURIComponent(ds.join(',')); daIn = true; }
       tachOpen = null;
-      setFlash('ok', 'Đã tách <b>' + ds.map(esc).join(', ') + '</b> (' + fmt(r.so_luong) + ' pcs/tem) từ ' + esc(r.tem_me) + (r.tem_bu ? ' + ' + fmt(r.lay_bu) + ' từ ' + esc(r.tem_bu) : '') +
+      setFlash('ok', 'Đã tách <b>' + ds.map(esc).join(', ') + '</b> (' + fmt(r.so_luong) + ' pcs/tem) từ ' + esc(r.tem_me) + (r.ds_bu && r.ds_bu.length ? r.ds_bu.map(b => ' + ' + fmt(b.lay) + ' từ ' + esc(b.tag_no)).join('') : r.tem_bu ? ' + ' + fmt(r.lay_bu) + ' từ ' + esc(r.tem_bu) : '') +
         '. <button class="tiny xe" type="button" data-intach="' + esc(ds.join(',')) + '">In lại</button> Quét tem con ở Chuyển công đoạn → ' + esc(r.buoc_sau || '') + '.');
       await taiLai();
     });
