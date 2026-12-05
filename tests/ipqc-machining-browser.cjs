@@ -26,7 +26,7 @@ function fixture() {
     duc_ipqc_checkpoint:[cast],
   }});
   const standard = db.tables.ipqc_btk[0];
-  const feature = { ...db.tables.ipqc_btk_muc[0], danh_nghia:0, lsl:-0.3, usl:0, co_mau:2 };
+  const feature = { ...db.tables.ipqc_btk_muc[0], no_hien_thi:'PIN-A', danh_nghia:0, lsl:-0.3, usl:0, co_mau:2 };
   db.tables.ipqc_btk_muc = [feature];
   db.tables.ipqc_lan_tong_hop = [{ id:"R1", cong_doan:"gia_cong", revision:"A", dat:false, ngay_kiem:day, thoi_diem:stamp(20),
     tieu_chuan:{muc:[feature]}, kq:[{muc_no:1,mau:1,gia_tri:-0.3,dat:true},{muc_no:1,mau:2,ma_cvt:"PIN-B",gia_tri:0.2,dat:false}] }];
@@ -35,12 +35,17 @@ function fixture() {
   db.rpc = async (name,args) => {
     switch (name) {
       case "duc_ipqc_hang_doi": return {data:{}};
-      case "ipqc_gc_queue_v2": return {data:[{...gc,...(started?{started_at:session.started_at,session_id:session.id,cua_toi:true}:{})}]};
+      case "ipqc_gc_active_account": return {data:true};
+      case "ipqc_gc_queue_v2": return {data:[{...gc,...(started?{started_at:session.started_at,session_id:session.id,cua_toi:false}:{})},
+        {...gc,id_tram:"WAIT",ma_may:"MC02",trang_thai:"cho_hang",due_at:null}]};
+      case "ipqc_gc_preview_standard": return {data:{status:"ok",btk:standard,muc:[feature]}};
+      case "ipqc_gc_ng_history": return {data:[{...saved,cong_doan:"2",points:[{no:1,label:"PIN-A",item:"Đường kính",mau:1,value:0.2}]}]};
+      case "ipqc_gc_save_draft": session.draft_data=args.p_draft; session.draft_version=(session.draft_version || 0)+1; return {data:session.draft_version};
       case "ipqc_gc_open_sessions": return {data:started?[session]:[]};
       case "ipqc_gc_start":
         db.beginArgs = args; started = true; return {data:session.id};
       case "ipqc_gc_session_standard": return {data:{status:"ok",btk:standard,muc:[feature]}};
-      case "ipqc_gc_finish": db.finished = args; started = false; return {data:"NG"};
+      case "ipqc_gc_finish_shared": db.finished = args; started = false; return {data:"NG"};
       case "ipqc_do_du_lieu":
         return {data:{btk:standard,muc:[feature],gioi_han:[],lan:[
           {id_btk:standard.id,thoi_diem:stamp(15),ma_may:"MC01",tieu_chuan:standard,muc_tieu_chuan:[feature],
@@ -57,7 +62,7 @@ function fixture() {
   };
   window.sb = db;
   window.IS_PROD = false;
-  window.MesAuth = {getSession:async()=>({user:{id:"u1"}}),getMyRow:async()=>({role:"ipqc"}),getCurrentUserIdentity:async()=>"Inspector"};
+  window.MesAuth = {getSession:async()=>({user:{id:"u1"}}),getMyRow:async()=>({role:"nhan_vien"}),getCurrentUserIdentity:async()=>"Inspector"};
   window.MesNav = {setTitle(){}};
   window.sbTaiHet = async make => await make();
   window.XLSX = {utils:{book_new:()=>({}),json_to_sheet:r=>r,book_append_sheet:(book,rows)=>book.rows=rows},
@@ -84,41 +89,47 @@ function fixture() {
     page.on("pageerror", error => errors.push(error.message));
     await page.goto("https://mes.test/ipqc-gia-cong.html");
     assert.match(await page.locator("#gcActive .gc-card").first().textContent(),/MC01.*Quá hạn.*PART.*OP 2/);
-    await page.getByRole("button",{name:"Bắt đầu kiểm"}).click();
+    await page.getByRole("button",{name:"MC01",exact:true}).click();
+    await page.locator("#gcMeasureRows").getByText("PIN-A",{exact:true}).waitFor();
+    assert.equal(await page.evaluate(() => !!sb.beginArgs),false);
+    assert.equal(await page.locator("#gcSessionInfo").isHidden(),true);
+    assert.equal(await page.locator("[data-result]").first().isDisabled(),true);
+    await page.getByRole("button",{name:"Bắt đầu kiểm tra",exact:true}).click();
     await page.locator("[data-result]").first().waitFor();
     assert.equal(await page.locator("#gcMachine").isDisabled(),true);
     assert.equal(await page.locator("#gcFinishInspection").isDisabled(),true);
-    assert.equal(await page.locator("#gcShots").inputValue(),"1");
+    assert.equal(await page.locator("#gcShots,#gcAppearance,#gcVisualQty").count(),0);
+    assert.equal(await page.locator("#gcDefects fieldset").count(),8);
     assert.equal(await page.locator("#gcDefects input:checked").count(),0);
     assert.equal(await page.locator(".gc-card progress").count(),0);
     await page.locator("[data-result]").first().fill("−0,3");
-    await page.locator("[data-result]").nth(1).fill("+0.2");
+    await page.getByRole("button",{name:"Không tái phát",exact:true}).first().click();
     assert.equal(await page.locator(".measure-ok").count(),1);
-    assert.equal(await page.locator(".measure-ng").count(),1);
+    assert.equal(await page.locator(".measure-ng").count(),0);
     await page.locator("[data-cvt]").nth(1).fill("PIN-B");
-    await page.locator("#gcAppearance").selectOption("NG");
+    await page.locator("[data-group=\"1\"]").getByRole("button",{name:"Không đạt",exact:true}).click();
     await page.getByLabel("Cào xước").check();
     await page.getByLabel("Sứt mẻ").check();
-    await page.locator("#gcVisualQty").fill("2");
-    await page.locator("#gcNgPcs").fill("1");
-    await page.locator("#gcShots").fill("2");
     await page.locator("#gcInspectionNote").fill("Kiểm tra NG trong fixture.");
-    assert.equal(await page.locator("[data-decision=OK]").isDisabled(),true);
+    await page.locator("#gcSaveDraft").click();
+    await page.waitForFunction(() => document.getElementById("gcDraftStatus").textContent==="Đã lưu nháp");
+    await page.getByRole("button",{name:"Về hàng đợi",exact:true}).click();
+    await page.getByRole("button",{name:"MC01",exact:true}).click();
+    await page.getByRole("button",{name:"Tiếp tục kiểm tra",exact:true}).click();
+    await page.waitForFunction(() => document.querySelector("[data-result]")?.value==="−0,3");
+    assert.match(await page.locator("#gcAssessmentStatus").textContent(),/Kết luận · NG/);
     await page.locator("#gcAlbum").setInputFiles({name:"proof.png",mimeType:"image/png",
       buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAAZmNSsAAAAASUVORK5CYII=","base64")});
     await page.locator("#gcFinishInspection").click();
     await page.waitForFunction(() => window.sb.finished);
     const { p_id,p_data } = await page.evaluate(() => window.sb.finished);
     assert.equal(p_id,"GC-NEW");
-    assert.equal(p_data.pcs_ng,1);
-    assert.equal(p_data.so_mau_ngoai_quan,2);
-    assert.equal(p_data.so_shot_kiem,2);
     assert.equal("dieu_kien_may" in p_data,false);
-    assert.equal(p_data.ket_luan,"NG");
-    assert.deepEqual(p_data.defect_codes,["GC01","GC03"]);
-    assert.deepEqual(p_data.measurement.kq,[
-      {muc_no:1,mau:1,gia_tri:-0.3},{muc_no:1,mau:2,ma_cvt:"PIN-B",gia_tri:0.2},
-    ]);
+    assert.equal(p_data.handling,"AUTO");
+    assert.deepEqual(p_data.appearance["1"].codes,["GC01","GC03"]);
+    assert.equal(p_data.measurement.kq.length,1);
+    assert.equal(p_data.measurement.kq[0].gia_tri,-0.3);
+    assert.equal(p_data.recurrence["GC-SAVED:size:1"],"khong_tai_phat");
     assert.equal(p_data.evidence.length,1);
     assert.equal(await page.evaluate(() => sb.beginArgs.p_operation),2);
     await page.waitForFunction(() => document.getElementById("gcMessage").textContent.includes("NG"));
@@ -151,7 +162,7 @@ function fixture() {
     assert.match(await detail.locator('td[data-result="ok"]').textContent(),/-0.3OK/);
     assert.match(await detail.locator('td[data-result="ng"]').textContent(),/0.2NG/);
     assert.match(await detail.textContent(),/PCS NG ngoại quan1/);
-    await detail.getByRole("button",{name:"Ảnh 1",exact:true}).click();
+    await detail.getByRole("button",{name:"Xem ảnh 1",exact:true}).click();
     await page.locator(".qc-zoom-viewer").getByRole("button",{name:"Phóng to +"}).waitFor();
     await page.locator(".qc-zoom-viewer").getByRole("button",{name:"Đóng ×"}).click();
     assert.doesNotMatch(await detail.textContent(),/Điều kiện máy/);
@@ -166,7 +177,7 @@ function fixture() {
     await overview.getByText(/Lỗ OP 3/).waitFor();
     assert.deepEqual(await overview.locator("tr").last().locator("td").nth(2).allTextContents(),["1"]);
     assert.deepEqual(errors,[]);
-    console.log("PASS Chromium: machining queue, signed readings, optional CVT, multiple defects, one PCS and photo; department filters, history, export, evidence and separate SPC revisions");
+    console.log("PASS Chromium: preview without timing, shared draft, partial signed readings, NG appearance, recurrence, attachment zoom, department filters and SPC");
   } finally {
     await browser.close();
   }

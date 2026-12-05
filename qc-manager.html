@@ -185,6 +185,7 @@ button.link-btn:hover{background:var(--bg-sunken);border-color:var(--accent);tex
 <link rel="stylesheet" href="shared/ncp-defect-images.css?v=T228">
 <link rel="stylesheet" href="shared/ncp-quality.css?v=20261203-design">
 <link rel="stylesheet" href="shared/ncp-form-evidence.css?v=20261204-action-audit">
+<style>.gc-photos{display:flex;flex-wrap:wrap;gap:4px}.ipqc-gc-photo{padding:0;border:1px solid #cbd5e1;border-radius:4px;background:#f1f5f9;cursor:zoom-in}.ipqc-gc-photo img{display:block;width:56px;height:44px;object-fit:cover}</style>
 </head>
 <body>
 <div class="app">
@@ -498,7 +499,7 @@ button.link-btn:hover{background:var(--bg-sunken);border-color:var(--accent);tex
 <script src="shared/ipqc-spc.js?v=T213"></script>
 <script src="shared/ipqc-drawing-viewer.js?v=20261105-attachments"></script>
 <script src="shared/ipqc-casting-history.js?v=20261204-machining"></script>
-<script src="shared/ipqc-machining-monitor.js?v=20261204-active"></script>
+<script src="shared/ipqc-machining-monitor.js?v=20261205-shared"></script>
 <script src="shared/ipqc-btk-qc.js?v=20261205-display-no"></script>
 <script src="shared/mes-ng-status.js?v=T261"></script>
 <script>
@@ -744,7 +745,7 @@ function applyBoardFilters(){
     n.tong++;
     if (r.chua_giao) n.chua_giao++;
     else if (r.department === 'gia_cong' && r.tre_phut == null) n.chua_co_moc++;
-    else if (r.department === 'gia_cong' ? r.tre_phut === 0 : r.dung_han) n.dung_han++;
+    else if (r.dung_han) n.dung_han++;
     else n.tre++;
     if (r.ket_qua === 'OK') n.so_ok++;
     if (r.ket_qua === 'NG') n.so_ng++;
@@ -841,27 +842,15 @@ function stopMinutesForRow(d){
 
 
 const qc02Checks = new Map();
-function machiningPhotoButtons(d){
-  return (d.evidence || []).map((_,i) => '<button type="button" class="link-btn" data-gc-photo="' +
-    escapeHtml(d.id_checkpoint) + '" data-index="' + i + '">Ảnh ' + (i + 1) + '</button>').join('');
+function machiningPhotoMarkup(d){
+  return d.evidence?.length ? '<div class="gc-photos" data-gc-gallery="' + escapeHtml(d.id_checkpoint) + '"></div>' : "";
 }
-document.addEventListener('click',async e => {
-  const button = e.target.closest('[data-gc-photo]');
-  const row = button && qc02Checks.get(button.dataset.gcPhoto);
-  if (!row || button.disabled) return;
-  button.disabled = true;
-  const index = Number(button.dataset.index);
-  try {
-    const urls = await Promise.all((row.evidence || []).map(path => machining.photo(path).catch(() => null)));
-    if (!urls[index]) throw new Error('Không tải được ảnh minh chứng. Kiểm tra quyền truy cập và thử lại.');
-    Qc02View.photo(urls[index],urls.filter(Boolean));
-    button.textContent = 'Ảnh ' + (index + 1);
-    button.removeAttribute('title');
-  } catch (error) {
-    button.title = error.message;
-    button.textContent = 'Ảnh ' + (index + 1) + ' · thử lại';
-  } finally { button.disabled = false; }
-});
+function mountMachiningPhotos(parent){
+  for (const target of parent.querySelectorAll("[data-gc-gallery]")) {
+    const row = qc02Checks.get(target.dataset.gcGallery);
+    if (row) machining.gallery(target,row.evidence || []);
+  }
+}
 async function machiningDetail(dialog,d,info){
   const measurements = document.createElement('section'), gallery = document.createElement('div');
   gallery.dataset.qcGallery = '';
@@ -886,7 +875,8 @@ async function machiningDetail(dialog,d,info){
       measurements.textContent = 'Lỗi tải kết quả đo: ' + error.message;
     }
   }
-  gallery.innerHTML = machiningPhotoButtons(d);
+  gallery.className = 'gc-photos';
+  machining.gallery(gallery,d.evidence || []);
   if (d.id_su_co || d.id_su_co_nguon) {
     const link = document.createElement('a');
     link.href = 'gia-cong-dashboard.html?may=' + encodeURIComponent(d.ma_may);
@@ -1023,7 +1013,7 @@ function doneRowHtml(d){
     <td class="link-list">
       ${(d.anh_bang_chung_urls || []).map((u, i) => '<button type="button" data-qc-photo data-qc-image-url="' + escapeHtml(u) + '" data-qc-image-group="' + escapeHtml(d.id_checkpoint) + '" class="link-btn">Ảnh' + ((d.anh_bang_chung_urls.length > 1) ? ' ' + (i + 1) : '') + '</button>').join('')}
       ${d.id_su_co ? '<span class="pill ng">Sự cố #' + escapeHtml(d.id_su_co) + '</span>' : ''}
-      ${machiningPhotoButtons(d)}
+      ${machiningPhotoMarkup(d)}
       ${d.xu_ly === 'CANH_BAO' ? '<span class="pill warn">Cảnh báo SX</span>' : ''}
       ${scBadge}
       ${d.id_van_de_lien_quan ? '<span class="pill neutral" title="Đã tạo bản ghi vấn đề khuôn ' + escapeHtml(d.id_van_de_lien_quan) + '">Đã báo khuôn</span>' : ''}
@@ -1092,6 +1082,7 @@ function renderBoard(b){
 
   document.getElementById('done-count').textContent = b.done.length;
   document.getElementById('done-tbody').innerHTML = b.done.map(doneRowHtml).join('');
+  mountMachiningPhotos(document.getElementById('done-tbody'));
   document.getElementById('done-empty').classList.toggle('hidden', b.done.length > 0);
 }
 
@@ -1266,6 +1257,7 @@ function renderHistory(list){
   document.getElementById('history-export').disabled = !list.length;
   document.getElementById('history-count').textContent = list.length;
   document.getElementById('history-tbody').innerHTML = list.map(doneRowHtml).join('');
+  mountMachiningPhotos(document.getElementById('history-tbody'));
   document.getElementById('history-empty').classList.toggle('hidden', list.length > 0);
 }
 function exportHistory(){
