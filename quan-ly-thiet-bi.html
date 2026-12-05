@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="vi" spellcheck="false">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quản lý thiết bị — TOYOTAKI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"></noscript>
+<!--
+  quan-ly-thiet-bi.html — T450 Tổ thiết bị, Đợt 1.
+  - ?tab=tb  : danh sách thiết bị = master_machines (máy sản xuất + nhóm 'thiet_bi' phụ trợ).
+               Máy sản xuất: tổ thiết bị chỉ ghi vị trí / số máy / năm / tình trạng (RPC tb_luu_thiet_bi);
+               thêm / xoá máy sản xuất vẫn ở quan-ly-danh-muc.html. Thiết bị phụ trợ thêm / xoá tại đây.
+  - ?tab=mau : hạng mục bảo dưỡng (tb_cs_mau + tb_cs_mau_bo) — chung theo LOẠI máy (loai_may),
+               bỏ mục chung cho 1 máy, mục riêng 1 máy; mỗi mục có chu kỳ 1/3/6/12 tháng (dùng cho KH năm ở Đợt 2).
+  Quyền sửa: tb_sua_duoc() = admin / to_truong_thiet_bi / quản lý bộ phận Thiết bị.
+-->
+<style>
+:root{--bg-page:#EEF1F5;--bg-panel:#FFFFFF;--bg-sunken:#F5F7FA;--bg-header:#1E293B;--border:#D9DFE5;--border-strong:#B8C1CC;--text:#0F172A;--text-muted:#64748B;--text-dim:#94A3B8;--accent:#0F5FA5;--accent-hover:#0A4681;--run-fg:#047857;--run-bg:#ECFDF5;--warn-fg:#B45309;--warn-bg:#FFFBEB;--alarm-fg:#B91C1C;--alarm-bg:#FEF2F2;--shadow-sm:0 1px 2px rgba(15,23,42,0.04);--shadow-lg:0 12px 32px rgba(15,23,42,0.16);}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg-page);min-height:100vh;color:var(--text);font-size:13px;line-height:1.35;-webkit-font-smoothing:antialiased}
+body{padding:6px 6px 60px}
+.wrap{margin:6px 0 0;display:flex;flex-direction:column;gap:6px}
+header{background:var(--bg-header);color:#F1F5F9;border-radius:8px;padding:6px 14px;display:flex;align-items:center;gap:14px;box-shadow:var(--shadow-sm);flex-wrap:wrap}
+.brand{display:flex;flex-direction:column;line-height:1.2}
+.brand .co{font-size:11px;letter-spacing:.08em;color:#94A3B8;text-transform:uppercase;font-weight:500}
+.brand .title{font-size:14px;font-weight:700;letter-spacing:-.01em;color:#FFF}
+.header-clock{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;padding:0 10px;line-height:1.15}
+.header-clock .date{font-size:11px;color:#94A3B8}
+.header-clock .time{font-family:'JetBrains Mono',monospace;font-size:18px;font-weight:700;color:#FFF;letter-spacing:-.02em}
+.btn{border:none;border-radius:5px;padding:8px 14px;font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:var(--accent);color:#fff;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--accent-hover)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-outline{background:#fff;border:1.5px solid var(--accent);color:var(--accent)}
+.btn-outline:hover{background:var(--bg-sunken)}
+.btn-sm{padding:4px 9px;font-size:11.5px}
+.btn-danger{background:#FEE2E2;border:1px solid #F87171;color:#B91C1C}
+.btn-danger:hover{background:#FECACA}
+.card{background:var(--bg-panel);border-radius:8px;box-shadow:var(--shadow-sm);border:1px solid var(--border);padding:12px 14px}
+.tabs{display:flex;gap:4px;background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;padding:4px;overflow-x:auto}
+.tabs a{padding:8px 16px;border-radius:6px;font-weight:600;font-size:13px;color:var(--text-muted);text-decoration:none;white-space:nowrap}
+.tabs a:hover{background:var(--bg-sunken);color:var(--text)}
+.tabs a.on{background:var(--accent);color:#fff}
+.hint{font-size:12px;color:var(--text-muted)}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.bar .sp{flex:1}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chips button{border:1.5px solid var(--border-strong);background:#fff;border-radius:16px;padding:4px 11px;font-family:inherit;font-size:12px;font-weight:600;color:var(--text-muted);cursor:pointer}
+.chips button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.bar input,.bar select,.fld input,.fld select,.fld textarea{border:1.5px solid var(--border-strong);border-radius:6px;padding:6px 8px;font-family:inherit;font-size:13px;background:#fff;color:var(--text)}
+.bar select{min-width:150px}
+.tbl-wrap{overflow-x:auto}
+table.t{width:100%;border-collapse:collapse;font-size:12.5px}
+table.t th{background:var(--bg-sunken);color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em;text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.t td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+table.t td.act{white-space:nowrap;text-align:right}
+table.t td.c{text-align:center}
+table.t tr.off td{opacity:.5}
+.empty{padding:16px;text-align:center;color:var(--text-dim)}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:10px;background:var(--bg-sunken);color:var(--text-muted);white-space:nowrap}
+.tag.pt{background:#EEF2FF;color:#4338CA}
+.tag.dp{background:var(--warn-bg);color:var(--warn-fg)}
+.tag.tl{background:var(--alarm-bg);color:var(--alarm-fg)}
+.tag.zero{background:var(--alarm-bg);color:var(--alarm-fg)}
+.mau-sec{font-weight:700;font-size:13px;margin:14px 0 6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.mau td input,.mau td select{width:100%;border:1px solid var(--border-strong);border-radius:5px;padding:5px 6px;font-family:inherit;font-size:12px;background:#fff;color:var(--text)}
+.mau td input:disabled,.mau td select:disabled{background:var(--bg-sunken)}
+.mau td.n input{width:60px}
+.mau td.ck select{width:92px}
+.mau td input[type=checkbox]{width:16px;height:16px}
+.mau td.ap{text-align:center;background:var(--bg-sunken)}
+.info-btn{border:1px solid var(--border-strong);background:#fff;color:var(--text-muted);border-radius:50%;width:20px;height:20px;padding:0;font-size:12px;font-weight:700;line-height:1;display:inline-grid;place-items:center;cursor:pointer;flex:none;font-family:inherit}
+.info-btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.info-txt{flex-basis:100%;font-size:12px;color:var(--text-muted);background:var(--bg-sunken);border-radius:7px;padding:7px 9px;font-weight:400;line-height:1.5}
+.ro-note{background:var(--warn-bg);color:var(--warn-fg);border:1px solid #F3D98B;border-radius:6px;padding:7px 12px;font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dlg-mask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:flex-start;justify-content:center;z-index:2000;padding:72px 10px 20px;overflow-y:auto}
+.dlg-mask.open{display:flex}
+.dlg{background:#fff;border-radius:10px;box-shadow:var(--shadow-lg);width:min(560px,100%)}
+.dlg-hd{padding:12px 16px;border-bottom:1px solid var(--border);font-weight:700;font-size:14px}
+.dlg-bd{padding:14px 16px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dlg-foot{padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end}
+.fld{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--text-muted)}
+.fld.full{grid-column:1/-1}
+.fld input,.fld select,.fld textarea{width:100%}
+.fld input:disabled{background:var(--bg-sunken);color:var(--text-muted)}
+#ovXn{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:6100;padding:16px}
+#ovXn .xn-nd{padding:16px;font-size:14px;line-height:1.5;white-space:pre-line}
+#msg{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:200;max-width:min(560px,92vw);padding:11px 16px;border-radius:8px;font-size:13px;font-weight:600;display:none;box-shadow:var(--shadow-lg);background:var(--run-bg);color:var(--run-fg);border:1px solid #A7F3D0}
+#msg.show{display:block}
+@media (max-width:640px){
+  .dlg-bd{grid-template-columns:1fr}
+  .bar select{min-width:0;flex:1}
+  .header-clock{display:none}
+}
+</style>
+</head>
+<body>
+<div id="msg"></div>
+
+<div class="wrap">
+  <header>
+    <div class="brand"><div class="co">Toyotaki</div><div class="title">Tổ thiết bị</div></div>
+    <nav data-subtabs="to_thiet_bi"></nav>
+    <div class="header-clock"><div class="date" id="hdrClockDate"></div><div class="time" id="hdrClockTime"></div></div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <a href="?tab=tb" data-tab="tb">Thiết bị</a>
+    <a href="?tab=mau" data-tab="mau">Hạng mục bảo dưỡng</a>
+  </nav>
+
+  <section class="card" id="sec-tb" hidden>
+    <div id="tbRo"></div>
+    <div class="bar">
+      <div class="chips" id="tbNhom"></div>
+      <input type="search" id="tbTim" placeholder="Tìm mã, loại, vị trí" style="min-width:180px">
+      <button class="info-btn" type="button" data-info="iTb" title="Giải thích">ⓘ</button>
+      <span class="sp"></span>
+      <button type="button" class="btn btn-sm" id="tbThem" hidden>Thêm</button>
+      <div class="info-txt" id="iTb" hidden>Máy sản xuất (Đúc, Dập, Gia công, Line…) thêm / xoá ở Quản lý danh mục → Máy-Line; ở đây chỉ ghi vị trí, số máy, năm sử dụng, tình trạng. Thiết bị phụ trợ (máy nén khí, lò, cầu trục, máy phát…) thêm / xoá ngay tại đây. Cột Hạng mục = số hạng mục bảo dưỡng đang áp dụng; 0 là chưa khai.</div>
+    </div>
+    <div class="tbl-wrap"><table class="t"><thead><tr>
+      <th>Mã</th><th>Nhóm</th><th>Loại</th><th>Hãng · Model</th><th>Bộ phận</th><th>Vị trí</th><th>Số máy</th><th>Năm SD</th><th>Tình trạng</th><th>Hạng mục</th><th></th>
+    </tr></thead><tbody id="tbBody"></tbody></table></div>
+  </section>
+
+  <section class="card" id="sec-mau" hidden>
+    <div id="mauRo"></div>
+    <div class="bar">
+      <label class="hint">Loại <select id="mauLoai"></select></label>
+      <label class="hint">Máy <select id="mauMay"></select></label>
+      <button class="info-btn" type="button" data-info="iMau" title="Giải thích">ⓘ</button>
+      <span class="hint" id="mauTong"></span>
+      <div class="info-txt" id="iMau" hidden>Hạng mục chung khai theo LOẠI máy, áp dụng cho mọi máy cùng loại. Chọn 1 máy để bỏ mục chung không cần (bỏ tick cột Áp dụng) hoặc thêm mục riêng. Chu kỳ dùng để tự lập kế hoạch bảo dưỡng năm. Thứ tự quyết định vị trí trong check sheet; cùng tên Nhóm thì vào chung nhóm.</div>
+    </div>
+    <div class="mau-sec">Hạng mục chung · <span class="mau-loai"></span></div>
+    <div class="tbl-wrap"><table class="t mau"><thead><tr id="thChung"></tr></thead><tbody id="tbChung"></tbody></table></div>
+    <div class="mau-edit" style="margin-top:8px"><button type="button" class="btn btn-outline btn-sm" data-add="chung">Thêm mục chung</button></div>
+    <div id="boxRieng" hidden>
+      <div class="mau-sec">Hạng mục riêng · <span class="mau-may"></span></div>
+      <div class="tbl-wrap"><table class="t mau"><thead><tr><th>Thứ tự</th><th>Nhóm</th><th>Hạng mục</th><th>Tiêu chuẩn</th><th>Phương pháp</th><th>Chu kỳ</th><th>Dùng</th><th></th></tr></thead><tbody id="tbRieng"></tbody></table></div>
+      <div class="mau-edit" style="margin-top:8px"><button type="button" class="btn btn-outline btn-sm" data-add="rieng">Thêm mục riêng</button></div>
+    </div>
+  </section>
+</div>
+
+<!-- Sửa / thêm 1 thiết bị -->
+<div class="dlg-mask" id="dlgTb">
+  <div class="dlg" role="dialog" aria-modal="true">
+    <div class="dlg-hd" id="dlgTbHd">Thiết bị</div>
+    <div class="dlg-bd">
+      <label class="fld">Mã thiết bị<input id="fMa" autocomplete="off"></label>
+      <label class="fld">Loại<input id="fLoai" autocomplete="off" list="dsLoai"></label>
+      <label class="fld">Hãng<input id="fHang" autocomplete="off"></label>
+      <label class="fld">Model<input id="fModel" autocomplete="off"></label>
+      <label class="fld">Vị trí<input id="fViTri" autocomplete="off" list="dsViTri" placeholder="vd: Xưởng Đúc"></label>
+      <label class="fld">Số máy<input id="fSerial" autocomplete="off"></label>
+      <label class="fld">Năm sử dụng<input id="fNam" type="number" min="1980" max="2100" step="1"></label>
+      <label class="fld">Tình trạng<select id="fTt"><option>Đang dùng</option><option>Dự phòng</option><option>Thanh lý</option></select></label>
+      <label class="fld full">Ghi chú<input id="fGhiChu" autocomplete="off"></label>
+    </div>
+    <div class="dlg-foot">
+      <button type="button" class="btn btn-danger" id="dlgXoa" style="margin-right:auto" hidden>Xoá</button>
+      <button type="button" class="btn btn-outline" data-dong>Huỷ</button>
+      <button type="button" class="btn" id="dlgLuu">Lưu</button>
+    </div>
+  </div>
+</div>
+<datalist id="dsLoai"></datalist><datalist id="dsViTri"></datalist>
+
+<div id="ovXn" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" style="width:min(440px,100%)">
+    <div class="xn-nd" id="xnNd"></div>
+    <div class="dlg-foot"><button type="button" class="btn btn-outline" id="xnHuy">Huỷ</button><button type="button" class="btn" id="xnOk">Đồng ý</button></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="shared/supabase-client.js?v=T413"></script>
+<script src="shared/navbar.js?v=T450"></script>
+<script>
+const TABS = ['tb', 'mau'];
+const NHOM = { duc: 'Đúc', dap: 'Dập · cắt gate', gia_cong: 'Gia công', khac: 'Line · khác', thiet_bi: 'Phụ trợ' };
+const CHU_KY = { 1: '1 tháng', 3: '3 tháng', 6: '6 tháng', 12: '12 tháng' };
+const KHONG_LOAI = '(chưa có loại)';
+const qs = new URLSearchParams(location.search);
+let tab = TABS.includes(qs.get('tab')) ? qs.get('tab') : 'tb';
+let suaDuoc = false, may = [], mau = [], mauBo = [];
+let tbNhom = '', tbTim = '', mauLoai = null, mauMay = qs.get('may') || '', dangSua = null;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cmp = (a, b) => String(a).localeCompare(String(b), 'vi', { numeric: true, sensitivity: 'base' });
+const loaiCua = m => (m.loai_may || '').trim() || KHONG_LOAI;
+let msgT = null;
+function bao(text){ const el = document.getElementById('msg'); el.textContent = text; el.classList.add('show'); clearTimeout(msgT); msgT = setTimeout(() => el.classList.remove('show'), 2200); }
+function loi(e){ const s = (e && e.message) || String(e); if (window.mesBaoLoi) mesBaoLoi(s); else console.error(s); }
+function hoiXacNhan(nd, o){
+  o = o || {};
+  return new Promise(res => {
+    const w = document.getElementById('ovXn'), ok = document.getElementById('xnOk'), huy = document.getElementById('xnHuy');
+    document.getElementById('xnNd').textContent = nd;
+    ok.textContent = o.nutOk || 'Đồng ý'; ok.className = 'btn' + (o.nguyHiem ? ' btn-danger' : '');
+    const xong = v => { w.hidden = true; ok.onclick = huy.onclick = w.onclick = document.onkeydown = null; res(v); };
+    ok.onclick = () => xong(true); huy.onclick = () => xong(false);
+    w.onclick = e => { if (e.target === w) xong(false); };
+    document.onkeydown = e => { if (e.key === 'Escape') xong(false); };
+    w.hidden = false; setTimeout(() => ok.focus(), 30);
+  });
+}
+function startClock(){
+  const tick = () => { const d = new Date();
+    document.getElementById('hdrClockDate').textContent = d.toLocaleDateString('vi-VN');
+    document.getElementById('hdrClockTime').textContent = d.toLocaleTimeString('vi-VN', { hour12: false }); };
+  tick(); setInterval(tick, 1000);
+}
+
+// ── Tải ───────────────────────────────────────────────────────────────────────
+async function taiQuyen(){
+  const r = await MesAuth.getMyRow();
+  const bp = r && Array.isArray(r.bo_phan_phu_trach) ? r.bo_phan_phu_trach : [];
+  suaDuoc = !!r && (r.role === 'admin' || r.role === 'to_truong_thiet_bi' || (r.role === 'quan_ly_bo_phan' && bp.includes('Thiết bị')));
+}
+async function taiMay(){
+  const { data, error } = await sb.from('master_machines')
+    .select('ma_may,nhom_may,bo_phan,loai_may,hang_may,model,tb_vi_tri,tb_serial,tb_nam_sd,tb_tinh_trang,tb_ghi_chu').limit(2000);
+  if (error) return loi(error);
+  may = (data || []).sort((a, b) => cmp(a.ma_may, b.ma_may));
+}
+async function taiMau(){
+  const [m, b] = await Promise.all([
+    sb.from('tb_cs_mau').select('*').order('thu_tu').order('id').limit(5000),
+    sb.from('tb_cs_mau_bo').select('ma_may,id_mau').limit(10000),
+  ]);
+  if (m.error || b.error) return loi(m.error || b.error);
+  mau = m.data || []; mauBo = b.data || [];
+}
+// Hạng mục áp dụng cho 1 máy = mục chung của loại máy (trừ mục bị bỏ) + mục riêng của máy
+function mauChoMay(m){
+  const bo = new Set(mauBo.filter(x => x.ma_may === m.ma_may).map(x => Number(x.id_mau)));
+  return mau.filter(x => x.dang_dung && (x.ma_may ? x.ma_may === m.ma_may : (x.loai_may === loaiCua(m) && !bo.has(Number(x.id)))));
+}
+
+// ── Tab ───────────────────────────────────────────────────────────────────────
+function setTab(t, push){
+  tab = t;
+  document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === t));
+  TABS.forEach(x => { document.getElementById('sec-' + x).hidden = x !== t; });
+  if (push) {
+    const p = new URLSearchParams({ tab: t });
+    if (t === 'mau' && mauMay) p.set('may', mauMay);
+    history.replaceState(null, '', '?' + p.toString());
+  }
+  t === 'mau' ? renderMau() : renderTb();
+}
+const roNote = id => suaDuoc ? '' : '<div class="ro-note">🔒 Chỉ xem <button class="info-btn" type="button" data-info="' + id + '" title="Giải thích">ⓘ</button><div class="info-txt" id="' + id + '" hidden>Tổ trưởng thiết bị, quản lý bộ phận Thiết bị hoặc admin mới sửa được.</div></div>';
+
+// ── Danh sách thiết bị ────────────────────────────────────────────────────────
+function renderTb(){
+  document.getElementById('tbRo').innerHTML = roNote('iTbRo');
+  document.getElementById('tbThem').hidden = !suaDuoc;
+  const dem = {}; may.forEach(m => { dem[m.nhom_may] = (dem[m.nhom_may] || 0) + 1; });
+  document.getElementById('tbNhom').innerHTML = '<button type="button" data-n=""' + (tbNhom ? '' : ' class="on"') + '>Tất cả (' + may.length + ')</button>' +
+    Object.keys(NHOM).filter(k => dem[k] || k === 'thiet_bi').map(k => '<button type="button" data-n="' + k + '"' + (tbNhom === k ? ' class="on"' : '') + '>' + NHOM[k] + ' (' + (dem[k] || 0) + ')</button>').join('');
+  const q = tbTim.trim().toLowerCase();
+  const ds = may.filter(m => (!tbNhom || m.nhom_may === tbNhom) &&
+    (!q || [m.ma_may, m.loai_may, m.tb_vi_tri, m.bo_phan, m.hang_may, m.model, m.tb_serial].some(v => String(v || '').toLowerCase().includes(q))));
+  document.getElementById('tbBody').innerHTML = ds.map(m => {
+    const n = mauChoMay(m).length;
+    const tt = m.tb_tinh_trang || 'Đang dùng';
+    return '<tr' + (tt === 'Thanh lý' ? ' class="off"' : '') + '><td><b>' + esc(m.ma_may) + '</b></td>' +
+      '<td><span class="tag' + (m.nhom_may === 'thiet_bi' ? ' pt' : '') + '">' + esc(NHOM[m.nhom_may] || m.nhom_may) + '</span></td>' +
+      '<td>' + esc(m.loai_may || '') + '</td><td>' + esc([m.hang_may, m.model].filter(Boolean).join(' · ')) + '</td>' +
+      '<td>' + esc(m.bo_phan || '') + '</td><td>' + esc(m.tb_vi_tri || '') + '</td><td>' + esc(m.tb_serial || '') + '</td>' +
+      '<td>' + esc(m.tb_nam_sd || '') + '</td>' +
+      '<td>' + (tt === 'Đang dùng' ? tt : '<span class="tag ' + (tt === 'Thanh lý' ? 'tl' : 'dp') + '">' + tt + '</span>') + '</td>' +
+      '<td class="c"><a href="?tab=mau&may=' + encodeURIComponent(m.ma_may) + '" data-mau="' + esc(m.ma_may) + '" class="tag' + (n ? '' : ' zero') + '">' + n + '</a></td>' +
+      '<td class="act">' + (suaDuoc ? '<button type="button" class="btn btn-sm btn-outline" data-sua="' + esc(m.ma_may) + '">Sửa</button>' : '') + '</td></tr>';
+  }).join('') || '<tr><td colspan="11" class="empty">Không có thiết bị</td></tr>';
+}
+function moSua(ma){
+  const m = ma ? may.find(x => x.ma_may === ma) : null;
+  dangSua = m;
+  const pt = !m || m.nhom_may === 'thiet_bi';
+  document.getElementById('dlgTbHd').textContent = m ? 'Sửa · ' + m.ma_may : 'Thêm thiết bị phụ trợ';
+  const set = (id, v, khoa) => { const e = document.getElementById(id); e.value = v ?? ''; e.disabled = !!khoa; };
+  set('fMa', m && m.ma_may, !!m);
+  set('fLoai', m && m.loai_may, !pt && !!(m && m.loai_may));
+  set('fHang', m && m.hang_may, !pt);
+  set('fModel', m && m.model, !pt);
+  set('fViTri', m && m.tb_vi_tri);
+  set('fSerial', m && m.tb_serial);
+  set('fNam', m && m.tb_nam_sd);
+  set('fTt', (m && m.tb_tinh_trang) || 'Đang dùng');
+  set('fGhiChu', m && m.tb_ghi_chu);
+  document.getElementById('dlgXoa').hidden = !(m && m.nhom_may === 'thiet_bi');
+  const uniq = a => [...new Set(a.filter(Boolean))].sort(cmp).map(v => '<option value="' + esc(v) + '">').join('');
+  document.getElementById('dsLoai').innerHTML = uniq(may.filter(x => !m || x.nhom_may === m.nhom_may || pt).map(x => x.loai_may));
+  document.getElementById('dsViTri').innerHTML = uniq(may.map(x => x.tb_vi_tri));
+  document.getElementById('dlgTb').classList.add('open');
+  setTimeout(() => document.getElementById(m ? 'fViTri' : 'fMa').focus(), 30);
+}
+const dongDlg = () => document.getElementById('dlgTb').classList.remove('open');
+async function luuTb(){
+  const v = id => document.getElementById(id).value.trim();
+  const p = { moi: !dangSua, ma_may: dangSua ? dangSua.ma_may : v('fMa'), loai_may: v('fLoai'), hang_may: v('fHang'), model: v('fModel'),
+    tb_vi_tri: v('fViTri'), tb_serial: v('fSerial'), tb_nam_sd: v('fNam'), tb_tinh_trang: v('fTt'), tb_ghi_chu: v('fGhiChu') };
+  if (!p.ma_may) return loi('Chưa nhập mã thiết bị');
+  if (!dangSua && !p.loai_may) return loi('Chưa nhập loại thiết bị');
+  const b = document.getElementById('dlgLuu'); b.disabled = true;
+  const { error } = await sb.rpc('tb_luu_thiet_bi', { p });
+  b.disabled = false;
+  if (error) return loi(error);
+  dongDlg(); bao('✓ Đã lưu'); await taiMay(); renderTb();
+}
+async function xoaTb(){
+  if (!dangSua) return;
+  if (!await hoiXacNhan('Xoá thiết bị ' + dangSua.ma_may + '?', { nutOk: 'Xoá', nguyHiem: true })) return;
+  const { error } = await sb.rpc('tb_xoa_thiet_bi', { p_ma: dangSua.ma_may });
+  if (error) return loi(error);
+  dongDlg(); bao('✓ Đã xoá'); await Promise.all([taiMay(), taiMau()]); renderTb();
+}
+
+// ── Hạng mục bảo dưỡng ────────────────────────────────────────────────────────
+function cacLoai(){ return [...new Set(may.map(loaiCua).concat(mau.filter(x => x.loai_may).map(x => x.loai_may)))].sort(cmp); }
+function hangMau(x, ro, apDung){
+  const dis = ro ? ' disabled' : '';
+  return '<tr data-id="' + x.id + '"' + (x.dang_dung && apDung !== false ? '' : ' class="off"') + '>' +
+    '<td class="n"><input type="number" data-f="thu_tu" value="' + x.thu_tu + '"' + dis + '></td>' +
+    '<td><input data-f="nhom" value="' + esc(x.nhom) + '"' + dis + '></td>' +
+    '<td><input data-f="noi_dung" value="' + esc(x.noi_dung) + '"' + dis + '></td>' +
+    '<td><input data-f="tieu_chuan" value="' + esc(x.tieu_chuan) + '"' + dis + '></td>' +
+    '<td><input data-f="phuong_phap" value="' + esc(x.phuong_phap) + '"' + dis + '></td>' +
+    '<td class="ck"><select data-f="chu_ky_thang"' + dis + '>' + Object.keys(CHU_KY).map(k => '<option value="' + k + '"' + (Number(k) === x.chu_ky_thang ? ' selected' : '') + '>' + CHU_KY[k] + '</option>').join('') + '</select></td>' +
+    '<td class="c"><input type="checkbox" data-f="dang_dung"' + (x.dang_dung ? ' checked' : '') + dis + '></td>' +
+    (apDung === undefined ? '' : '<td class="ap"><input type="checkbox" data-ap' + (apDung ? ' checked' : '') + dis + '></td>') +
+    '<td class="act">' + (ro ? '' : '<button type="button" class="btn btn-sm" data-act="luu">Lưu</button> <button type="button" class="btn btn-sm btn-danger" data-act="xoa">Xoá</button>') + '</td></tr>';
+}
+function renderMau(){
+  const ro = !suaDuoc;
+  document.getElementById('mauRo').innerHTML = roNote('iMauRo');
+  document.querySelectorAll('#sec-mau .mau-edit').forEach(e => { e.hidden = ro; });
+  const dsLoai = cacLoai();
+  const mm = mauMay && may.find(x => x.ma_may === mauMay);
+  if (mm) mauLoai = loaiCua(mm);
+  if (!mauLoai || !dsLoai.includes(mauLoai)) mauLoai = dsLoai[0] || '';
+  document.getElementById('mauLoai').innerHTML = dsLoai.map(l => '<option' + (l === mauLoai ? ' selected' : '') + '>' + esc(l) + '</option>').join('');
+  const mayLoai = may.filter(x => loaiCua(x) === mauLoai);
+  if (mauMay && !mayLoai.some(x => x.ma_may === mauMay)) mauMay = '';
+  document.getElementById('mauMay').innerHTML = '<option value="">— Mọi máy (' + mayLoai.length + ') —</option>' +
+    mayLoai.map(x => '<option value="' + esc(x.ma_may) + '"' + (x.ma_may === mauMay ? ' selected' : '') + '>' + esc(x.ma_may) + '</option>').join('');
+  document.querySelector('.mau-loai').textContent = mauLoai;
+  document.querySelectorAll('.mau-may').forEach(e => { e.textContent = mauMay; });
+  const coMay = !!mauMay;
+  document.getElementById('thChung').innerHTML = '<th>Thứ tự</th><th>Nhóm</th><th>Hạng mục</th><th>Tiêu chuẩn</th><th>Phương pháp</th><th>Chu kỳ</th><th>Dùng</th>' +
+    (coMay ? '<th>Áp dụng ' + esc(mauMay) + '</th>' : '') + '<th></th>';
+  const bo = new Set(mauBo.filter(b => b.ma_may === mauMay).map(b => Number(b.id_mau)));
+  const chung = mau.filter(x => !x.ma_may && x.loai_may === mauLoai);
+  document.getElementById('tbChung').innerHTML = chung.map(x => hangMau(x, ro, coMay ? !bo.has(Number(x.id)) : undefined)).join('') ||
+    '<tr><td colspan="9" class="empty">Chưa có hạng mục chung cho loại này</td></tr>';
+  document.getElementById('boxRieng').hidden = !coMay;
+  if (coMay) {
+    const rieng = mau.filter(x => x.ma_may === mauMay);
+    document.getElementById('tbRieng').innerHTML = rieng.map(x => hangMau(x, ro)).join('') || '<tr><td colspan="8" class="empty">Chưa có hạng mục riêng</td></tr>';
+  }
+  document.getElementById('mauTong').textContent = coMay ? 'Máy ' + mauMay + ': ' + mauChoMay(mm).length + ' hạng mục' : chung.filter(x => x.dang_dung).length + ' hạng mục · ' + mayLoai.length + ' máy';
+}
+async function lamMoiMau(){ await taiMau(); renderMau(); }
+function urlMau(){ history.replaceState(null, '', '?tab=mau' + (mauMay ? '&may=' + encodeURIComponent(mauMay) : '')); }
+
+function bindMau(){
+  const sec = document.getElementById('sec-mau');
+  sec.addEventListener('change', async e => {
+    if (e.target.id === 'mauLoai') { mauLoai = e.target.value; mauMay = ''; urlMau(); return renderMau(); }
+    if (e.target.id === 'mauMay') { mauMay = e.target.value; urlMau(); return renderMau(); }
+    const cb = e.target.closest('input[data-ap]');
+    if (!cb || !suaDuoc) return;
+    const id = Number(cb.closest('tr').dataset.id);
+    const { error } = cb.checked
+      ? await sb.from('tb_cs_mau_bo').delete().eq('ma_may', mauMay).eq('id_mau', id)
+      : await sb.from('tb_cs_mau_bo').insert({ ma_may: mauMay, id_mau: id });
+    if (error) { cb.checked = !cb.checked; return loi(error); }
+    bao(cb.checked ? '✓ Áp dụng lại cho ' + mauMay : '✓ Bỏ cho ' + mauMay);
+    await lamMoiMau();
+  });
+  sec.addEventListener('click', async e => {
+    if (!suaDuoc) return;
+    const add = e.target.closest('button[data-add]');
+    if (add) {
+      const rieng = add.dataset.add === 'rieng';
+      if (!mauLoai || (rieng && !mauMay)) return loi('Chưa chọn loại / máy');
+      if (!rieng && mauLoai === KHONG_LOAI) return loi('Máy chưa có loại: điền Loại ở tab Thiết bị trước, hoặc chọn 1 máy để thêm mục riêng');
+      const cung = mau.filter(x => rieng ? x.ma_may === mauMay : (!x.ma_may && x.loai_may === mauLoai));
+      const maxTt = mau.filter(x => x.loai_may === mauLoai || x.ma_may === mauMay).reduce((s, x) => Math.max(s, x.thu_tu), 0);
+      const row = { nhom: cung.length ? cung[cung.length - 1].nhom : 'Chung', noi_dung: 'Hạng mục mới', thu_tu: maxTt + 10, chu_ky_thang: 1 };
+      if (rieng) row.ma_may = mauMay; else row.loai_may = mauLoai;
+      const { error } = await sb.from('tb_cs_mau').insert(row);
+      if (error) return loi(error);
+      return lamMoiMau();
+    }
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const tr = b.closest('tr'), id = Number(tr.dataset.id), x = mau.find(r => Number(r.id) === id);
+    if (b.dataset.act === 'xoa') {
+      const nd = x && x.ma_may ? 'Xoá hạng mục riêng này?' : 'Xoá hạng mục chung khỏi MỌI máy loại ' + mauLoai + '?\nChỉ muốn bỏ cho 1 máy: chọn máy rồi bỏ tick cột Áp dụng.';
+      if (!await hoiXacNhan(nd, { nutOk: 'Xoá', nguyHiem: true })) return;
+      const { error } = await sb.from('tb_cs_mau').delete().eq('id', id);
+      if (error) return loi(error);
+    } else {
+      const v = f => tr.querySelector('[data-f="' + f + '"]');
+      const row = { thu_tu: Number(v('thu_tu').value) || 0, nhom: v('nhom').value.trim(), noi_dung: v('noi_dung').value.trim(),
+        tieu_chuan: v('tieu_chuan').value.trim() || null, phuong_phap: v('phuong_phap').value.trim() || null,
+        chu_ky_thang: Number(v('chu_ky_thang').value), dang_dung: v('dang_dung').checked, updated_at: new Date().toISOString() };
+      if (!row.nhom || !row.noi_dung) return loi('Nhóm và hạng mục không được trống');
+      const { error } = await sb.from('tb_cs_mau').update(row).eq('id', id);
+      if (error) return loi(error);
+    }
+    bao('✓ Đã lưu');
+    await lamMoiMau();
+  });
+}
+
+// ── Gắn sự kiện ───────────────────────────────────────────────────────────────
+function bindAll(){
+  document.getElementById('tabs').addEventListener('click', e => {
+    const a = e.target.closest('a[data-tab]'); if (!a) return;
+    e.preventDefault(); setTab(a.dataset.tab, true);
+  });
+  document.getElementById('tbNhom').addEventListener('click', e => {
+    const b = e.target.closest('button[data-n]'); if (!b) return;
+    tbNhom = b.dataset.n; renderTb();
+  });
+  document.getElementById('tbTim').addEventListener('input', e => { tbTim = e.target.value; renderTb(); });
+  document.getElementById('tbThem').addEventListener('click', () => moSua(null));
+  document.getElementById('tbBody').addEventListener('click', e => {
+    const s = e.target.closest('[data-sua]'); if (s) return moSua(s.dataset.sua);
+    const m = e.target.closest('[data-mau]');
+    if (m) { e.preventDefault(); mauMay = m.dataset.mau; mauLoai = null; setTab('mau', true); }
+  });
+  document.getElementById('dlgLuu').addEventListener('click', luuTb);
+  document.getElementById('dlgXoa').addEventListener('click', xoaTb);
+  document.querySelector('#dlgTb [data-dong]').addEventListener('click', dongDlg);
+  document.getElementById('dlgTb').addEventListener('click', e => { if (e.target.id === 'dlgTb') dongDlg(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('ovXn').hidden) dongDlg(); });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-info]'); if (!b) return;
+    e.preventDefault();
+    const x = document.getElementById(b.dataset.info); if (!x) return;
+    x.hidden = !x.hidden; b.classList.toggle('on', !x.hidden);
+  });
+  bindMau();
+}
+
+async function init(){
+  startClock();
+  bindAll();
+  const ss = await MesAuth.getSession();
+  if (!ss) return;
+  await Promise.all([taiQuyen(), taiMay(), taiMau()]);
+  setTab(tab, false);
+}
+init();
+</script>
+</body>
+</html>

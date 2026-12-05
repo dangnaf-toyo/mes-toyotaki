@@ -18,6 +18,7 @@ const ROLES = [
   'nhan_vien_duc', 'nhan_vien_bavia', 'nhan_vien_gia_cong', 'nhan_vien_danh_bong',
   'nhan_vien_oqc', 'nhan_vien_son', 'iatf_admin', 'nhan_vien_bao_duong_khuon',
   'nhan_vien_thong_ke', 'iqc', 'to_truong_khuon', 'chi_xem', 'ky_thuat_duc', 'giam_doc_hanh_chinh',
+  'to_truong_thiet_bi', 'nhan_vien_thiet_bi',   // T450
 ];
 const BO_PHAN_LIST = ['Đúc', 'Bảo dưỡng khuôn', 'Bavia', 'Đánh bóng', 'Gia Công', 'Cắt viền', 'Đánh bóng Kẽm', 'Sơn', 'QC', 'IQC', 'IPQC', 'OQC', 'Kỹ thuật', 'Thiết bị'];   // T411: tổ
 
