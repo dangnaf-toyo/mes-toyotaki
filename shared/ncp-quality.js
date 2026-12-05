@@ -689,12 +689,12 @@ const NcpQuality = (() => {
     const ticket = { id:c.id_ncp,number:c.id_ncp,legacy:true,opened_at:c.ngay_tao,opened_name:c.nguoi_mo_case,
       occurred_at:c.thoi_diem_phat_sinh || c.ngay_phat_sinh || c.checkpoint_at,
       customer:c.source_customer_name || c.source_customer_code,searchCustomer:product?.ten_khach_hang,
-      title:c.ten_phieu,legacyStatus:c.trang_thai,legacyApproval:c.rc_trang_thai_duyet,
+      title:c.ten_phieu,opened_by:c.nguoi_mo_uid,legacyStatus:c.trang_thai,legacyApproval:c.rc_trang_thai_duyet,
       source:{ customer:"Khách hàng",machine:"IPQC",department:"Nội bộ" }[c.source_type] || c.source_type };
     const issue = { title:c.mo_ta_loi,description:c.noi_dung || c.mo_ta_van_de,
       products:[{ code:c.ma_sp,name:c.ten_sp || product?.ten_sp,model:c.model || c.ma_model || product?.ma_sp_khach_hang }],
       departments:[c.source_department || (c.ma_may ? "Đúc" : "")].filter(Boolean),legacyAnswered:c.tien_do_tra_loi === "da_tra_loi",
-      status,due_on:c.han_tra_loi_doi_sach,legacyDeadline:c.trang_thai_han,legacyPeople:[c.nguoi_dam_nhiem,c.nguoi_dam_nhiem_doi_sach].filter(Boolean) };
+      status,root_occurrence:c.nguyen_nhan_phat_sinh,root_escape:c.nguyen_nhan_luu_xuat,due_on:c.han_tra_loi_doi_sach,legacyDeadline:c.trang_thai_han,legacyPeople:[c.nguoi_dam_nhiem,c.nguoi_dam_nhiem_doi_sach].filter(Boolean) };
     return { ticket,all:[issue],hit:[issue] };
   }
   function matchesCase(ticket,issues) {
@@ -786,23 +786,49 @@ const NcpQuality = (() => {
     return '<button type="button" class="nqm-case-link" data-case="' + esc(ticket.id) + '"' +
       (issue ? ' data-issue="' + esc(issue.id) + '"' : "") + ">" + esc(ticket.number) + "</button>";
   }
-  function actionMenu(ticket) {
+  function actionMenu(ticket,issues) {
     const id = esc(ticket.id);
-    const legacyDetail = '<a class="btn btn-outline" href="ncp-detail.html?id=' + encodeURIComponent(ticket.id) + '">Đối sách</a>';
+    const legacyDetail = '<a class="btn btn-outline" href="ncp-detail.html?id=' + encodeURIComponent(ticket.id) + '&amp;doisach=xem#ncp-countermeasures">Xem đối sách</a>';
     const legacyUpdate = button("Cập nhật",'data-legacy-update="' + id + '"');
     const updating = ticket.legacy && ticket.legacyStatus !== "dong";
-    const primary = ticket.legacy ? (updating ? legacyUpdate : legacyDetail) :
-      button("Xem / Đối sách",'data-case="' + id + '"');
-    const extra = ticket.legacy ? (updating ? legacyDetail : legacyUpdate) +
+    const reply = !ticket.legacy && issues.find(issue => responseOpen(ticket,issue) ||
+      (["approved","implementing"].includes(issue.status) && (assignedIssue(issue) || actionAccess.manager)));
+    const view = ticket.legacy ? legacyDetail : button("Xem đối sách",'data-case="' + id + '" data-countermeasure="view"');
+    const legacyReply = ticket.legacy && issues.some(issue => ["draft","returned"].includes(issue.status)) &&
+      (state.manager || actionAccess.manager || actionAccess.mine.includes("ipqc") || ticket.opened_by === uid ||
+        ownLegacy().some(row => row.ticket.id === ticket.id));
+    const primary = legacyReply ? '<a class="btn btn-outline" href="ncp-detail.html?id=' + encodeURIComponent(ticket.id) + '#ncp-countermeasures">Trả lời đối sách</a>' :
+      reply ? button("Trả lời đối sách",'data-case="' + id + '" data-issue="' + esc(reply.id) + '" data-countermeasure="reply"') : view;
+    const extra = (reply || legacyReply ? view : "") + (ticket.legacy ? (updating ? legacyUpdate : "") +
       button("In thẻ",'data-legacy-print="' + id + '"') :
-      (isEditor(ticket) ? button("Cập nhật phiếu",'data-edit-ticket="' + id + '"') : "") + button("In thẻ",'data-print="' + id + '"');
+      (isEditor(ticket) ? button("Cập nhật phiếu",'data-edit-ticket="' + id + '"') : "") + button("In thẻ",'data-print="' + id + '"'));
     return '<div class="nqm-row-actions">' + primary + '<details class="nqm-row-menu"><summary aria-label="Thao tác khác">⋯</summary><div>' +
       extra + "</div></details></div>";
   }
-  function progressRow(label,count,total,tone) {
-    return '<div class="nqm-progress-row" data-tone="' + tone + '"><span>' + esc(label) + "</span><b>" +
-      (total ? count + "/" + total : "—") + "</b>" + (total ? '<progress aria-label="' + esc(label) + '" max="' + total +
-        '" value="' + count + '"></progress>' : "") + "</div>";
+  const responseOpen = (ticket,issue) => ["draft","returned"].includes(issue.status) &&
+    (canReply(ticket,issue) || assignedIssue(issue) || actionAccess.manager);
+  function issueStage(issue,ticket) {
+    if (issue.status === "closed") return ["Đã hoàn thành","green"];
+    if (issue.status === "cancelled") return ["Đã hủy","gray"];
+    if (issue.status === "review" || ticket?.legacyStatus === "cho_duyet_phe") return ["Chờ phê duyệt","orange"];
+    if (issue.status === "approved" || issue.status === "implementing") {
+      const rows = Object.values(issue.actions || {}).flat().filter(row => row.content);
+      if (rows.length && rows.every(row => row.completed_at)) return ["Xác nhận hiệu quả","blue"];
+      return ["Thực hiện đối sách","blue"];
+    }
+    if (issue.status === "returned" || Object.values(issue.actions || {}).flat().some(row => row.content))
+      return ["Lập đối sách","blue"];
+    if (issue.root_occurrence || issue.root_escape) return ["Phân tích nguyên nhân","blue"];
+    if (ticket?.legacyStatus === "dang_sua") return ["Phân tích nguyên nhân","blue"];
+    return ["Chờ xử lý","gray"];
+  }
+  function ticketProgress(issues,ticket) {
+    const steps = new Map();
+    for (const issue of issues) {
+      const [label,tone] = issueStage(issue,ticket);
+      steps.set(label,{tone,count:(steps.get(label)?.count || 0) + 1});
+    }
+    return [...steps].map(([label,{tone,count}]) => marker(label + (steps.size > 1 ? " · " + count : ""),tone)).join(" ");
   }
   function caseDeadline(ticket,issues) {
     const now = today();
@@ -835,9 +861,7 @@ const NcpQuality = (() => {
           compactValues(uniq(hit.map(i => i.title)),{secondary:issueCount,strong:true});
         return [ticketLink(ticket) + textLine([showDate(m.date(ticket.opened_at)),ticket.legacy ? "Cách ly" : "Nhiều vấn đề"].join(" · "),"nqm-muted"),
           compactValues(products,{secondary:ticket.customer,strong:true}),issues,compactValues(people,{secondary:departments}),
-          progressRow("Trả lời",all.filter(answered).length,all.length,"blue") + progressRow("Hoàn thành",
-            all.filter(i => i.status === "closed").length,all.length,"green"),
-          caseDeadline(ticket,all),caseBadge(ticket,all),actionMenu(ticket)];
+          ticketProgress(all,ticket),caseDeadline(ticket,all),caseBadge(ticket,all),actionMenu(ticket,all)];
       }),"nqm-case-table") : emptyState("Không có phiếu theo bộ lọc.")) +
       '<div class="nqm-actions nqm-pagination">' + button("Trang trước",'data-page="-1"' + (state.page ? "" : " disabled")) +
       '<span aria-live="polite">Trang ' + (state.page+1) + "/" + pages + "</span>" +
@@ -1056,12 +1080,12 @@ const NcpQuality = (() => {
       (editable ? area(key,label,value) : "<strong>" + esc(label) + "</strong>" + fieldValue(value)) +
       (files ? reportGallery(files,scope) : evidence.markup(scope,editable)) + "</div>";
   }
-  function responsePanel(ticket,issue) {
+  function responsePanel(ticket,issue,readOnly) {
     const planning = ["draft","returned"].includes(issue.status);
-    const editable = (canReply(ticket,issue) || actionAccess.manager) && planning;
+    const editable = !readOnly && (canReply(ticket,issue) || actionAccess.manager) && planning;
     const implementing = ["approved","implementing"].includes(issue.status);
-    const rowEdit = row => !!row.row_id && !editable && (planning || implementing) && (actionAssigned(row) || actionAccess.manager);
-    const mayAttach = row => rowEdit(row) || (implementing && canHandle(ticket,issue));
+    const rowEdit = row => !readOnly && !!row.row_id && !editable && (planning || implementing) && (actionAssigned(row) || actionAccess.manager);
+    const mayAttach = row => !readOnly && (rowEdit(row) || (implementing && canHandle(ticket,issue)));
     const canUploadRow = Object.values(issue.actions || {}).some(rows => rows.some(mayAttach));
     return '<form class="nqm-stack" data-response="' + issue.id + '" data-version="' + issue.version + '">' +
       '<section class="nfe-section"><h4>Nguyên nhân</h4><div class="nfe-cause-grid">' +
@@ -1069,8 +1093,8 @@ const NcpQuality = (() => {
       causeField("root_escape","Nguyên nhân lưu xuất",issue.root_escape,editable) + "</div></section>" +
       '<section class="nfe-section"><h4>Đối sách</h4><p data-action-progress class="nqm-muted">' + esc(actionProgress(issue)) + '</p>' +
       actionTable(issue,editable,mayAttach,null,rowEdit,implementing) + evidence.historyMarkup(null) + "</section>" +
-      (editable ? '<div class="nqm-actions"><button class="btn btn-outline" name="draft">Lưu nháp</button>' +
-      '<button class="btn btn-primary" name="submit">Gửi duyệt</button></div>' :
+      (editable ? '<div class="nqm-actions"><button class="btn btn-outline" name="draft">Lưu đối sách</button>' +
+      '<button class="btn btn-primary" name="submit">Gửi phê duyệt</button></div>' :
       canUploadRow ? '<button class="btn btn-outline" name="evidence">Lưu ảnh/file đối sách</button>' : "") + "</form>";
   }
   function workflow(ticket,issue) {
@@ -1128,7 +1152,7 @@ const NcpQuality = (() => {
       }));
   }
   const issueHeading = issue => '#' + issue.ordinal + ' ' + esc(issue.title) + ' ' + statusChip(issue.status) + ' ' + dueChip(issue);
-  function detailIssue(ticket,issue,open) {
+  function detailIssue(ticket,issue,open,readOnly) {
     const editable = isEditor(ticket) && !m.terminal(issue.status);
     return '<details class="nqm-issue" id="issue-' + issue.id + '"' + (open ? " open" : "") + '><summary data-issue-heading>' +
       issueHeading(issue) + '</summary><dl class="nqm-fields" data-issue-overview>' + issueInfo(ticket,issue) + '</dl>' + (issue.isolation_case ? '<p><a href="ncp-detail.html?id=' + encodeURIComponent(issue.isolation_case) +
@@ -1139,7 +1163,7 @@ const NcpQuality = (() => {
         '<form data-attach="' + issue.id + '" data-evidence="' + issue.id + '">' + evidence.markup("defect",true) +
         '<button class="btn btn-outline" data-ef-save hidden>Lưu ảnh/file</button></form>' :
         '<div data-evidence="' + issue.id + '">' + evidence.markup("defect",false) + "</div>") + "</section>" +
-      responsePanel(ticket,issue) + workflow(ticket,issue) +
+      responsePanel(ticket,issue,readOnly) + workflow(ticket,issue) +
       (editable ?
         '<details><summary>Cập nhật hoặc sao chép vấn đề</summary><form data-edit-issue="' + issue.id + '" data-version="' + issue.version + '">' +
         issueFields(issue,true) + '<div class="nqm-actions nqm-form-foot"><button type="submit" class="btn btn-primary">Lưu cập nhật</button>' +
@@ -1172,14 +1196,15 @@ const NcpQuality = (() => {
         caseFields(ticket) + fold("Thông tin bổ sung","data-case-supplement",caseSummary(ticket),caseExtra(ticket)) +
         '<div class="nqm-actions nqm-form-foot"><button type="submit" class="btn btn-primary">Lưu cập nhật</button></div>' +
         '<p data-info-saved role="status" hidden></p></form></details>' : "") +
-      issues.map((i,index) => detailIssue(ticket,i,focus ? focus === i.id : index===0)).join("") +
+      issues.map((i,index) => detailIssue(ticket,i,focus ? focus === i.id : index===0,options.countermeasure === "view")).join("") +
       (isEditor(ticket) ? '<details class="nqm-issue" data-append-panel' + (options.clone ? " open" : "") +
         '><summary>+ Thêm vấn đề</summary><form data-append>' + issueFields(options.clone || {}) +
         '<button class="btn btn-primary">Lưu vấn đề mới</button></form></details>' : "");
     for (const form of dialog.querySelectorAll(infoForms)) markSaved(form);
     if (!detailOpen()) showDetail();
     if (options.edit) data("[data-ticket-editor] summary",dialog)?.focus();
-    if (focus) data("#issue-" + CSS.escape(focus),dialog)?.scrollIntoView({ block:"start" });
+    if (options.countermeasure) data("details[open] [data-response]",dialog)?.scrollIntoView({ block:"start" });
+    else if (focus) data("#issue-" + CSS.escape(focus),dialog)?.scrollIntoView({ block:"start" });
     if (request === loadingDetail) for (const issue of issues) showEvidence(issue.id);
   }
 
@@ -1492,7 +1517,7 @@ const NcpQuality = (() => {
     try {
       if ((d.tab || d.case || d.editTicket || d.close != null || d.clone) && !allowLeave()) return;
       if (d.tab) { closeDetail(); state.drill = null; return setTab(d.tab); }
-      if (d.case || d.editTicket) return openDetail(d.case || d.editTicket,d.issue,{edit:!!d.editTicket});
+      if (d.case || d.editTicket) return openDetail(d.case || d.editTicket,d.issue,{edit:!!d.editTicket,countermeasure:d.countermeasure});
       if (d.showEditor != null) {
         const editor = data("[data-ticket-editor]",dialog);
         editor.open = true;
