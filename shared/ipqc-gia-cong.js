@@ -1215,7 +1215,7 @@ const IpqcGiaCong = (() => {
     MesNav.setTitle("IPQC Gia công");
     const login = await MesAuth.requireAuth();
     rights = { ...(await IpqcBtkQc.quyen()), uid:login.user.id };
-    canInspect = (await rpc("ipqc_gc_active_account")) === true;
+    canInspect = (await rpc("ipqc_gc_can_inspect")) === true;
     $("gcUser").textContent = (await MesAuth.getCurrentUserIdentity()) || "";
     [products, machines] = await Promise.all([
       Qc02Data.readAll("master_products"),

@@ -2,13 +2,13 @@ begin;
 set local lock_timeout = '5s';
 
 alter table public.ipqc_gc_inspection
-  add column draft_version integer not null default 0,
-  add column draft_data jsonb not null default '{}'::jsonb,
-  add column standard_snapshot jsonb,
-  add column appearance_checks jsonb,
-  add column recurrence jsonb;
+  add column if not exists draft_version integer not null default 0,
+  add column if not exists draft_data jsonb not null default '{}'::jsonb,
+  add column if not exists standard_snapshot jsonb,
+  add column if not exists appearance_checks jsonb,
+  add column if not exists recurrence jsonb;
 
-create table public.ipqc_gc_session_history (
+create table if not exists public.ipqc_gc_session_history (
   id bigint generated always as identity primary key,
   session_id uuid not null references public.ipqc_gc_inspection(id),
   actor_id uuid not null,
@@ -18,23 +18,31 @@ create table public.ipqc_gc_session_history (
   before_data jsonb,
   after_data jsonb not null
 );
-create index ipqc_gc_session_history_session on public.ipqc_gc_session_history(session_id,id desc);
+create index if not exists ipqc_gc_session_history_session on public.ipqc_gc_session_history(session_id,id desc);
 alter table public.ipqc_gc_session_history enable row level security;
 revoke all on public.ipqc_gc_session_history from public, anon, authenticated;
 grant select on public.ipqc_gc_session_history to authenticated;
 
-create function public.ipqc_gc_active_account() returns boolean
+create or replace function public.ipqc_gc_active_account() returns boolean
 language sql stable security definer set search_path=public as $$
   select exists (select 1 from auth.users a join public.user_roles u on u.user_id=a.id
     where a.id=auth.uid() and a.deleted_at is null and (a.banned_until is null or a.banned_until<=now()));
 $$;
 revoke all on function public.ipqc_gc_active_account() from public,anon;
 grant execute on function public.ipqc_gc_active_account() to authenticated;
+-- T454 (review): chỉ vai trò QC được bắt đầu / lưu / kết thúc lần kiểm; mọi tài khoản vẫn được xem.
+create or replace function public.ipqc_gc_can_inspect() returns boolean
+language sql stable security definer set search_path=public as $$
+  select public.ipqc_gc_active_account() and public.has_role('admin','qc_manager','giam_doc_sx','ipqc');
+$$;
+revoke all on function public.ipqc_gc_can_inspect() from public,anon;
+grant execute on function public.ipqc_gc_can_inspect() to authenticated;
+drop policy if exists ipqc_gc_session_history_read on public.ipqc_gc_session_history;
 create policy ipqc_gc_session_history_read on public.ipqc_gc_session_history
   for select to authenticated using (public.ipqc_gc_active_account());
 alter policy ipqc_gc_inspection_read on public.ipqc_gc_inspection using (completed_at is not null or public.ipqc_gc_active_account());
 
-create function public.ipqc_gc_open_access(p_id text) returns boolean
+create or replace function public.ipqc_gc_open_access(p_id text) returns boolean
 language sql stable security definer set search_path=public as $$
   select ipqc_gc_active_account() and exists(select 1 from ipqc_gc_inspection
     where id::text=p_id and completed_at is null);
@@ -43,7 +51,8 @@ revoke all on function public.ipqc_gc_open_access(text) from public,anon;
 grant execute on function public.ipqc_gc_open_access(text) to authenticated;
 
 alter policy ipqc_gc_evidence_write on storage.objects with check (
-  bucket_id='ipqc-machining-evidence' and public.ipqc_gc_open_access((storage.foldername(name))[1])
+  bucket_id='ipqc-machining-evidence' and public.ipqc_gc_can_inspect()
+    and public.ipqc_gc_open_access((storage.foldername(name))[1])
     and split_part(name,'/',3)=''
     and storage.extension(name) in ('jpeg','jpg','png','webp','heic','heif')
 );
@@ -53,7 +62,7 @@ alter policy ipqc_gc_evidence_read on storage.objects using (
   ))
 );
 
-create function public.ipqc_gc_session_event(p_id uuid, p_action text, p_before jsonb, p_after jsonb)
+create or replace function public.ipqc_gc_session_event(p_id uuid, p_action text, p_before jsonb, p_after jsonb)
 returns void language sql security definer set search_path=public as $$
   insert into ipqc_gc_session_history(session_id,actor_id,actor_name,action,before_data,after_data)
   select p_id,user_id,coalesce(nullif(full_name,''),username,user_id::text),p_action,p_before,p_after
@@ -77,7 +86,7 @@ begin
   return coalesce(i.standard_snapshot,ipqc_gc_station_standard(i.ma_sp,i.ngay_kiem,i.buoc));
 end $$;
 
-create function public.ipqc_gc_preview_standard(p_model text,p_day date,p_op integer) returns jsonb
+create or replace function public.ipqc_gc_preview_standard(p_model text,p_day date,p_op integer) returns jsonb
 language plpgsql stable security definer set search_path=public as $$
 begin
   if not ipqc_gc_active_account() then raise exception 'Cần tài khoản MES đang hoạt động' using errcode='42501'; end if;
@@ -87,11 +96,11 @@ revoke all on function public.ipqc_gc_preview_standard(text,date,integer) from p
 grant execute on function public.ipqc_gc_preview_standard(text,date,integer) to authenticated;
 
 -- The session revision provides compare-and-swap, including deletion of individual values.
-create function public.ipqc_gc_save_draft(p_id uuid,p_version integer,p_draft jsonb) returns integer
+create or replace function public.ipqc_gc_save_draft(p_id uuid,p_version integer,p_draft jsonb) returns integer
 language plpgsql security definer set search_path=public as $$
 declare i ipqc_gc_inspection%rowtype;
 begin
-  if not ipqc_gc_active_account() then raise exception 'Cần tài khoản MES đang hoạt động' using errcode='42501'; end if;
+  if not ipqc_gc_can_inspect() then raise exception 'Chỉ IPQC / Trưởng phòng QC được ghi kết quả kiểm' using errcode='42501'; end if;
   if jsonb_typeof(p_draft) is distinct from 'object' or octet_length(p_draft::text)>1000000 then
     raise exception 'Dữ liệu nháp không hợp lệ';
   end if;
@@ -109,14 +118,14 @@ end $$;
 revoke all on function public.ipqc_gc_save_draft(uuid,integer,jsonb) from public,anon;
 grant execute on function public.ipqc_gc_save_draft(uuid,integer,jsonb) to authenticated;
 
-create function public.ipqc_gc_quality_stop(p_type text) returns boolean
+create or replace function public.ipqc_gc_quality_stop(p_type text) returns boolean
 language sql immutable set search_path=public as $$
   select upper(left(btrim(coalesce(p_type,'')),2)) in ('B1','F1');
 $$;
 revoke all on function public.ipqc_gc_quality_stop(text) from public,anon,authenticated;
 
 -- Count production windows from actual tags, excluding overlapping downtime once.
-create function public.ipqc_gc_eligible_time(p_may text,p_model text,p_from timestamptz,p_to timestamptz)
+create or replace function public.ipqc_gc_eligible_time(p_may text,p_model text,p_from timestamptz,p_to timestamptz)
 returns interval language sql stable set search_path=public as $$
   with active as (
     select range_agg(tstzrange(greatest(t.bat_dau,p_from),least(coalesce(t.xong_luc,p_to),p_to),'[)')) spans
@@ -260,7 +269,7 @@ CREATE OR REPLACE FUNCTION public.ipqc_gc_start(p_tram text, p_model text, p_ope
 AS $function$
 declare d record; existing ipqc_gc_inspection%rowtype; result uuid; person text; s jsonb; stamp timestamptz:=clock_timestamp();
 begin
-  if not ipqc_gc_active_account() then
+  if not ipqc_gc_can_inspect() then
     raise exception 'Không có quyền bắt đầu kiểm tra' using errcode='42501';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('ipqc-gc-station:'||p_tram,0));
@@ -297,7 +306,7 @@ $function$
 ;
 
 -- Read only the matching machine / model / operation and its recorded results.
-create function public.ipqc_gc_ng_history(p_may text,p_model text,p_op integer) returns jsonb
+create or replace function public.ipqc_gc_ng_history(p_may text,p_model text,p_op integer) returns jsonb
 language sql stable security definer set search_path=public as $$
   select coalesce(jsonb_agg(to_jsonb(x) order by x.completed_at desc),'[]')
   from (
@@ -323,7 +332,7 @@ revoke all on function public.ipqc_gc_ng_history(text,text,integer) from public,
 grant execute on function public.ipqc_gc_ng_history(text,text,integer) to authenticated;
 
 -- Partial results use the same decimal tolerance rule as manual measurements.
-create function public.ipqc_gc_save_partial(p_session public.ipqc_gc_inspection,p_standard jsonb,p_result jsonb)
+create or replace function public.ipqc_gc_save_partial(p_session public.ipqc_gc_inspection,p_standard jsonb,p_result jsonb)
 returns uuid language plpgsql security definer set search_path=public as $$
 declare v_id uuid; r record; mu jsonb; lo numeric; hi numeric; v numeric; ok boolean;
   b jsonb:=p_standard->'btk'; entries jsonb:=p_result->'kq'; counts jsonb;
@@ -380,7 +389,7 @@ begin
 end $$;
 revoke all on function public.ipqc_gc_save_partial(public.ipqc_gc_inspection,jsonb,jsonb) from public,anon,authenticated;
 
-create function public.ipqc_gc_finish_shared(p_id uuid,p_version integer,p_data jsonb) returns text
+create or replace function public.ipqc_gc_finish_shared(p_id uuid,p_version integer,p_data jsonb) returns text
 language plpgsql security definer set search_path=public as $$
 declare i ipqc_gc_inspection%rowtype; standard jsonb; measurement jsonb:=p_data->'measurement';
   checks jsonb:=p_data->'appearance'; recon jsonb:=coalesce(p_data->'recurrence','{}');
@@ -389,7 +398,7 @@ declare i ipqc_gc_inspection%rowtype; standard jsonb; measurement jsonb:=p_data-
   report_id uuid; incident_id bigint; incident jsonb; match_row jsonb; k text; checked_failure boolean;
   took_measurements boolean:=coalesce(jsonb_array_length(measurement->'kq')>0,false);
 begin
-  if not ipqc_gc_active_account() then raise exception 'Cần tài khoản MES đang hoạt động' using errcode='42501'; end if;
+  if not ipqc_gc_can_inspect() then raise exception 'Chỉ IPQC / Trưởng phòng QC được ghi kết quả kiểm' using errcode='42501'; end if;
   select * into i from ipqc_gc_inspection where id=p_id for update;
   if not found then raise exception 'Không tìm thấy lần kiểm.'; end if;
   if i.completed_at is not null then
