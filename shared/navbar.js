@@ -265,7 +265,7 @@
       // T137: 1 mục "Tổ khuôn" — các trang con hiện dải tab (SUB_TABS bên dưới).
       { label: 'Tổ khuôn', href: 'bao-duong-khuon-tuan.html', subTabs: 'to_khuon' },
       // T450: Tổ thiết bị (Đợt 1: danh mục thiết bị + hạng mục bảo dưỡng).
-      { label: 'Tổ thiết bị', href: 'quan-ly-thiet-bi.html', subTabs: 'to_thiet_bi' },
+      { label: 'Tổ thiết bị', href: 'bao-duong-thiet-bi.html', subTabs: 'to_thiet_bi' },
       // T329: Điều kiện đúc bỏ khỏi menu — mở bằng nút "ĐK đúc" ở Bảng điều khiển Đúc.
       // T330: Dụng cụ đúc bỏ khỏi menu — mở bằng nút "Dụng cụ" ở Bảng điều khiển Đúc.
       // T246: Chuyển công đoạn + Đóng gói Pallet = 1 mục, 2 tab.
@@ -336,6 +336,8 @@
     'van-de-khuon.html': { icon: '⚠', title: 'Vấn đề khuôn', desc: 'Vấn đề khuôn chưa đóng, lịch sử sự cố + IPQC của khuôn', noTitleBar: true },
     'linh-kien-khuon.html': { icon: '🔩', title: 'Linh kiện dự phòng khuôn', desc: 'Danh mục, tồn kho, gán khuôn, lịch sử nhập / xuất thay', noTitleBar: true },
     'bao-cao-to-khuon-tuan.html': { icon: '📊', title: 'Báo cáo tuần tổ khuôn', desc: 'KH bảo dưỡng, vấn đề khuôn, sự cố, linh kiện, theo người — biểu đồ QC', noTitleBar: true },
+    'bao-duong-thiet-bi.html': { icon: '🛠', title: 'Bảo dưỡng thiết bị', desc: 'Kế hoạch bảo dưỡng tháng / năm', noTitleBar: true },   // T451
+    'checksheet-thiet-bi.html': { icon: '📋', title: 'Check sheet bảo dưỡng thiết bị', desc: 'Ghi kết quả bảo dưỡng, ảnh, IPQC sau bảo dưỡng', noTitleBar: true },
     'quan-ly-thiet-bi.html': { icon: '⚙', title: 'Quản lý thiết bị', desc: 'Danh sách thiết bị, hạng mục bảo dưỡng định kỳ', noTitleBar: true },   // T450
     'quan-ly-khuon.html': { icon: '🧊', title: 'Quản lý khuôn', desc: 'Danh sách khuôn, vấn đề khuôn, hạng mục check sheet bảo dưỡng', noTitleBar: true },
     'checksheet-bao-duong-khuon.html': { icon: '📋', title: 'Check sheet bảo dưỡng khuôn', desc: 'Ghi kết quả bảo dưỡng từng khuôn theo hạng mục', noTitleBar: true },
@@ -391,6 +393,7 @@
       { label: 'Báo cáo tuần', href: 'bao-cao-to-khuon-tuan.html' },   // T193
     ] },
     to_thiet_bi: { label: 'Tổ thiết bị', tabs: [   // T450
+      { label: 'Bảo dưỡng', href: 'bao-duong-thiet-bi.html', also: ['checksheet-thiet-bi.html'] },   // T451
       { label: 'Quản lý thiết bị', href: 'quan-ly-thiet-bi.html' },
     ] },
     in_tem: { label: 'In tem', tabs: [

@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="vi" spellcheck="false">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bảo dưỡng thiết bị — TOYOTAKI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"></noscript>
+<!--
+  bao-duong-thiet-bi.html — T451 Tổ thiết bị, Đợt 2: kế hoạch bảo dưỡng.
+  - ?tab=nam   : KH năm = máy × 12 tháng (bảng tb_kh). Tháng bắt đầu chu kỳ từng máy (master_machines.tb_thang_bd,
+                 RPC tb_dat_thang_bd) + chu kỳ hạng mục (tb_cs_mau) → RPC tb_kh_sinh_nam(nam, lam_lai) tự sinh.
+                 Bấm ô: sửa / chuyển tháng / xoá 1 dòng KH (hộp sửa 1 bản ghi).
+  - ?tab=thang : KH tháng = các dòng tb_kh của tháng, xếp ngày cụ thể + người phụ trách; mở check sheet
+                 (checksheet-thiet-bi.html?kh=ID).
+  Quyền: lập / lập lại KH năm, tháng bắt đầu = tb_sua_duoc(); sửa từng dòng KH = tb_ghi_duoc() (RLS tb_kh).
+-->
+<style>
+:root{--bg-page:#EEF1F5;--bg-panel:#FFFFFF;--bg-sunken:#F5F7FA;--bg-header:#1E293B;--border:#D9DFE5;--border-strong:#B8C1CC;--text:#0F172A;--text-muted:#64748B;--text-dim:#94A3B8;--accent:#0F5FA5;--accent-hover:#0A4681;--run-fg:#047857;--run-bg:#ECFDF5;--warn-fg:#B45309;--warn-bg:#FFFBEB;--alarm-fg:#B91C1C;--alarm-bg:#FEF2F2;--shadow-sm:0 1px 2px rgba(15,23,42,0.04);--shadow-lg:0 12px 32px rgba(15,23,42,0.16);}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg-page);min-height:100vh;color:var(--text);font-size:13px;line-height:1.35;-webkit-font-smoothing:antialiased}
+body{padding:6px 6px 60px}
+.wrap{margin:6px 0 0;display:flex;flex-direction:column;gap:6px}
+header{background:var(--bg-header);color:#F1F5F9;border-radius:8px;padding:6px 14px;display:flex;align-items:center;gap:14px;box-shadow:var(--shadow-sm);flex-wrap:wrap}
+.brand{display:flex;flex-direction:column;line-height:1.2}
+.brand .co{font-size:11px;letter-spacing:.08em;color:#94A3B8;text-transform:uppercase;font-weight:500}
+.brand .title{font-size:14px;font-weight:700;letter-spacing:-.01em;color:#FFF}
+.header-group{display:flex;align-items:center;gap:6px}
+.header-label{font-size:11px;color:#94A3B8;text-transform:uppercase;letter-spacing:.06em}
+.header-select{background:#334155;color:#fff;border:1px solid #475569;border-radius:6px;padding:5px 8px;font-family:inherit;font-size:13px;font-weight:600}
+.header-clock{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;padding:0 10px;line-height:1.15}
+.header-clock .date{font-size:11px;color:#94A3B8}
+.header-clock .time{font-family:'JetBrains Mono',monospace;font-size:18px;font-weight:700;color:#FFF;letter-spacing:-.02em}
+.btn{border:none;border-radius:5px;padding:8px 14px;font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:var(--accent);color:#fff;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--accent-hover)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-outline{background:#fff;border:1.5px solid var(--accent);color:var(--accent)}
+.btn-outline:hover{background:var(--bg-sunken)}
+.btn-sm{padding:4px 9px;font-size:11.5px}
+.btn-danger{background:#FEE2E2;border:1px solid #F87171;color:#B91C1C}
+.btn-danger:hover{background:#FECACA}
+.card{background:var(--bg-panel);border-radius:8px;box-shadow:var(--shadow-sm);border:1px solid var(--border);padding:12px 14px}
+.tabs{display:flex;gap:4px;background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;padding:4px;overflow-x:auto}
+.tabs a{padding:8px 16px;border-radius:6px;font-weight:600;font-size:13px;color:var(--text-muted);text-decoration:none;white-space:nowrap}
+.tabs a:hover{background:var(--bg-sunken);color:var(--text)}
+.tabs a.on{background:var(--accent);color:#fff}
+.hint{font-size:12px;color:var(--text-muted)}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.bar .sp{flex:1}
+.bar select,.bar input,.fld input,.fld select{border:1.5px solid var(--border-strong);border-radius:6px;padding:6px 8px;font-family:inherit;font-size:13px;background:#fff;color:var(--text)}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chips button{border:1.5px solid var(--border-strong);background:#fff;border-radius:16px;padding:4px 11px;font-family:inherit;font-size:12px;font-weight:600;color:var(--text-muted);cursor:pointer}
+.chips button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.tbl-wrap{overflow-x:auto}
+table.t{width:100%;border-collapse:collapse;font-size:12.5px}
+table.t th{background:var(--bg-sunken);color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em;text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.t td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+table.t td.act{white-space:nowrap;text-align:right}
+table.t td.c,table.t th.c{text-align:center}
+table.t td input,table.t td select{border:1px solid var(--border-strong);border-radius:5px;padding:4px 6px;font-family:inherit;font-size:12px;background:#fff;color:var(--text)}
+table.nam td.m{padding:3px 2px;text-align:center;min-width:44px}
+table.nam th.m{text-align:center;padding:7px 2px}
+table.nam th.m.now{color:var(--accent)}
+.o{display:inline-block;min-width:38px;padding:3px 4px;border-radius:5px;font-size:11px;font-weight:700;border:1.5px solid transparent;cursor:default;font-family:'JetBrains Mono',monospace}
+.o.c1{background:#EFF6FF;color:#1D4ED8}
+.o.c3{background:#E0E7FF;color:#4338CA}
+.o.c6{background:#FEF3C7;color:#92400E}
+.o.c12{background:#FCE7F3;color:#9D174D}
+.o.xong{background:var(--run-bg);color:var(--run-fg)}
+.o.dang{border-color:var(--warn-fg)}
+.o.tre{border-color:var(--alarm-fg)}
+.o.trong{color:var(--text-dim)}
+.sua .o{cursor:pointer}
+.sua .o:hover{filter:brightness(.94)}
+.chu-giai{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--text-muted)}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:10px;background:var(--bg-sunken);color:var(--text-muted);white-space:nowrap}
+.tag.ok{background:var(--run-bg);color:var(--run-fg)}
+.tag.dang{background:var(--warn-bg);color:var(--warn-fg)}
+.tag.tre{background:var(--alarm-bg);color:var(--alarm-fg)}
+.empty{padding:16px;text-align:center;color:var(--text-dim)}
+.kpi{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.kpi div{border:1px solid var(--border);border-radius:6px;padding:6px 12px;display:flex;flex-direction:column;min-width:90px}
+.kpi span{font-size:11px;color:var(--text-muted)}
+.kpi b{font-family:'JetBrains Mono',monospace;font-size:18px}
+.info-btn{border:1px solid var(--border-strong);background:#fff;color:var(--text-muted);border-radius:50%;width:20px;height:20px;padding:0;font-size:12px;font-weight:700;line-height:1;display:inline-grid;place-items:center;cursor:pointer;flex:none;font-family:inherit}
+.info-btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.info-txt{flex-basis:100%;font-size:12px;color:var(--text-muted);background:var(--bg-sunken);border-radius:7px;padding:7px 9px;font-weight:400;line-height:1.5}
+.ro-note{background:var(--warn-bg);color:var(--warn-fg);border:1px solid #F3D98B;border-radius:6px;padding:7px 12px;font-weight:600;margin-bottom:8px}
+.dlg-mask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:flex-start;justify-content:center;z-index:2000;padding:72px 10px 20px;overflow-y:auto}
+.dlg-mask.open{display:flex}
+.dlg{background:#fff;border-radius:10px;box-shadow:var(--shadow-lg);width:min(480px,100%)}
+.dlg-hd{padding:12px 16px;border-bottom:1px solid var(--border);font-weight:700;font-size:14px}
+.dlg-bd{padding:14px 16px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dlg-foot{padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end}
+.fld{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--text-muted)}
+.fld.full{grid-column:1/-1}
+.fld input,.fld select{width:100%}
+#ovXn{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:6100;padding:16px}
+#ovXn .xn-nd{padding:16px;font-size:14px;line-height:1.5;white-space:pre-line}
+#msg{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:200;max-width:min(560px,92vw);padding:11px 16px;border-radius:8px;font-size:13px;font-weight:600;display:none;box-shadow:var(--shadow-lg);background:var(--run-bg);color:var(--run-fg);border:1px solid #A7F3D0}
+#msg.show{display:block}
+@media (max-width:640px){.dlg-bd{grid-template-columns:1fr}.header-clock{display:none}}
+</style>
+</head>
+<body>
+<div id="msg"></div>
+<div class="wrap">
+  <header>
+    <div class="brand"><div class="co">Toyotaki</div><div class="title">Tổ thiết bị</div></div>
+    <nav data-subtabs="to_thiet_bi"></nav>
+    <div class="header-group"><span class="header-label">Năm</span><select class="header-select" id="selNam"></select></div>
+    <div class="header-clock"><div class="date" id="hdrClockDate"></div><div class="time" id="hdrClockTime"></div></div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <a href="?tab=thang" data-tab="thang">Kế hoạch tháng</a>
+    <a href="?tab=nam" data-tab="nam">Kế hoạch năm</a>
+  </nav>
+
+  <section class="card" id="sec-thang" hidden>
+    <div class="bar">
+      <div class="chips" id="chThang"></div>
+      <button class="info-btn" type="button" data-info="iThang" title="Giải thích">ⓘ</button>
+      <div class="info-txt" id="iThang" hidden>Xếp ngày cụ thể và người phụ trách cho từng máy trong tháng. Bấm Check sheet để ghi kết quả bảo dưỡng. Máy Đúc bảo dưỡng xong sẽ tự gửi yêu cầu IPQC khi máy chạy lại.</div>
+    </div>
+    <div class="kpi" id="kpiThang"></div>
+    <div class="tbl-wrap"><table class="t"><thead><tr>
+      <th>Ngày</th><th>Máy</th><th>Loại</th><th class="c">Cấp</th><th>Phụ trách</th><th>Trạng thái</th><th></th>
+    </tr></thead><tbody id="tbThang"></tbody></table></div>
+  </section>
+
+  <section class="card" id="sec-nam" hidden>
+    <div id="namRo"></div>
+    <div class="bar">
+      <div class="chips" id="chNhom"></div>
+      <button class="info-btn" type="button" data-info="iNam" title="Giải thích">ⓘ</button>
+      <span class="sp"></span>
+      <button type="button" class="btn btn-sm" id="btnLap" hidden>Lập KH</button>
+      <button type="button" class="btn btn-sm btn-danger" id="btnLapLai" hidden>Lập lại</button>
+      <div class="info-txt" id="iNam" hidden>Chọn Tháng BĐ (tháng bắt đầu chu kỳ) cho từng máy, rồi bấm Lập KH: hệ thống điền các tháng theo chu kỳ hạng mục (1T = 1 tháng, 3T, 6T, 12T = bảo dưỡng lớn nhất đến hạn tháng đó). Lập KH chỉ thêm cho máy chưa có KH năm này; Lập lại xoá rồi lập lại toàn bộ (giữ tháng đã có check sheet). Bấm 1 ô để chuyển tháng, đổi cấp hoặc xoá; bấm ô trống để thêm. Máy chưa có hạng mục bảo dưỡng thì khai ở Quản lý thiết bị.</div>
+    </div>
+    <div class="chu-giai" style="margin-bottom:6px">
+      <span class="o c1">1T</span><span class="o c3">3T</span><span class="o c6">6T</span><span class="o c12">12T</span>
+      <span class="o xong">✓</span> xong <span class="o c1 dang">1T</span> đang làm <span class="o c1 tre">1T</span> quá hạn
+      <span id="namThieu"></span>
+    </div>
+    <div class="tbl-wrap"><table class="t nam" id="tblNam"><thead><tr id="thNam"></tr></thead><tbody id="tbNam"></tbody></table></div>
+  </section>
+</div>
+
+<!-- Sửa 1 dòng KH -->
+<div class="dlg-mask" id="dlgKh">
+  <div class="dlg" role="dialog" aria-modal="true">
+    <div class="dlg-hd" id="dlgKhHd"></div>
+    <div class="dlg-bd">
+      <label class="fld">Tháng<select id="kThang"></select></label>
+      <label class="fld">Cấp<select id="kCap"><option value="1">1 tháng</option><option value="3">3 tháng</option><option value="6">6 tháng</option><option value="12">12 tháng</option></select></label>
+      <label class="fld">Ngày<input type="date" id="kNgay"></label>
+      <label class="fld">Phụ trách<input id="kNguoi" list="dsNguoi" autocomplete="off"></label>
+      <label class="fld full">Ghi chú<input id="kGhiChu" autocomplete="off"></label>
+    </div>
+    <div class="dlg-foot">
+      <button type="button" class="btn btn-danger" id="kXoa" style="margin-right:auto">Xoá</button>
+      <a class="btn btn-outline" id="kCs" href="#">Check sheet</a>
+      <button type="button" class="btn btn-outline" data-dong>Huỷ</button>
+      <button type="button" class="btn" id="kLuu">Lưu</button>
+    </div>
+  </div>
+</div>
+<datalist id="dsNguoi"></datalist>
+
+<div id="ovXn" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" style="width:min(440px,100%)">
+    <div class="xn-nd" id="xnNd"></div>
+    <div class="dlg-foot"><button type="button" class="btn btn-outline" id="xnHuy">Huỷ</button><button type="button" class="btn" id="xnOk">Đồng ý</button></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="shared/supabase-client.js?v=T413"></script>
+<script src="shared/navbar.js?v=T451"></script>
+<script>
+const TABS = ['thang', 'nam'];
+const NHOM = { duc: 'Đúc', dap: 'Dập', gia_cong: 'Gia công', khac: 'Line · khác', thiet_bi: 'Phụ trợ' };
+const qs = new URLSearchParams(location.search);
+const homNay = new Date();
+let tab = TABS.includes(qs.get('tab')) ? qs.get('tab') : 'thang';
+let nam = Number(qs.get('nam')) || homNay.getFullYear();
+let thang = Number(qs.get('thang')) || (nam === homNay.getFullYear() ? homNay.getMonth() + 1 : 1);
+let nhomLoc = '';
+let suaDuoc = false, ghiDuoc = false;
+let may = [], kh = [], cs = [], mau = [], mauBo = [], nguoi = [];
+let dangSua = null;   // { id?, ma_may, thang }
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cmp = (a, b) => String(a).localeCompare(String(b), 'vi', { numeric: true, sensitivity: 'base' });
+const pad = n => String(n).padStart(2, '0');
+let msgT = null;
+function bao(t){ const el = document.getElementById('msg'); el.textContent = t; el.classList.add('show'); clearTimeout(msgT); msgT = setTimeout(() => el.classList.remove('show'), 2200); }
+function loi(e){ const s = (e && e.message) || String(e); if (window.mesBaoLoi) mesBaoLoi(s); else console.error(s); }
+function hoiXacNhan(nd, o){
+  o = o || {};
+  return new Promise(res => {
+    const w = document.getElementById('ovXn'), ok = document.getElementById('xnOk'), huy = document.getElementById('xnHuy');
+    document.getElementById('xnNd').textContent = nd;
+    ok.textContent = o.nutOk || 'Đồng ý'; ok.className = 'btn' + (o.nguyHiem ? ' btn-danger' : '');
+    const xong = v => { w.hidden = true; ok.onclick = huy.onclick = w.onclick = document.onkeydown = null; res(v); };
+    ok.onclick = () => xong(true); huy.onclick = () => xong(false);
+    w.onclick = e => { if (e.target === w) xong(false); };
+    document.onkeydown = e => { if (e.key === 'Escape') xong(false); };
+    w.hidden = false; setTimeout(() => ok.focus(), 30);
+  });
+}
+function startClock(){
+  const tick = () => { const d = new Date();
+    document.getElementById('hdrClockDate').textContent = d.toLocaleDateString('vi-VN');
+    document.getElementById('hdrClockTime').textContent = d.toLocaleTimeString('vi-VN', { hour12: false }); };
+  tick(); setInterval(tick, 1000);
+}
+const fmtNgay = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) : '';
+const loaiCua = m => (m.loai_may || '').trim();
+function soMau(m){
+  const bo = new Set(mauBo.filter(b => b.ma_may === m.ma_may).map(b => Number(b.id_mau)));
+  return mau.filter(x => x.dang_dung && (x.ma_may ? x.ma_may === m.ma_may : (x.loai_may === loaiCua(m) && !bo.has(Number(x.id))))).length;
+}
+// Trạng thái 1 dòng KH: xong / dang / tre (tháng đã qua, chưa xong) / ''
+function trangThai(k){
+  const c = cs.find(x => Number(x.id_kh) === Number(k.id));
+  if (c && c.trang_thai === 'xong') return 'xong';
+  if (c) return 'dang';
+  const cuoiThang = new Date(k.nam, k.thang, 0, 23, 59, 59);
+  if (k.ngay_kh && new Date(k.ngay_kh + 'T23:59:59') < homNay) return 'tre';
+  return cuoiThang < homNay ? 'tre' : '';
+}
+
+// ── Tải ───────────────────────────────────────────────────────────────────────
+async function taiQuyen(){
+  const r = await MesAuth.getMyRow();
+  const bp = r && Array.isArray(r.bo_phan_phu_trach) ? r.bo_phan_phu_trach : [];
+  const qlbp = !!r && r.role === 'quan_ly_bo_phan' && bp.includes('Thiết bị');
+  suaDuoc = !!r && (r.role === 'admin' || r.role === 'to_truong_thiet_bi' || qlbp);
+  ghiDuoc = suaDuoc || (!!r && ['nhan_vien_thiet_bi', 'giam_doc_sx'].includes(r.role));
+}
+async function taiDanhMuc(){
+  const [m, a, b, n] = await Promise.all([
+    sb.from('master_machines').select('ma_may,nhom_may,loai_may,tb_thang_bd,tb_tinh_trang').limit(2000),
+    sb.from('tb_cs_mau').select('id,loai_may,ma_may,dang_dung').limit(5000),
+    sb.from('tb_cs_mau_bo').select('ma_may,id_mau').limit(10000),
+    sb.from('master_employees').select('ten_nhan_vien').ilike('bo_phan', 'thiết bị').limit(200),
+  ]);
+  const e = m.error || a.error || b.error; if (e) return loi(e);
+  may = (m.data || []).filter(x => x.tb_tinh_trang !== 'Thanh lý').sort((x, y) => cmp(x.ma_may, y.ma_may));
+  mau = a.data || []; mauBo = b.data || [];
+  nguoi = (n.data || []).map(x => x.ten_nhan_vien).filter(Boolean).sort(cmp);
+  document.getElementById('dsNguoi').innerHTML = nguoi.map(v => '<option value="' + esc(v) + '">').join('');
+}
+async function taiKh(){
+  const { data, error } = await sb.from('tb_kh').select('*').eq('nam', nam).limit(5000);
+  if (error) return loi(error);
+  kh = data || [];
+  const ids = kh.map(k => k.id);
+  cs = [];
+  for (let i = 0; i < ids.length; i += 300) {
+    const r = await sb.from('tb_checksheet').select('id,id_kh,trang_thai').in('id_kh', ids.slice(i, i + 300));
+    if (r.error) return loi(r.error);
+    cs = cs.concat(r.data || []);
+  }
+}
+
+// ── Tab ───────────────────────────────────────────────────────────────────────
+function url(){
+  const p = new URLSearchParams({ tab, nam });
+  if (tab === 'thang') p.set('thang', thang);
+  history.replaceState(null, '', '?' + p.toString());
+}
+function setTab(t){
+  tab = t;
+  document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === t));
+  TABS.forEach(x => { document.getElementById('sec-' + x).hidden = x !== t; });
+  url();
+  t === 'nam' ? renderNam() : renderThang();
+}
+
+// ── KH tháng ──────────────────────────────────────────────────────────────────
+function renderThang(){
+  const dem = {}; kh.forEach(k => { dem[k.thang] = (dem[k.thang] || 0) + 1; });
+  document.getElementById('chThang').innerHTML = Array.from({ length: 12 }, (_, i) => i + 1).map(t =>
+    '<button type="button" data-t="' + t + '"' + (t === thang ? ' class="on"' : '') + '>T' + t + (dem[t] ? ' (' + dem[t] + ')' : '') + '</button>').join('');
+  const ds = kh.filter(k => k.thang === thang).sort((a, b) => (a.ngay_kh || '9') .localeCompare(b.ngay_kh || '9') || cmp(a.ma_may, b.ma_may));
+  const tt = ds.map(trangThai);
+  const n = s => tt.filter(x => x === s).length;
+  document.getElementById('kpiThang').innerHTML = '<div><span>Kế hoạch</span><b>' + ds.length + '</b></div><div><span>Xong</span><b style="color:var(--run-fg)">' + n('xong') +
+    '</b></div><div><span>Đang làm</span><b style="color:var(--warn-fg)">' + n('dang') + '</b></div><div><span>Quá hạn</span><b style="color:var(--alarm-fg)">' + n('tre') +
+    '</b></div><div><span>Chưa xếp ngày</span><b>' + ds.filter(k => !k.ngay_kh).length + '</b></div>';
+  const mm = Object.fromEntries(may.map(m => [m.ma_may, m]));
+  const dis = ghiDuoc ? '' : ' disabled';
+  const ngMin = nam + '-' + pad(thang) + '-01', ngMax = nam + '-' + pad(thang) + '-' + pad(new Date(nam, thang, 0).getDate());
+  document.getElementById('tbThang').innerHTML = ds.map((k, i) => {
+    const m = mm[k.ma_may] || {}, s = tt[i];
+    const nhan = { xong: '<span class="tag ok">✓ Xong</span>', dang: '<span class="tag dang">Đang làm</span>', tre: '<span class="tag tre">Quá hạn</span>', '': '<span class="tag">Chưa làm</span>' }[s];
+    return '<tr data-id="' + k.id + '"><td><input type="date" data-f="ngay_kh" min="' + ngMin + '" max="' + ngMax + '" value="' + (k.ngay_kh || '') + '"' + dis + '></td>' +
+      '<td><b>' + esc(k.ma_may) + '</b></td><td>' + esc(m.loai_may || '') + '</td>' +
+      '<td class="c"><span class="o c' + k.cap + '">' + k.cap + 'T</span></td>' +
+      '<td><input data-f="nguoi_phu_trach" list="dsNguoi" value="' + esc(k.nguoi_phu_trach || '') + '"' + dis + ' style="min-width:140px"></td>' +
+      '<td>' + nhan + '</td>' +
+      '<td class="act"><a class="btn btn-sm' + (s === 'xong' ? ' btn-outline' : '') + '" href="checksheet-thiet-bi.html?kh=' + k.id + '">Check sheet</a></td></tr>';
+  }).join('') || '<tr><td colspan="7" class="empty">Tháng này chưa có kế hoạch — lập ở tab Kế hoạch năm</td></tr>';
+}
+async function luuOThang(inp){
+  const id = Number(inp.closest('tr').dataset.id), f = inp.dataset.f;
+  const v = inp.value.trim() || null;
+  const { error } = await sb.from('tb_kh').update({ [f]: v, updated_at: new Date().toISOString() }).eq('id', id);
+  if (error) return loi(error);
+  const k = kh.find(x => x.id === id); if (k) k[f] = v;
+  bao('✓ Đã lưu');
+  if (f === 'ngay_kh') renderThang();
+}
+
+// ── KH năm ────────────────────────────────────────────────────────────────────
+function renderNam(){
+  document.getElementById('namRo').innerHTML = suaDuoc ? '' : '<div class="ro-note">🔒 Chỉ tổ trưởng / quản lý bộ phận Thiết bị lập được kế hoạch năm</div>';
+  document.getElementById('btnLap').hidden = document.getElementById('btnLapLai').hidden = !suaDuoc;
+  document.getElementById('tblNam').classList.toggle('sua', ghiDuoc);
+  const coKh = new Set(kh.map(k => k.ma_may));
+  const dsMay = may.filter(m => coKh.has(m.ma_may) || soMau(m) > 0);
+  const thieu = may.filter(m => !coKh.has(m.ma_may) && soMau(m) === 0).length;
+  document.getElementById('namThieu').textContent = thieu ? '· ' + thieu + ' máy chưa có hạng mục bảo dưỡng' : '';
+  const dem = {}; dsMay.forEach(m => { dem[m.nhom_may] = (dem[m.nhom_may] || 0) + 1; });
+  document.getElementById('chNhom').innerHTML = '<button type="button" data-n=""' + (nhomLoc ? '' : ' class="on"') + '>Tất cả (' + dsMay.length + ')</button>' +
+    Object.keys(NHOM).filter(k => dem[k]).map(k => '<button type="button" data-n="' + k + '"' + (nhomLoc === k ? ' class="on"' : '') + '>' + NHOM[k] + ' (' + dem[k] + ')</button>').join('');
+  const thNow = nam === homNay.getFullYear() ? homNay.getMonth() + 1 : 0;
+  document.getElementById('thNam').innerHTML = '<th>Máy</th><th>Loại</th><th class="c">Tháng BĐ</th>' +
+    Array.from({ length: 12 }, (_, i) => '<th class="m' + (i + 1 === thNow ? ' now' : '') + '">T' + (i + 1) + '</th>').join('');
+  const theoMay = {}; kh.forEach(k => { (theoMay[k.ma_may] = theoMay[k.ma_may] || {})[k.thang] = k; });
+  const ds = dsMay.filter(m => !nhomLoc || m.nhom_may === nhomLoc);
+  document.getElementById('tbNam').innerHTML = ds.map(m => {
+    const r = theoMay[m.ma_may] || {};
+    const bd = suaDuoc
+      ? '<select data-bd="' + esc(m.ma_may) + '"><option value="">—</option>' + Array.from({ length: 12 }, (_, i) => '<option' + (m.tb_thang_bd === i + 1 ? ' selected' : '') + '>' + (i + 1) + '</option>').join('') + '</select>'
+      : (m.tb_thang_bd || '—');
+    return '<tr><td><b>' + esc(m.ma_may) + '</b></td><td>' + esc(m.loai_may || '') + '</td><td class="c">' + bd + '</td>' +
+      Array.from({ length: 12 }, (_, i) => {
+        const k = r[i + 1];
+        if (!k) return '<td class="m"><span class="o trong" data-may="' + esc(m.ma_may) + '" data-t="' + (i + 1) + '">' + (ghiDuoc ? '＋' : '') + '</span></td>';
+        const s = trangThai(k);
+        return '<td class="m"><span class="o ' + (s === 'xong' ? 'xong' : 'c' + k.cap + (s ? ' ' + s : '')) + '" data-id="' + k.id + '" title="' +
+          esc((k.ngay_kh ? fmtNgay(k.ngay_kh) + ' · ' : '') + (k.nguoi_phu_trach || '')) + '">' + (s === 'xong' ? '✓ ' : '') + k.cap + 'T</span></td>';
+      }).join('') + '</tr>';
+  }).join('') || '<tr><td colspan="15" class="empty">Chưa có máy nào có hạng mục bảo dưỡng</td></tr>';
+}
+async function datThangBd(sel){
+  const { error } = await sb.rpc('tb_dat_thang_bd', { p_ma: sel.dataset.bd, p_thang: sel.value ? Number(sel.value) : null });
+  if (error) return loi(error);
+  const m = may.find(x => x.ma_may === sel.dataset.bd); if (m) m.tb_thang_bd = sel.value ? Number(sel.value) : null;
+  bao('✓ Đã lưu tháng bắt đầu');
+}
+async function lapKh(lamLai){
+  if (lamLai && !await hoiXacNhan('Lập lại toàn bộ kế hoạch năm ' + nam + '?\nCác ô đã sửa tay sẽ mất; tháng đã có check sheet được giữ.', { nutOk: 'Lập lại', nguyHiem: true })) return;
+  const chuaBd = may.filter(m => soMau(m) > 0 && !m.tb_thang_bd).length;
+  const { data, error } = await sb.rpc('tb_kh_sinh_nam', { p_nam: nam, p_lam_lai: !!lamLai });
+  if (error) return loi(error);
+  await taiKh(); renderNam();
+  bao('✓ Thêm ' + (data.them || 0) + ' ô' + (data.xoa ? ', xoá ' + data.xoa : '') + (chuaBd ? ' · ' + chuaBd + ' máy chưa chọn tháng BĐ' : ''));
+}
+
+// ── Hộp sửa 1 dòng KH ─────────────────────────────────────────────────────────
+function moO(el){
+  if (!ghiDuoc) return;
+  const k = el.dataset.id ? kh.find(x => x.id === Number(el.dataset.id)) : null;
+  dangSua = k ? { ...k } : { ma_may: el.dataset.may, thang: Number(el.dataset.t), cap: 1 };
+  const coCs = k && cs.some(c => Number(c.id_kh) === k.id);
+  document.getElementById('dlgKhHd').textContent = dangSua.ma_may + ' · ' + (k ? 'T' + k.thang + '/' + nam : 'Thêm T' + dangSua.thang + '/' + nam);
+  document.getElementById('kThang').innerHTML = Array.from({ length: 12 }, (_, i) => '<option value="' + (i + 1) + '"' + (i + 1 === dangSua.thang ? ' selected' : '') + '>Tháng ' + (i + 1) + '</option>').join('');
+  document.getElementById('kThang').disabled = !!coCs;
+  document.getElementById('kCap').value = String(dangSua.cap);
+  document.getElementById('kCap').disabled = !!coCs;
+  document.getElementById('kNgay').value = dangSua.ngay_kh || '';
+  document.getElementById('kNguoi').value = dangSua.nguoi_phu_trach || '';
+  document.getElementById('kGhiChu').value = dangSua.ghi_chu || '';
+  document.getElementById('kXoa').hidden = !k || coCs;
+  const csLink = document.getElementById('kCs');
+  csLink.hidden = !k; if (k) csLink.href = 'checksheet-thiet-bi.html?kh=' + k.id;
+  document.getElementById('dlgKh').classList.add('open');
+}
+const dongDlg = () => document.getElementById('dlgKh').classList.remove('open');
+async function luuO(){
+  const t = Number(document.getElementById('kThang').value);
+  const ngay = document.getElementById('kNgay').value || null;
+  if (ngay && (Number(ngay.slice(0, 4)) !== nam || Number(ngay.slice(5, 7)) !== t)) return loi('Ngày phải nằm trong tháng ' + t + '/' + nam);
+  if (t !== dangSua.thang && kh.some(x => x.ma_may === dangSua.ma_may && x.thang === t)) return loi('Máy ' + dangSua.ma_may + ' đã có kế hoạch tháng ' + t);
+  const row = { nam, thang: t, ma_may: dangSua.ma_may, cap: Number(document.getElementById('kCap').value), ngay_kh: ngay,
+    nguoi_phu_trach: document.getElementById('kNguoi').value.trim() || null, ghi_chu: document.getElementById('kGhiChu').value.trim() || null,
+    updated_at: new Date().toISOString() };
+  const { error } = dangSua.id ? await sb.from('tb_kh').update(row).eq('id', dangSua.id) : await sb.from('tb_kh').insert(row);
+  if (error) return loi(error);
+  dongDlg(); bao('✓ Đã lưu'); await taiKh(); tab === 'nam' ? renderNam() : renderThang();
+}
+async function xoaO(){
+  if (!dangSua.id || !await hoiXacNhan('Xoá kế hoạch ' + dangSua.ma_may + ' tháng ' + dangSua.thang + '?', { nutOk: 'Xoá', nguyHiem: true })) return;
+  const { error } = await sb.from('tb_kh').delete().eq('id', dangSua.id);
+  if (error) return loi(error);
+  dongDlg(); bao('✓ Đã xoá'); await taiKh(); renderNam();
+}
+
+// ── Gắn sự kiện ───────────────────────────────────────────────────────────────
+function bindAll(){
+  document.getElementById('tabs').addEventListener('click', e => {
+    const a = e.target.closest('a[data-tab]'); if (!a) return;
+    e.preventDefault(); setTab(a.dataset.tab);
+  });
+  const sn = document.getElementById('selNam');
+  const y = homNay.getFullYear();
+  sn.innerHTML = [y - 1, y, y + 1].concat(nam < y - 1 || nam > y + 1 ? [nam] : []).sort().map(v => '<option' + (v === nam ? ' selected' : '') + '>' + v + '</option>').join('');
+  sn.addEventListener('change', async () => { nam = Number(sn.value); url(); await taiKh(); setTab(tab); });
+  document.getElementById('chThang').addEventListener('click', e => {
+    const b = e.target.closest('button[data-t]'); if (!b) return;
+    thang = Number(b.dataset.t); url(); renderThang();
+  });
+  document.getElementById('tbThang').addEventListener('change', e => { if (e.target.dataset.f) luuOThang(e.target); });
+  document.getElementById('chNhom').addEventListener('click', e => {
+    const b = e.target.closest('button[data-n]'); if (!b) return;
+    nhomLoc = b.dataset.n; renderNam();
+  });
+  document.getElementById('tbNam').addEventListener('change', e => { if (e.target.dataset.bd !== undefined) datThangBd(e.target); });
+  document.getElementById('tbNam').addEventListener('click', e => { const o = e.target.closest('.o'); if (o) moO(o); });
+  document.getElementById('btnLap').addEventListener('click', () => lapKh(false));
+  document.getElementById('btnLapLai').addEventListener('click', () => lapKh(true));
+  document.getElementById('kLuu').addEventListener('click', luuO);
+  document.getElementById('kXoa').addEventListener('click', xoaO);
+  document.querySelector('#dlgKh [data-dong]').addEventListener('click', dongDlg);
+  document.getElementById('dlgKh').addEventListener('click', e => { if (e.target.id === 'dlgKh') dongDlg(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('ovXn').hidden) dongDlg(); });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-info]'); if (!b) return;
+    e.preventDefault();
+    const x = document.getElementById(b.dataset.info); if (!x) return;
+    x.hidden = !x.hidden; b.classList.toggle('on', !x.hidden);
+  });
+}
+
+async function init(){
+  startClock();
+  bindAll();
+  const ss = await MesAuth.getSession();
+  if (!ss) return;
+  await Promise.all([taiQuyen(), taiDanhMuc(), taiKh()]);
+  setTab(tab);
+}
+init();
+</script>
+</body>
+</html>

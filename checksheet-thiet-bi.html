@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="vi" spellcheck="false">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Check sheet bảo dưỡng thiết bị — TOYOTAKI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"></noscript>
+<!--
+  checksheet-thiet-bi.html?kh=ID — T451 Tổ thiết bị, Đợt 2: check sheet bảo dưỡng 1 máy theo 1 dòng KH (tb_kh).
+  - Bắt đầu: RPC tb_cs_luu(kh, null, false) tạo tb_checksheet với hạng mục mẫu theo cấp (tb_cs_hang_muc_mau).
+  - Lưu nháp / Hoàn thành: tb_cs_luu(kh, data, hoan_thanh). Hoàn thành máy Đúc → tự gửi IPQC (tb_cs_gui_ipqc).
+  - Mở lại: tb_cs_mo_lai (tổ trưởng). Kết quả IPQC: tb_cs_ipqc. Ảnh: bucket thiet-bi.
+  - Linh kiện thay: nối với kho linh kiện thiết bị ở đợt sau.
+-->
+<style>
+:root{--bg-page:#EEF1F5;--bg-panel:#FFFFFF;--bg-sunken:#F5F7FA;--bg-header:#1E293B;--border:#D9DFE5;--border-strong:#B8C1CC;--text:#0F172A;--text-muted:#64748B;--text-dim:#94A3B8;--accent:#0F5FA5;--accent-hover:#0A4681;--run-fg:#047857;--run-bg:#ECFDF5;--warn-fg:#B45309;--warn-bg:#FFFBEB;--alarm-fg:#B91C1C;--alarm-bg:#FEF2F2;--shadow-sm:0 1px 2px rgba(15,23,42,0.04);--shadow-lg:0 12px 32px rgba(15,23,42,0.16);}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg-page);min-height:100vh;color:var(--text);font-size:13px;line-height:1.35;-webkit-font-smoothing:antialiased}
+body{padding:6px 6px 60px}
+.wrap{margin:6px 0 0;display:flex;flex-direction:column;gap:6px}
+header{background:var(--bg-header);color:#F1F5F9;border-radius:8px;padding:6px 14px;display:flex;align-items:center;gap:14px;box-shadow:var(--shadow-sm);flex-wrap:wrap}
+.brand{display:flex;flex-direction:column;line-height:1.2}
+.brand .co{font-size:11px;letter-spacing:.08em;color:#94A3B8;text-transform:uppercase;font-weight:500}
+.brand .title{font-size:14px;font-weight:700;letter-spacing:-.01em;color:#FFF}
+.header-clock{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;padding:0 10px;line-height:1.15}
+.header-clock .date{font-size:11px;color:#94A3B8}
+.header-clock .time{font-family:'JetBrains Mono',monospace;font-size:18px;font-weight:700;color:#FFF;letter-spacing:-.02em}
+.btn{border:none;border-radius:5px;padding:8px 14px;font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:var(--accent);color:#fff;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--accent-hover)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-outline{background:#fff;border:1.5px solid var(--accent);color:var(--accent)}
+.btn-outline:hover{background:var(--bg-sunken)}
+.btn-good{background:var(--run-fg)}
+.btn-good:hover{background:#036049}
+.btn-sm{padding:4px 9px;font-size:11.5px}
+.card{background:var(--bg-panel);border-radius:8px;box-shadow:var(--shadow-sm);border:1px solid var(--border);padding:12px 14px}
+.card h3{font-size:13px;font-weight:700;margin-bottom:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hint{font-size:12px;color:var(--text-muted)}
+.info{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 14px}
+.info .k{font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em}
+.info .v{font-weight:600}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.fld{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--text-muted)}
+.fld input,.fld textarea{border:1.5px solid var(--border-strong);border-radius:6px;padding:6px 8px;font-family:inherit;font-size:13px;background:#fff;color:var(--text);width:100%}
+.fld textarea{resize:vertical;min-height:54px}
+.fld.full{grid-column:1/-1}
+input:disabled,textarea:disabled{background:var(--bg-sunken);color:var(--text)}
+.tbl-wrap{overflow-x:auto}
+table.t{width:100%;border-collapse:collapse;font-size:12.5px}
+table.t th{background:var(--bg-sunken);color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em;text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.t td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+table.t td.n{color:var(--text-dim);width:28px}
+table.t tr.nhom td{background:var(--bg-sunken);font-weight:700;font-size:12px}
+table.t tr.ng td{background:var(--alarm-bg)}
+table.t td input{border:1px solid var(--border-strong);border-radius:5px;padding:4px 6px;font-family:inherit;font-size:12px;width:100%;min-width:120px;background:#fff}
+.kq{display:inline-flex;border:1.5px solid var(--border-strong);border-radius:6px;overflow:hidden}
+.kq button{border:none;background:#fff;padding:5px 12px;font-family:inherit;font-size:12px;font-weight:700;color:var(--text-muted);cursor:pointer}
+.kq button+button{border-left:1.5px solid var(--border-strong)}
+.kq button.on[data-v=OK]{background:var(--run-fg);color:#fff}
+.kq button.on[data-v=NG]{background:var(--alarm-fg);color:#fff}
+.kq button:disabled{cursor:default}
+.tally{font-size:12px;color:var(--text-muted)}
+.tally b{color:var(--text)}
+.photos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pgrid{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.thumb{position:relative;width:96px;height:96px;border-radius:6px;overflow:hidden;border:1px solid var(--border)}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb .rm{position:absolute;top:2px;right:2px;border:none;background:rgba(15,23,42,.7);color:#fff;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px}
+.pempty{font-size:12px;color:var(--text-dim);padding:8px 0}
+.pempty.need{color:var(--alarm-fg)}
+.bar-act{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;position:sticky;bottom:0;background:var(--bg-page);padding:8px 0}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:var(--bg-sunken);color:var(--text-muted);white-space:nowrap}
+.tag.ok{background:var(--run-bg);color:var(--run-fg)}
+.tag.dang{background:var(--warn-bg);color:var(--warn-fg)}
+.tag.ng{background:var(--alarm-bg);color:var(--alarm-fg)}
+.ipqc{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.info-btn{border:1px solid var(--border-strong);background:#fff;color:var(--text-muted);border-radius:50%;width:20px;height:20px;padding:0;font-size:12px;font-weight:700;line-height:1;display:inline-grid;place-items:center;cursor:pointer;flex:none;font-family:inherit}
+.info-btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.info-txt{flex-basis:100%;font-size:12px;color:var(--text-muted);background:var(--bg-sunken);border-radius:7px;padding:7px 9px;font-weight:400;line-height:1.5}
+.empty{padding:16px;text-align:center;color:var(--text-dim)}
+#ovXn{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:6100;padding:16px}
+#ovXn .dlg{background:#fff;border-radius:10px;box-shadow:var(--shadow-lg);width:min(440px,100%)}
+#ovXn .xn-nd{padding:16px;font-size:14px;line-height:1.5;white-space:pre-line}
+#ovXn .dlg-foot{padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end}
+#msg{position:fixed;left:50%;transform:translateX(-50%);bottom:60px;z-index:200;max-width:min(560px,92vw);padding:11px 16px;border-radius:8px;font-size:13px;font-weight:600;display:none;box-shadow:var(--shadow-lg);background:var(--run-bg);color:var(--run-fg);border:1px solid #A7F3D0}
+#msg.show{display:block}
+table.hm .sub{display:none;font-size:11.5px;color:var(--text-muted);margin-top:2px}
+@media (max-width:640px){
+  table.hm thead{display:none}
+  table.hm tr:not(.nhom){display:grid;grid-template-columns:22px 1fr auto;gap:4px 8px;padding:8px 0;border-bottom:1px solid var(--border);align-items:center}
+  table.hm tr:not(.nhom) td{border:none;padding:0 4px}
+  table.hm td.tc,table.hm td.pp{display:none}
+  table.hm .sub{display:block}
+  table.hm td.gc{grid-column:2/-1}
+  table.hm td.gc input{min-width:0}
+  table.hm tr.ng{background:var(--alarm-bg)}
+  table.hm tr.ng td{background:none}
+}
+@media (max-width:640px){.photos{grid-template-columns:1fr}.header-clock{display:none}.thumb{width:84px;height:84px}}
+</style>
+</head>
+<body>
+<div id="msg"></div>
+<div class="wrap">
+  <header>
+    <div class="brand"><div class="co">Toyotaki</div><div class="title">Check sheet bảo dưỡng</div></div>
+    <nav data-subtabs="to_thiet_bi"></nav>
+    <div class="header-clock"><div class="date" id="hdrClockDate"></div><div class="time" id="hdrClockTime"></div></div>
+  </header>
+
+  <section class="card">
+    <h3><span id="tieuDe">…</span><span id="ttTag"></span></h3>
+    <div class="info" id="info"></div>
+  </section>
+
+  <section class="card" id="secBatDau" hidden>
+    <div class="ipqc"><span class="hint" id="batDauTxt">Chưa bắt đầu bảo dưỡng</span><button type="button" class="btn" id="btnBatDau" hidden>Bắt đầu</button></div>
+  </section>
+
+  <div id="noiDung" hidden style="display:flex;flex-direction:column;gap:6px">
+    <section class="card">
+      <div class="form">
+        <label class="fld">Ngày thực hiện<input type="date" id="fNgay"></label>
+        <label class="fld">Người thực hiện<input id="fNguoi" list="dsNguoi" autocomplete="off"></label>
+        <label class="fld">Bắt đầu<input type="datetime-local" id="fBd"></label>
+        <label class="fld">Kết thúc<input type="datetime-local" id="fKt"></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Hạng mục <span class="tally" id="tally"></span><span style="flex:1"></span><button type="button" class="btn btn-sm btn-outline" id="btnAllOk">Tất cả OK</button></h3>
+      <div class="tbl-wrap"><table class="t hm"><thead><tr><th>#</th><th>Hạng mục</th><th>Tiêu chuẩn</th><th>Phương pháp</th><th>Kết quả</th><th>Ghi chú</th></tr></thead><tbody id="tbHm"></tbody></table></div>
+    </section>
+
+    <section class="card">
+      <div class="photos">
+        <div><h3>Ảnh trước <span class="hint" id="pc-truoc"></span><span style="flex:1"></span><button type="button" class="btn btn-sm btn-outline" data-pick="truoc">Chụp / chọn</button></h3><div class="pgrid" id="pg-truoc"></div></div>
+        <div><h3>Ảnh sau <span class="hint" id="pc-sau"></span><span style="flex:1"></span><button type="button" class="btn btn-sm btn-outline" data-pick="sau">Chụp / chọn</button></h3><div class="pgrid" id="pg-sau"></div></div>
+      </div>
+      <input type="file" id="fileAnh" accept="image/*" multiple hidden>
+    </section>
+
+    <section class="card">
+      <div class="form">
+        <label class="fld full">Kết luận / hướng xử lý<textarea id="fKetLuan" placeholder="Bắt buộc khi có hạng mục NG"></textarea></label>
+        <label class="fld full">Ghi chú<textarea id="fGhiChu"></textarea></label>
+      </div>
+    </section>
+
+    <section class="card" id="secIpqc" hidden>
+      <h3>IPQC sau bảo dưỡng <button class="info-btn" type="button" data-info="iIpqc" title="Giải thích">ⓘ</button></h3>
+      <div class="info-txt" id="iIpqc" hidden>Máy Đúc: hoàn thành check sheet sẽ gửi yêu cầu IPQC kiểm sản phẩm sau khi chạy lại. Máy chưa chạy thì bấm Gửi IPQC khi đã chạy lại. Máy Gia công: lấy lần kiểm IPQC đầu tiên của máy sau giờ kết thúc bảo dưỡng.</div>
+      <div class="ipqc" id="ipqcBox"></div>
+    </section>
+
+    <div class="bar-act">
+      <button type="button" class="btn btn-outline" id="btnMoLai" hidden>Mở lại</button>
+      <button type="button" class="btn btn-outline" id="btnLuu" hidden>Lưu</button>
+      <button type="button" class="btn btn-good" id="btnXong" hidden>Hoàn thành</button>
+    </div>
+  </div>
+</div>
+<datalist id="dsNguoi"></datalist>
+
+<div id="ovXn" hidden>
+  <div class="dlg" role="dialog" aria-modal="true">
+    <div class="xn-nd" id="xnNd"></div>
+    <div class="dlg-foot"><button type="button" class="btn btn-outline" id="xnHuy">Huỷ</button><button type="button" class="btn" id="xnOk">Đồng ý</button></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="shared/supabase-client.js?v=T413"></script>
+<script src="shared/navbar.js?v=T451"></script>
+<script>
+const idKh = Number(new URLSearchParams(location.search).get('kh'));
+const MAX_ANH = 8, BUCKET = 'thiet-bi';
+const NHOM = { duc: 'Đúc', dap: 'Dập', gia_cong: 'Gia công', khac: 'Line · khác', thiet_bi: 'Phụ trợ' };
+let kh = null, mm = null, cs = null, ghiDuoc = false, suaDuoc = false, hm = [], anh = { truoc: [], sau: [] }, dangTai = false, chonAnh = 'truoc';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let msgT = null;
+function bao(t){ const el = document.getElementById('msg'); el.textContent = t; el.classList.add('show'); clearTimeout(msgT); msgT = setTimeout(() => el.classList.remove('show'), 2500); }
+function loi(e){ const s = (e && e.message) || String(e); if (window.mesBaoLoi) mesBaoLoi(s); else console.error(s); }
+function hoiXacNhan(nd, o){
+  o = o || {};
+  return new Promise(res => {
+    const w = document.getElementById('ovXn'), ok = document.getElementById('xnOk'), huy = document.getElementById('xnHuy');
+    document.getElementById('xnNd').textContent = nd;
+    ok.textContent = o.nutOk || 'Đồng ý';
+    const xong = v => { w.hidden = true; ok.onclick = huy.onclick = w.onclick = document.onkeydown = null; res(v); };
+    ok.onclick = () => xong(true); huy.onclick = () => xong(false);
+    w.onclick = e => { if (e.target === w) xong(false); };
+    document.onkeydown = e => { if (e.key === 'Escape') xong(false); };
+    w.hidden = false; setTimeout(() => ok.focus(), 30);
+  });
+}
+function startClock(){
+  const tick = () => { const d = new Date();
+    document.getElementById('hdrClockDate').textContent = d.toLocaleDateString('vi-VN');
+    document.getElementById('hdrClockTime').textContent = d.toLocaleTimeString('vi-VN', { hour12: false }); };
+  tick(); setInterval(tick, 1000);
+}
+const pad = n => String(n).padStart(2, '0');
+function toLocal(ts){ if (!ts) return ''; const d = new Date(ts); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+const fromLocal = v => v ? new Date(v).toISOString() : '';
+const fmtTs = ts => ts ? new Date(ts).toLocaleString('vi-VN', { hour12: false, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+const fmtNgay = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '';
+const xong = () => cs && cs.trang_thai === 'xong';
+const sua = () => ghiDuoc && cs && !xong();
+
+// ── Tải ───────────────────────────────────────────────────────────────────────
+async function taiQuyen(){
+  const r = await MesAuth.getMyRow();
+  const bp = r && Array.isArray(r.bo_phan_phu_trach) ? r.bo_phan_phu_trach : [];
+  const qlbp = !!r && r.role === 'quan_ly_bo_phan' && bp.includes('Thiết bị');
+  suaDuoc = !!r && (r.role === 'admin' || r.role === 'to_truong_thiet_bi' || qlbp);
+  ghiDuoc = suaDuoc || (!!r && ['nhan_vien_thiet_bi', 'giam_doc_sx'].includes(r.role));
+}
+async function taiCs(){
+  const r = await sb.from('tb_checksheet').select('*').eq('id_kh', idKh).maybeSingle();
+  if (r.error) return loi(r.error);
+  cs = r.data;
+  if (cs) { hm = JSON.parse(JSON.stringify(cs.hang_muc || [])); anh = { truoc: (cs.anh_truoc || []).slice(), sau: (cs.anh_sau || []).slice() }; }
+}
+async function tai(){
+  if (!idKh) { document.getElementById('tieuDe').textContent = 'Thiếu mã kế hoạch'; return; }
+  const k = await sb.from('tb_kh').select('*').eq('id', idKh).maybeSingle();
+  if (k.error) return loi(k.error);
+  kh = k.data;
+  if (!kh) { document.getElementById('tieuDe').textContent = 'Không tìm thấy kế hoạch'; return; }
+  const [m, n] = await Promise.all([
+    sb.from('master_machines').select('ma_may,nhom_may,loai_may,hang_may,model,tb_vi_tri').eq('ma_may', kh.ma_may).maybeSingle(),
+    sb.from('master_employees').select('ten_nhan_vien').ilike('bo_phan', 'thiết bị').limit(200),
+    taiCs(),
+  ]);
+  mm = m.data || { ma_may: kh.ma_may };
+  document.getElementById('dsNguoi').innerHTML = (n.data || []).map(x => '<option value="' + esc(x.ten_nhan_vien) + '">').join('');
+}
+
+// ── Vẽ ────────────────────────────────────────────────────────────────────────
+function renderDau(){
+  document.getElementById('tieuDe').textContent = kh.ma_may + ' · Bảo dưỡng ' + kh.cap + ' tháng · T' + kh.thang + '/' + kh.nam;
+  document.getElementById('ttTag').innerHTML = !cs ? '<span class="tag">Chưa làm</span>' : xong() ? '<span class="tag ok">✓ Hoàn thành</span>' : '<span class="tag dang">Đang làm</span>';
+  const o = (k, v) => v ? '<div><div class="k">' + k + '</div><div class="v">' + esc(v) + '</div></div>' : '';
+  document.getElementById('info').innerHTML = o('Nhóm', NHOM[mm.nhom_may] || '') + o('Loại', mm.loai_may) + o('Hãng · Model', [mm.hang_may, mm.model].filter(Boolean).join(' · ')) +
+    o('Vị trí', mm.tb_vi_tri) + o('Ngày KH', fmtNgay(kh.ngay_kh)) + o('Phụ trách', kh.nguoi_phu_trach) +
+    (cs && xong() ? o('Hoàn thành', (cs.nguoi_hoan_thanh || '') + ' · ' + fmtTs(cs.thoi_diem_hoan_thanh)) : '');
+}
+function render(){
+  renderDau();
+  document.getElementById('secBatDau').hidden = !!cs;
+  document.getElementById('btnBatDau').hidden = !ghiDuoc;
+  document.getElementById('batDauTxt').textContent = ghiDuoc ? 'Chưa bắt đầu bảo dưỡng' : 'Chưa thực hiện';
+  document.getElementById('noiDung').hidden = !cs;
+  if (!cs) return;
+  const dis = !sua();
+  const set = (id, v) => { const e = document.getElementById(id); e.value = v ?? ''; e.disabled = dis; };
+  set('fNgay', cs.ngay_thuc_hien); set('fNguoi', cs.nguoi_thuc_hien || (sua() ? kh.nguoi_phu_trach : ''));
+  set('fBd', toLocal(cs.gio_bat_dau)); set('fKt', toLocal(cs.gio_ket_thuc));
+  set('fKetLuan', cs.ket_luan); set('fGhiChu', cs.ghi_chu);
+  renderHm(); renderAnh('truoc'); renderAnh('sau');
+  document.getElementById('btnAllOk').hidden = dis;
+  document.getElementById('btnLuu').hidden = document.getElementById('btnXong').hidden = dis;
+  document.getElementById('btnMoLai').hidden = !(xong() && suaDuoc);
+  document.getElementById('secIpqc').hidden = !xong();
+  if (xong()) renderIpqc();
+}
+function renderHm(){
+  const dis = sua() ? '' : ' disabled';
+  let nhom = null, h = '';
+  hm.forEach((x, i) => {
+    if (x.nhom !== nhom) { nhom = x.nhom; h += '<tr class="nhom"><td colspan="6">' + esc(nhom || '') + '</td></tr>'; }
+    h += '<tr data-i="' + i + '"' + (x.kq === 'NG' ? ' class="ng"' : '') + '><td class="n">' + (i + 1) + '</td><td>' + esc(x.noi_dung) +
+      (x.chu_ky ? ' <span class="hint">· ' + x.chu_ky + 'T</span>' : '') +
+      (x.tieu_chuan || x.phuong_phap ? '<div class="sub">' + esc([x.tieu_chuan, x.phuong_phap].filter(Boolean).join(' · ')) + '</div>' : '') +
+      '</td><td class="tc">' + esc(x.tieu_chuan || '') + '</td><td class="pp">' + esc(x.phuong_phap || '') + '</td>' +
+      '<td><span class="kq"><button type="button" data-v="OK"' + (x.kq === 'OK' ? ' class="on"' : '') + dis + '>OK</button><button type="button" data-v="NG"' + (x.kq === 'NG' ? ' class="on"' : '') + dis + '>NG</button></span></td>' +
+      '<td class="gc"><input data-gc placeholder="Ghi chú" value="' + esc(x.ghi_chu || '') + '"' + dis + '></td></tr>';
+  });
+  document.getElementById('tbHm').innerHTML = h || '<tr><td colspan="6" class="empty">Máy chưa có hạng mục bảo dưỡng cho cấp này — khai ở Quản lý thiết bị</td></tr>';
+  const ok = hm.filter(x => x.kq === 'OK').length, ng = hm.filter(x => x.kq === 'NG').length;
+  document.getElementById('tally').innerHTML = 'OK <b>' + ok + '</b> · NG <b style="color:var(--alarm-fg)">' + ng + '</b> · chưa <b>' + (hm.length - ok - ng) + '</b>';
+}
+function renderAnh(loai){
+  const ds = anh[loai];
+  document.getElementById('pg-' + loai).innerHTML = ds.length
+    ? ds.map((u, i) => '<div class="thumb"><a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" loading="lazy" alt=""></a>' +
+        (sua() ? '<button type="button" class="rm" data-rm="' + loai + '" data-i="' + i + '" title="Xoá ảnh">✕</button>' : '') + '</div>').join('')
+    : '<div class="pempty' + (loai === 'sau' && sua() ? ' need' : '') + '">Chưa có ảnh' + (loai === 'sau' && sua() ? ' — cần ít nhất 1 ảnh' : '') + '</div>';
+  document.getElementById('pc-' + loai).textContent = ds.length + '/' + MAX_ANH;
+  const b = document.querySelector('[data-pick="' + loai + '"]');
+  b.hidden = !sua(); b.disabled = dangTai || ds.length >= MAX_ANH;
+}
+async function renderIpqc(){
+  const box = document.getElementById('ipqcBox');
+  box.innerHTML = '<span class="hint">Đang tải…</span>';
+  const { data: r, error } = await sb.rpc('tb_cs_ipqc', { p_id: cs.id });
+  if (error) { box.innerHTML = ''; return loi(error); }
+  if (!r || r.loai === 'khong') { box.innerHTML = '<span class="tag">Không cần IPQC</span>'; return; }
+  const kq = r.ket_qua ? '<span class="tag ' + (/^OK/i.test(r.ket_qua) ? 'ok' : 'ng') + '">' + esc(r.ket_qua) + '</span>' : '';
+  const ten = { chua_gui: 'Chưa gửi IPQC', cho_kiem: 'Chờ IPQC kiểm', dang_kiem: 'IPQC đang kiểm', da_kiem: 'IPQC đã kiểm', het_hieu_luc: 'Lần kiểm đã huỷ' }[r.trang_thai] || r.trang_thai;
+  let h = '<span class="tag' + (r.trang_thai === 'da_kiem' ? '' : ' dang') + '">' + ten + '</span>' + kq;
+  if (r.ma_sp) h += '<span class="hint">' + esc(r.ma_sp) + '</span>';
+  if (r.thoi_diem) h += '<span class="hint">' + fmtTs(r.thoi_diem) + (r.nguoi_kiem ? ' · ' + esc(r.nguoi_kiem) : '') + '</span>';
+  if (r.loai === 'duc' && (r.trang_thai === 'chua_gui' || r.trang_thai === 'het_hieu_luc') && ghiDuoc)
+    h += '<button type="button" class="btn btn-sm" id="btnGuiIpqc">Gửi IPQC</button>';
+  box.innerHTML = h;
+}
+
+// ── Lưu ───────────────────────────────────────────────────────────────────────
+function thuThap(){
+  const v = id => document.getElementById(id).value;
+  return { ngay_thuc_hien: v('fNgay'), nguoi_thuc_hien: v('fNguoi').trim(), gio_bat_dau: fromLocal(v('fBd')), gio_ket_thuc: fromLocal(v('fKt')),
+    hang_muc: hm, ket_luan: v('fKetLuan').trim(), ghi_chu: v('fGhiChu').trim(), anh_truoc: anh.truoc, anh_sau: anh.sau };
+}
+async function luu(hoanThanh, imLang){
+  if (hoanThanh) {
+    const d = thuThap();
+    const thieu = hm.filter(x => x.kq !== 'OK' && x.kq !== 'NG').length;
+    const loiKt = !d.nguoi_thuc_hien ? 'Chưa nhập người thực hiện' : !d.gio_bat_dau || !d.gio_ket_thuc ? 'Chưa nhập giờ bắt đầu / kết thúc'
+      : d.gio_ket_thuc <= d.gio_bat_dau ? 'Giờ kết thúc phải sau giờ bắt đầu' : thieu ? 'Còn ' + thieu + ' hạng mục chưa ghi kết quả'
+      : hm.some(x => x.kq === 'NG') && !d.ket_luan ? 'Có hạng mục NG — ghi kết luận / hướng xử lý' : !anh.sau.length ? 'Cần ít nhất 1 ảnh sau bảo dưỡng' : '';
+    if (loiKt) return loi(loiKt);
+    if (!await hoiXacNhan('Hoàn thành check sheet ' + kh.ma_may + '?' + (mm.nhom_may === 'duc' ? '\nHệ thống sẽ gửi yêu cầu IPQC khi máy đã chạy lại.' : ''), { nutOk: 'Hoàn thành' })) return;
+  }
+  const bs = ['btnLuu', 'btnXong'].map(id => document.getElementById(id)); bs.forEach(b => { b.disabled = true; });
+  const { data, error } = await sb.rpc('tb_cs_luu', { p_id_kh: idKh, p_data: thuThap(), p_hoan_thanh: !!hoanThanh });
+  bs.forEach(b => { b.disabled = false; });
+  if (error) return loi(error);
+  if (hoanThanh) {
+    const ip = data && data.ipqc;
+    bao(ip && ip.ok ? '✓ Hoàn thành · đã gửi IPQC' : ip && ip.ly_do === 'may_chua_chay' ? '✓ Hoàn thành · máy chưa chạy, bấm Gửi IPQC khi chạy lại'
+      : ip && ip.ly_do === 'loi' ? '✓ Hoàn thành · chưa gửi được IPQC: ' + ip.loi : '✓ Hoàn thành');
+    await taiCs(); render();
+  } else if (!imLang) bao('✓ Đã lưu');
+}
+async function batDau(){
+  const b = document.getElementById('btnBatDau'); b.disabled = true;
+  const { error } = await sb.rpc('tb_cs_luu', { p_id_kh: idKh, p_data: null, p_hoan_thanh: false });
+  b.disabled = false;
+  if (error) return loi(error);
+  await taiCs();
+  render();
+  if (sua() && !document.getElementById('fBd').value) document.getElementById('fBd').value = toLocal(new Date().toISOString());
+}
+async function moLai(){
+  if (!await hoiXacNhan('Mở lại check sheet để sửa?', { nutOk: 'Mở lại' })) return;
+  const { error } = await sb.rpc('tb_cs_mo_lai', { p_id: cs.id });
+  if (error) return loi(error);
+  await taiCs(); render(); bao('✓ Đã mở lại');
+}
+async function guiIpqc(){
+  const { data, error } = await sb.rpc('tb_cs_gui_ipqc', { p_id: cs.id });
+  if (error) return loi(error);
+  if (data && data.ok) { bao('✓ Đã gửi IPQC'); await taiCs(); }
+  else if (data && data.ly_do === 'may_chua_chay') loi('Máy ' + kh.ma_may + ' chưa chạy (chưa có mã đang sản xuất trong ca) — bấm lại khi máy đã chạy');
+  renderIpqc();
+}
+
+// ── Ảnh ───────────────────────────────────────────────────────────────────────
+function nenAnh(file){
+  return new Promise((resolve, reject) => {
+    const rd = new FileReader();
+    rd.onerror = reject;
+    rd.onload = ev => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const sc = Math.min(1, 1280 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(b => b ? resolve(b) : reject(new Error('Không đọc được ảnh')), 'image/jpeg', 0.82);
+      };
+      img.src = ev.target.result;
+    };
+    rd.readAsDataURL(file);
+  });
+}
+async function chonFile(e){
+  const files = Array.from(e.target.files || []); e.target.value = '';
+  if (!files.length) return;
+  const loai = chonAnh, con = MAX_ANH - anh[loai].length;
+  if (con <= 0) return loi('Đã đủ ' + MAX_ANH + ' ảnh');
+  dangTai = true; renderAnh(loai);
+  const thuMuc = String(kh.ma_may).replace(/[^a-zA-Z0-9_-]/g, '_') + '/' + idKh;
+  let them = 0;
+  for (const f of files.slice(0, con)) {
+    try {
+      const blob = await nenAnh(f);
+      const path = thuMuc + '/' + loai + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6) + '.jpg';
+      const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+      if (error) throw error;
+      anh[loai].push(sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl);
+      them++; renderAnh(loai);
+    } catch (err) { loi('Lỗi tải ảnh ' + (f.name || '') + ': ' + (err.message || err)); }
+  }
+  dangTai = false; renderAnh(loai);
+  if (them) await luu(false, true);
+}
+
+// ── Gắn sự kiện ───────────────────────────────────────────────────────────────
+function bindAll(){
+  document.getElementById('btnBatDau').addEventListener('click', batDau);
+  document.getElementById('btnLuu').addEventListener('click', () => luu(false));
+  document.getElementById('btnXong').addEventListener('click', () => luu(true));
+  document.getElementById('btnMoLai').addEventListener('click', moLai);
+  document.getElementById('btnAllOk').addEventListener('click', () => { hm.forEach(x => { if (!x.kq) x.kq = 'OK'; }); renderHm(); });
+  document.getElementById('tbHm').addEventListener('click', e => {
+    const b = e.target.closest('.kq button'); if (!b || b.disabled) return;
+    const x = hm[Number(b.closest('tr').dataset.i)];
+    x.kq = x.kq === b.dataset.v ? '' : b.dataset.v; renderHm();
+  });
+  document.getElementById('tbHm').addEventListener('input', e => {
+    if (e.target.dataset.gc === undefined) return;
+    hm[Number(e.target.closest('tr').dataset.i)].ghi_chu = e.target.value;
+  });
+  document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => { chonAnh = b.dataset.pick; document.getElementById('fileAnh').click(); }));
+  document.getElementById('fileAnh').addEventListener('change', chonFile);
+  document.addEventListener('click', async e => {
+    const rm = e.target.closest('[data-rm]');
+    if (rm) {
+      if (!await hoiXacNhan('Xoá ảnh này khỏi check sheet?', { nutOk: 'Xoá' })) return;
+      anh[rm.dataset.rm].splice(Number(rm.dataset.i), 1); renderAnh(rm.dataset.rm); return luu(false, true);
+    }
+    if (e.target.id === 'btnGuiIpqc') return guiIpqc();
+    const b = e.target.closest('[data-info]'); if (!b) return;
+    e.preventDefault();
+    const x = document.getElementById(b.dataset.info); if (!x) return;
+    x.hidden = !x.hidden; b.classList.toggle('on', !x.hidden);
+  });
+}
+
+async function init(){
+  startClock();
+  bindAll();
+  const ss = await MesAuth.getSession();
+  if (!ss) return;
+  await Promise.all([taiQuyen(), tai()]);
+  if (kh) render();
+}
+init();
+</script>
+</body>
+</html>
