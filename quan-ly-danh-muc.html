@@ -866,7 +866,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script src="shared/supabase-client.js?v=T413"></script>
-<script src="shared/navbar.js?v=T413"></script>
+<script src="shared/navbar.js?v=T457"></script>
 <script src="shared/goi-y-ma.js?v=T258"></script>
 <script src="shared/khuon-ds.js?v=T391"></script>
 <script src="shared/nang-luc.js?v=T433"></script>
@@ -1994,10 +1994,29 @@ function nsToList_(bp){
   for (const ds of Object.values(NS_TO_THEO_BP)) if (ds.includes(bp)) return ds;
   return [].concat(...Object.values(NS_TO_THEO_BP));
 }
+// T457: quản lý bộ phận — nsQlTo = tập tổ phụ trách (chữ thường), null = admin (không giới hạn).
+// Giống hàm DB ns_quan_ly_duoc: có tổ → tổ thuộc tập; chưa có tổ → mọi tổ của bộ phận thuộc tập.
+let nsQlTo = null, nsQlBp = '';
+function nsBpCongDoan_(p){
+  p = String(p || '').replace(/–/g, '-');
+  if (p === 'QC') return ['QC', 'IQC', 'IPQC', 'OQC'];
+  return NS_TO_THEO_BP[p] || [p];
+}
+function nsQuanLyDuoc_(r){
+  if (!nsQlTo) return true;
+  const to = String(r.to_sx || '').trim(), bp = String(r.bo_phan || '').trim();
+  if (to) return nsQlTo.has(to.toLowerCase());
+  if (bp) return nsBpCongDoan_(bp).every(x => nsQlTo.has(x.toLowerCase()));
+  return false;
+}
 function renderNsTo(giuGiaTri){
   const sel = document.getElementById('ns-to');
   const cur = giuGiaTri !== undefined ? giuGiaTri : sel.value;
-  const ds = nsToList_(document.getElementById('ns-bophan').value.trim()).slice();
+  let ds = nsToList_(document.getElementById('ns-bophan').value.trim()).slice();
+  if (nsQlTo){
+    ds = ds.filter(t => nsQlTo.has(t.toLowerCase()));
+    if (!ds.length) ds = [].concat(...Object.values(NS_TO_THEO_BP)).filter(t => nsQlTo.has(t.toLowerCase()));
+  }
   if (cur && !ds.includes(cur)) ds.push(cur);
   sel.innerHTML = '<option value="">—</option>' +
     ds.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(NS_TO_NHAN[t] || t)}</option>`).join('');
@@ -2013,6 +2032,7 @@ function nsResetForm(){
   document.getElementById('ns-form').reset();
   document.getElementById('ns-ten').disabled = false;
   setNsLineMay([]);
+  if (nsQlBp) document.getElementById('ns-bophan').value = nsQlBp;
   renderNsTo('');
   document.getElementById('ns-form-title').textContent = 'Thêm nhân sự';
   document.getElementById('ns-submit').textContent = 'Thêm nhân sự';
@@ -2038,6 +2058,7 @@ document.getElementById('ns-form').addEventListener('submit', async (e) => {
   const lineMayArr = getNsLineMay();
   const line_may = lineMayArr.length ? lineMayArr : null;
   if (!ten_nhan_vien) return;
+  if (!nsQuanLyDuoc_({ bo_phan, to_sx })) return showMsg('ns-msg', 'error', 'Chỉ được lưu nhân sự thuộc bộ phận mình — chọn Tổ.');
   let error;
   if (nsEditing){
     ({ error } = await sb.from('master_employees').update({ chuc_danh, bo_phan, to_sx, line_may }).eq('ten_nhan_vien', nsEditing));
@@ -2052,7 +2073,11 @@ document.getElementById('ns-form').addEventListener('submit', async (e) => {
 initCatalog({
   id: 'ns',
   emptyText: 'Chưa có nhân sự nào.',
-  fetch: () => sb.from('master_employees').select('ten_nhan_vien, chuc_danh, bo_phan, to_sx, line_may'),
+  fetch: async () => {
+    const res = await sb.from('master_employees').select('ten_nhan_vien, chuc_danh, bo_phan, to_sx, line_may');
+    if (nsQlTo && res.data) return { data: res.data.filter(nsQuanLyDuoc_), error: res.error };   // T457: chỉ bộ phận mình
+    return res;
+  },
   pk: r => r.ten_nhan_vien,
   resetForm: nsResetForm,
   fillForm: nsFillForm,
@@ -2414,7 +2439,7 @@ document.getElementById('qt-file').addEventListener('change', async (e) => {
 async function main(){
   const session = await MesAuth.requireAuth();
   const gate = document.getElementById('gate');
-  const { data: myRole, error } = await sb.from('user_roles').select('role').eq('user_id', session.user.id).maybeSingle();
+  const { data: myRole, error } = await sb.from('user_roles').select('role, bo_phan_phu_trach').eq('user_id', session.user.id).maybeSingle();
   if (error){
     gate.innerHTML = '<div class="msg error" style="display:block">Không kiểm tra được quyền: ' + error.message + '</div>';
     return;
@@ -2422,20 +2447,36 @@ async function main(){
   laAdmin = !!myRole && myRole.role === 'admin';
   if (!laAdmin){
     // T318: người phụ trách bộ phận Kỹ thuật vào được 2 tab điều kiện đúc (+ Quy tắc đặt tên).
+    // T457: quản lý bộ phận vào tab Nhân sự — chỉ thấy/sửa nhân sự bộ phận mình (RLS ns_quan_ly_duoc).
+    const laQL = !!myRole && myRole.role === 'quan_ly_bo_phan' && (myRole.bo_phan_phu_trach || []).length > 0;
     const { data: kt } = await sb.rpc('duc_dk_la_ky_thuat');
-    if (!kt){
-      gate.innerHTML = '<div class="msg error" style="display:block">Bạn không có quyền admin để vào trang này.</div>';
+    if (!kt && !laQL){
+      gate.innerHTML = '<div class="msg error" style="display:block">Bạn không có quyền vào trang này.</div>';
       return;
     }
-    const cho = ['dkts', 'dungcu', 'quytac'];
+    const cho = [];
+    if (laQL){
+      cho.push('ns');
+      nsQlTo = new Set([].concat(...myRole.bo_phan_phu_trach.map(nsBpCongDoan_)).map(x => x.toLowerCase()));
+      const bp0 = myRole.bo_phan_phu_trach;   // gợi ý ô Bộ phận khi thêm mới
+      nsQlBp = bp0.length === 1 ? bp0[0] : (Object.keys(NS_TO_THEO_BP).find(k => NS_TO_THEO_BP[k].includes(bp0[0])) || bp0[0]);
+    }
+    if (kt) cho.push('dkts', 'dungcu', 'quytac');
     document.querySelectorAll('.tab-btn').forEach(b => { if (!cho.includes(b.dataset.tab)) b.remove(); });
     const t = new URLSearchParams(location.search).get('tab');
-    tabTruoc = 'dungcu';
-    document.querySelector('.tab-btn[data-tab="' + (cho.includes(t) ? t : 'dkts') + '"]').click();
+    tabTruoc = kt ? 'dungcu' : 'ns';
+    document.querySelector('.tab-btn[data-tab="' + (cho.includes(t) ? t : cho[0]) + '"]').click();
     document.getElementById('adminArea').style.display = 'block';
     document.getElementById('adminTabs').style.display = 'flex';
-    catalogs.dkts.reload();
-    catalogs.dungcu.reload();
+    if (laQL){
+      renderNsTo('');
+      loadNsLineMayOptions();
+      catalogs.ns.reload();
+    }
+    if (kt){
+      catalogs.dkts.reload();
+      catalogs.dungcu.reload();
+    }
     return;
   }
   document.getElementById('adminArea').style.display = 'block';
