@@ -104,11 +104,12 @@ tr:hover td{background:var(--bg-sunken)}
 .g-o{border-bottom:1px solid var(--border);cursor:pointer}
 .g-o.g-d0{border-left:1px solid var(--border-strong)}
 .g-o:hover{background:var(--bg-sunken)}
-.g-bar{z-index:1;pointer-events:none;margin:3px 2px;border-radius:6px;color:#fff;display:grid;overflow:hidden;min-width:0;line-height:1.2}
-.g-n{display:flex;flex-direction:column;justify-content:center;padding:0 5px;min-width:0;overflow:hidden}
-.g-n+.g-n{border-left:1px solid rgba(255,255,255,.35)}
-.g-n b{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.g-n span{font-size:11px;font-family:'JetBrains Mono',monospace;white-space:nowrap;overflow:hidden}
+.g-bar{z-index:1;pointer-events:none;margin:3px 2px;display:grid;min-width:0;line-height:1.2}
+.g-n{display:flex;align-items:stretch;min-width:0;position:relative}
+.g-c{min-width:0}
+.g-v{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-family:'JetBrains Mono',monospace;white-space:nowrap}
+.g-v.dam{color:var(--text);font-weight:700;justify-content:flex-start;padding-left:3px}
+.g-n+.g-n .g-c{border-left:1px solid rgba(255,255,255,.35)}
 .g-o{border-bottom:1px dashed var(--border)}
 .g-o.g-mend,.g-cell.g-mend,.g-mac.g-mend{border-bottom:1px solid var(--border-strong)}
 .g-sel{z-index:2;pointer-events:none;margin:1px 0;border:2.5px solid var(--text);border-radius:7px;background:rgba(15,95,165,.10)}
@@ -869,13 +870,19 @@ function tinhPaTuan(may){
 }
 // SL chuẩn 1 ca của mã: năng lực theo chu kỳ; mã chưa có chu kỳ dùng SL lớn nhất của thanh
 function refCa(ma, pa, s, rate){ return nangLuc(ma, pa, (s & 1) + 1) || rate; }
-function rongCalc(span, f){ return 'calc(' + ((span - 1 + Math.max(0.2, Math.min(1, f))) / span * 100).toFixed(2) + '% - 4px)'; }
-function rongThanh(span, f){ return 'justify-self:start;width:' + rongCalc(span, f); }
 // Ô con trong thanh khớp từng ca (ô cuối rộng f) → mỗi ca 1 số SL
-function kieuONho(span, f){ const g = Math.max(0.2, Math.min(1, f)); return 'grid-template-columns:' + (span > 1 ? 'repeat(' + (span - 1) + ',1fr) ' : '') + g.toFixed(2) + 'fr'; }
-function oNhoThanh(ma, sls){
-  return sls.map((v, i) => '<div class="g-n">' + '<span>' + fmtNum(v) + '</span></div>').join('');
+// T455c: mỗi ca 1 khối màu, dài = SL / năng lực ca (đủ ca = đầy ô) → 2 ca cùng SL dài bằng nhau
+function tyLeCa(ma, pa, s, sls){
+  const rate = Math.max(...sls);
+  return sls.map((v, i) => Math.max(0.15, Math.min(1, v / (refCa(ma, pa, s + i, rate) || 1))));
 }
+function oNhoThanh(mau, sls, fs){
+  return sls.map((v, i) => {
+    const r = (i === 0 || fs[i - 1] < 1 ? '6px' : '0') + ' ' + (i === sls.length - 1 || fs[i] < 1 ? '6px 6px' : '0 0') + ' ' + (i === 0 || fs[i - 1] < 1 ? '6px' : '0');
+    return '<div class="g-n"><div class="g-c" style="width:' + (fs[i] * 100).toFixed(1) + '%;background:' + mau + ';border-radius:' + r + '"></div><span class="g-v' + (fs[i] < 0.5 ? ' dam" style="left:' : '" style="right:') + (fs[i] < 0.5 ? fs[i] * 100 : 100 - fs[i] * 100).toFixed(1) + '%">' + fmtNum(v) + '</span></div>';
+  }).join('');
+}
+function viTriKn(span, f){ return 'calc(' + ((1 - f) / span * 100).toFixed(2) + '%)'; }
 function moTaO(may, lo, hi){
   const p = [];
   for (let s = lo; s <= hi; s++) { const l = oCua(may, s); if (l.length) p.push(tenO(s) + ': ' + l.map(r => r.ma_sp + ' ' + fmtNum(r.so_luong)).join(' + ')); }
@@ -939,15 +946,10 @@ function renderCa(){
           const tip = m + ' · ' + ma + (productMap[ma] ? ' — ' + productMap[ma] : '') + (kh ? ' · khuôn ' + kh : '') + '\n'
             + perCa.join('\n') + '\nTổng: ' + fmtNum(tong);
           const mo = locMa && locMa !== ma ? ' g-mo' : '';
-          let fL = 1;
-          if (keoDuoc) {
-            // ô cuối vẽ 1 phần = SL / năng lực ca → độ dài thanh ≈ thời gian chạy
-            const rate = Math.max(...sls);
-            fL = Math.min(1, sls[span - 1] / (refCa(ma, pa, e, rate) || 1));
-          }
+          const fs = tyLeCa(ma, pa, s, sls), fL = fs[span - 1];
           h += '<div class="g-bar' + mo + '"' + (keoDuoc ? ' data-may="' + escapeHtml(m) + '" data-s="' + s + '" data-e="' + e + '"' : '')
-            + ' style="grid-row:' + rw + ';grid-column:' + (s + 3) + '/span ' + span + ';' + rongThanh(span, fL) + ';' + kieuONho(span, fL) + ';background:' + mauCua(ma) + '" title="' + escapeHtml(tip) + '">'
-            + oNhoThanh(ma, sls) + (keoDuoc ? '<i class="g-kn" title="Kéo để chạy thêm / bớt"></i>' : '') + '</div>';
+            + ' style="grid-row:' + rw + ';grid-column:' + (s + 3) + '/span ' + span + ';grid-template-columns:repeat(' + span + ',1fr)" title="' + escapeHtml(tip) + '">'
+            + oNhoThanh(mauCua(ma), sls, fs) + (keoDuoc ? '<i class="g-kn" style="right:' + viTriKn(span, fL) + '" title="Kéo để chạy thêm / bớt"></i>' : '') + '</div>';
           s = e + 1;
         }
       }
@@ -1075,12 +1077,14 @@ function keoDaiToi(x, y){
   ko.P = P;
   const t = tinhKeoDai(ko, P), span = t.end - ko.s + 1;
   ko.bar.style.gridColumn = (ko.s + 3) + '/span ' + span;
-  ko.bar.style.width = rongCalc(span, t.f);
-  ko.bar.style.gridTemplateColumns = kieuONho(span, t.f).split(':')[1];
+  ko.bar.style.gridTemplateColumns = 'repeat(' + span + ',1fr)';
   const kn = ko.bar.querySelector('.g-kn');
   ko.bar.querySelectorAll('.g-n').forEach(x => x.remove());
   const sls = []; for (let k = ko.s; k <= t.end; k++) sls.push(t.o[k][0].so_luong);
-  kn.insertAdjacentHTML('beforebegin', oNhoThanh(ko.ma, sls));
+  const fs = tyLeCa(ko.ma, ko.pa, ko.s, sls);
+  fs[span - 1] = Math.max(0.05, Math.min(1, t.f));
+  kn.style.right = viTriKn(span, fs[span - 1]);
+  kn.insertAdjacentHTML('beforebegin', oNhoThanh(mauCua(ko.ma), sls, fs));
   ko.tip.textContent = tenO(t.end) + ' ' + Math.round(t.f * 100) + '% = ' + fmtNum(t.slCuoi) + ' · Tổng ' + fmtNum(t.tong);
   ko.tip.style.left = Math.min(window.innerWidth - 230, x + 12) + 'px';
   ko.tip.style.top = (y - 34) + 'px';
