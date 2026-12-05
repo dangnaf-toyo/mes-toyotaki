@@ -82,6 +82,10 @@ table.t td input{border:1px solid var(--border-strong);border-radius:5px;padding
 .info-btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .info-txt{flex-basis:100%;font-size:12px;color:var(--text-muted);background:var(--bg-sunken);border-radius:7px;padding:7px 9px;font-weight:400;line-height:1.5}
 .empty{padding:16px;text-align:center;color:var(--text-dim)}
+table.lk td.r{text-align:right;font-family:'JetBrains Mono',monospace;white-space:nowrap}
+.lk-form{display:grid;grid-template-columns:2fr 90px 1.5fr auto;gap:8px;align-items:end;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)}
+.lk-form .fld input{min-width:0}
+@media (max-width:640px){.lk-form{grid-template-columns:1fr 80px}.lk-form .fld.md{grid-column:1/-1}.lk-form .btn{grid-column:1/-1;justify-content:center}}
 #ovXn{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:6100;padding:16px}
 #ovXn .dlg{background:#fff;border-radius:10px;box-shadow:var(--shadow-lg);width:min(440px,100%)}
 #ovXn .xn-nd{padding:16px;font-size:14px;line-height:1.5;white-space:pre-line}
@@ -151,6 +155,18 @@ table.hm .sub{display:none;font-size:11.5px;color:var(--text-muted);margin-top:2
       </div>
     </section>
 
+    <section class="card" id="secLk">
+      <h3>Linh kiện thay <span class="hint" id="lkDem"></span><button class="info-btn" type="button" data-info="iLk" title="Giải thích">ⓘ</button></h3>
+      <div class="info-txt" id="iLk" hidden>Xuất linh kiện từ kho thiết bị để thay cho máy này — trừ tồn ngay, gắn với lần bảo dưỡng. Xuất nhầm thì bấm Huỷ (cộng lại tồn). Sau khi hoàn thành check sheet không xuất / huỷ được nữa.</div>
+      <div class="tbl-wrap"><table class="t lk"><tbody id="tbLk"></tbody></table></div>
+      <div class="lk-form" id="lkForm" hidden>
+        <label class="fld">Linh kiện<input id="lkChon" list="dsLk" placeholder="Gõ mã hoặc tên" autocomplete="off"></label>
+        <label class="fld">Số lượng<input id="lkSl" type="number" min="0" step="any"></label>
+        <label class="fld md">Lý do<input id="lkMd" placeholder="Bảo dưỡng định kỳ"></label>
+        <button type="button" class="btn btn-sm" id="btnXuatLk">Xuất thay</button>
+      </div>
+    </section>
+
     <section class="card" id="secIpqc" hidden>
       <h3>IPQC sau bảo dưỡng <button class="info-btn" type="button" data-info="iIpqc" title="Giải thích">ⓘ</button></h3>
       <div class="info-txt" id="iIpqc" hidden>Máy Đúc: hoàn thành check sheet sẽ gửi yêu cầu IPQC kiểm sản phẩm sau khi chạy lại. Máy chưa chạy thì bấm Gửi IPQC khi đã chạy lại. Máy Gia công: lấy lần kiểm IPQC đầu tiên của máy sau giờ kết thúc bảo dưỡng.</div>
@@ -165,6 +181,7 @@ table.hm .sub{display:none;font-size:11.5px;color:var(--text-muted);margin-top:2
   </div>
 </div>
 <datalist id="dsNguoi"></datalist>
+<datalist id="dsLk"></datalist>
 
 <div id="ovXn" hidden>
   <div class="dlg" role="dialog" aria-modal="true">
@@ -175,9 +192,11 @@ table.hm .sub{display:none;font-size:11.5px;color:var(--text-muted);margin-top:2
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script src="shared/supabase-client.js?v=T413"></script>
-<script src="shared/navbar.js?v=T451"></script>
+<script src="shared/navbar.js?v=T452"></script>
 <script>
-const idKh = Number(new URLSearchParams(location.search).get('kh'));
+const QS = new URLSearchParams(location.search);
+let idKh = Number(QS.get('kh'));
+let dsLk = [], lkGd = [];
 const MAX_ANH = 8, BUCKET = 'thiet-bi';
 const NHOM = { duc: 'Đúc', dap: 'Dập', gia_cong: 'Gia công', khac: 'Line · khác', thiet_bi: 'Phụ trợ' };
 let kh = null, mm = null, cs = null, ghiDuoc = false, suaDuoc = false, hm = [], anh = { truoc: [], sau: [] }, dangTai = false, chonAnh = 'truoc';
@@ -228,6 +247,11 @@ async function taiCs(){
   if (cs) { hm = JSON.parse(JSON.stringify(cs.hang_muc || [])); anh = { truoc: (cs.anh_truoc || []).slice(), sau: (cs.anh_sau || []).slice() }; }
 }
 async function tai(){
+  if (!idKh && QS.get('cs')) {   // T452: mở từ lịch sử kho linh kiện
+    const c = await sb.from('tb_checksheet').select('id_kh').eq('id', Number(QS.get('cs'))).maybeSingle();
+    idKh = c.data ? Number(c.data.id_kh) : 0;
+    if (idKh) history.replaceState(null, '', '?kh=' + idKh);
+  }
   if (!idKh) { document.getElementById('tieuDe').textContent = 'Thiếu mã kế hoạch'; return; }
   const k = await sb.from('tb_kh').select('*').eq('id', idKh).maybeSingle();
   if (k.error) return loi(k.error);
@@ -268,6 +292,7 @@ function render(){
   document.getElementById('btnLuu').hidden = document.getElementById('btnXong').hidden = dis;
   document.getElementById('btnMoLai').hidden = !(xong() && suaDuoc);
   document.getElementById('secIpqc').hidden = !xong();
+  taiLk();
   if (xong()) renderIpqc();
 }
 function renderHm(){
@@ -406,6 +431,7 @@ async function chonFile(e){
 
 // ── Gắn sự kiện ───────────────────────────────────────────────────────────────
 function bindAll(){
+  document.getElementById('btnXuatLk').addEventListener('click', xuatLk);
   document.getElementById('btnBatDau').addEventListener('click', batDau);
   document.getElementById('btnLuu').addEventListener('click', () => luu(false));
   document.getElementById('btnXong').addEventListener('click', () => luu(true));
@@ -429,11 +455,59 @@ function bindAll(){
       anh[rm.dataset.rm].splice(Number(rm.dataset.i), 1); renderAnh(rm.dataset.rm); return luu(false, true);
     }
     if (e.target.id === 'btnGuiIpqc') return guiIpqc();
+    const hx = e.target.closest('[data-huylk]'); if (hx) return huyLk(Number(hx.dataset.huylk));
     const b = e.target.closest('[data-info]'); if (!b) return;
     e.preventDefault();
     const x = document.getElementById(b.dataset.info); if (!x) return;
     x.hidden = !x.hidden; b.classList.toggle('on', !x.hidden);
   });
+}
+
+// ── Linh kiện thay (T452) ─────────────────────────────────────────────────────
+async function taiLk(){
+  if (!cs) return;
+  const [a, b] = await Promise.all([
+    sb.from('tb_lk_gd').select('id,loai,ma_lk,ten_lk,so_luong,muc_dich,nguoi,thoi_diem,da_huy').eq('id_checksheet', cs.id).eq('loai', 'xuat_thay').order('thoi_diem'),
+    sua() ? sb.from('tb_lk').select('id,ma_lk,ten_lk,quy_cach,don_vi,ton,dung_cho').eq('dang_dung', true).order('ma_lk').range(0, 4999) : Promise.resolve({ data: dsLk }),
+  ]);
+  if (a.error) return loi(a.error);
+  lkGd = a.data || []; dsLk = b.data || [];
+  const may = String(kh.ma_may || '').toLowerCase(), loai = String(mm.loai_may || '').toLowerCase();
+  const hop = x => { const d = String(x.dung_cho || '').toLowerCase(); return d && ((may && d.includes(may)) || (loai && d.includes(loai))); };
+  document.getElementById('dsLk').innerHTML = dsLk.slice().sort((x, y) => hop(y) - hop(x)).map(x =>
+    '<option value="' + esc(x.ma_lk) + '">' + esc(x.ten_lk + (x.quy_cach ? ' ' + x.quy_cach : '') + ' · tồn ' + Number(x.ton).toLocaleString('vi-VN') + ' ' + x.don_vi + (hop(x) ? ' · máy này' : '')) + '</option>').join('');
+  renderLk();
+}
+function renderLk(){
+  const con = lkGd.filter(x => !x.da_huy);
+  document.getElementById('lkDem').textContent = con.length ? con.length + ' phiếu' : '';
+  document.getElementById('tbLk').innerHTML = con.map(x => '<tr><td><b>' + esc(x.ma_lk) + '</b> ' + esc(x.ten_lk || '') + '</td><td class="r">' + Number(x.so_luong).toLocaleString('vi-VN') +
+    '</td><td>' + esc(x.muc_dich || '') + '</td><td class="hint">' + esc(x.nguoi || '') + '</td><td style="text-align:right">' +
+    (sua() ? '<button type="button" class="btn btn-sm btn-outline" data-huylk="' + x.id + '">Huỷ</button>' : '') + '</td></tr>').join('')
+    || '<tr><td class="empty">Không thay linh kiện</td></tr>';
+  document.getElementById('lkForm').hidden = !sua();
+  document.getElementById('secLk').hidden = !sua() && !con.length && xong();
+}
+async function xuatLk(){
+  const ma = document.getElementById('lkChon').value.trim().toUpperCase(), sl = Number(document.getElementById('lkSl').value);
+  const x = dsLk.find(l => l.ma_lk.toUpperCase() === ma);
+  if (!x) return loi('Chọn linh kiện trong danh sách kho');
+  if (!(sl > 0)) return loi('Nhập số lượng');
+  if (sl > Number(x.ton)) return loi('Không đủ tồn ' + x.ma_lk + ' (còn ' + Number(x.ton).toLocaleString('vi-VN') + ' ' + x.don_vi + ')');
+  const b = document.getElementById('btnXuatLk'); b.disabled = true;
+  const { error } = await sb.rpc('tb_lk_ghi', { p_loai: 'xuat_thay', p_id_lk: x.id, p_so_luong: sl, p_ma_may: null, p_id_checksheet: cs.id,
+    p_muc_dich: document.getElementById('lkMd').value.trim() || null, p_ghi_chu: null, p_don_gia: null });
+  b.disabled = false;
+  if (error) return loi(error);
+  ['lkChon', 'lkSl', 'lkMd'].forEach(i => { document.getElementById(i).value = ''; });
+  await taiLk(); bao('✓ Đã xuất ' + sl + ' ' + x.don_vi + ' ' + x.ma_lk);
+}
+async function huyLk(id){
+  const x = lkGd.find(g => g.id === id); if (!x) return;
+  if (!await hoiXacNhan('Huỷ xuất ' + Number(x.so_luong).toLocaleString('vi-VN') + ' ' + x.ma_lk + '? Số lượng được cộng lại vào kho.', { nutOk: 'Huỷ phiếu' })) return;
+  const { error } = await sb.rpc('tb_lk_huy_xuat', { p_id_gd: id, p_ly_do: 'Huỷ từ check sheet' });
+  if (error) return loi(error);
+  await taiLk(); bao('✓ Đã huỷ');
 }
 
 async function init(){
