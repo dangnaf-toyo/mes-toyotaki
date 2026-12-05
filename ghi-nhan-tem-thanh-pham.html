@@ -372,13 +372,13 @@ header{background:var(--bg-header);color:#F1F5F9;border-radius:8px;padding:6px 1
   <!-- Chế độ tem thành phẩm (Đánh bóng Kẽm / OQC) -->
   <div class="ws-grid" id="mainGridTP">
     <div class="card">
-      <h3><span class="step">1</span> Tem Đúc đang dùng <span class="sp"></span><span class="cnt" id="nguonCnt"></span></h3>
+      <h3><span class="step">1</span> <span id="nguonTitle">Tem Đúc đang dùng</span> <span class="sp"></span><span class="cnt" id="nguonCnt"></span></h3>
       <div id="nguonList"><div class="empty">Chưa khai báo tem Đúc nào.</div></div>
       <div class="balance" id="nguonBalance"></div>
       <div class="het-banner" id="hetBanner"></div>
       <div class="hint">Lấy nhiều thùng Đúc về chuyền thì quét lần lượt từng tem: hệ thống trừ nguồn đúng thứ tự đã quét. Tem đã dùng hết không quét lại được.</div>
     </div>
-    <div class="card">
+    <div class="card" id="cardTpBuoc2">
       <h3><span class="step">2</span> Quét tem thùng thành phẩm <span class="sp"></span><span class="chip flow" id="tpChip">Tem TP in sẵn</span></h3>
       <div class="spec">
         <div><div class="l">Quy cách</div><div class="v" id="specSlThung">— <small>pcs/thùng</small></div></div>
@@ -505,6 +505,8 @@ function slThungCanGate(congDoan){
 }
 function isKanban(){ const v = document.getElementById('congDoan').value; return v === CONG_DOAN_KANBAN || v === CONG_DOAN_CAT_GATE; }
 function isCatGate(){ return document.getElementById('congDoan').value === CONG_DOAN_CAT_GATE; }
+// T458: chế độ có khai tem nguồn (tem Đúc) — tem thành phẩm + cắt gate (tem đầu vào).
+function coNguon(){ return !isKanban() || isCatGate(); }
 // Kẽm chỉ đúc trên đúng 2 máy này (T53) — dùng chung ô "Trạm/tổ" (đổi thành
 // "Máy đúc" ở chế độ Kanban) để chọn, KHÔNG dùng ô "Đổi máy đúc" riêng nữa.
 const KEM_MACHINES = ["Kẽm 190T", "Kẽm 160T"];
@@ -554,7 +556,7 @@ async function boot(){
   if (cdParam && CONG_DOAN_LIST.includes(cdParam)) document.getElementById('congDoan').value = cdParam;
   applyMode(); // đã tự nạp Trạm/tổ hoặc Máy đúc theo đúng chế độ
   // T252: nạp danh sách nguồn SAU khi đã có mã SP đang SX (lọc theo mã)
-  const tasks = [loadNguoiKiem(), loadSpDangSx().then(() => { if (!isKanban()) return loadNguonList(); }), loadKpi()];
+  const tasks = [loadNguoiKiem(), loadSpDangSx().then(() => { if (coNguon()) return loadNguonList(); }), loadKpi()];
   await Promise.all(tasks);
   // T438: chọn sẵn mã SP + máy theo link (?sp=…&may=…).
   const spParam = URL_THAM_SO.get('sp'), mayParam = URL_THAM_SO.get('may');
@@ -573,10 +575,13 @@ async function boot(){
 // thao tác GIỮ NGUYÊN hiển thị ở cả 2 chế độ (T53) ─────────────────────────
 function applyMode(){
   const kb = isKanban();
-  document.getElementById('mainGridTP').style.display = kb ? 'none' : '';
+  const cg = isCatGate();
+  // T458: cắt gate hiện thêm khung tem Đúc đầu vào (bước 1), bỏ khung tem TP.
+  document.getElementById('mainGridTP').style.display = (kb && !cg) ? 'none' : '';
+  document.getElementById('cardTpBuoc2').style.display = cg ? 'none' : '';
+  document.getElementById('nguonTitle').textContent = cg ? 'Tem Đúc đầu vào' : 'Tem Đúc đang dùng';
   document.getElementById('mainGridKanban').style.display = kb ? '' : 'none';
   document.getElementById('lblNguoiKiem').textContent = kb ? 'Người thao tác' : 'Người kiểm tra';
-  const cg = isCatGate();
   document.getElementById('lblTram').textContent = kb ? (cg ? 'Máy' : 'Máy đúc') : 'Trạm/tổ';
   const cd = document.getElementById('congDoan').value;
   document.getElementById('hdrTitle').textContent = kb ? (cg ? 'Ghi nhận thùng cắt gate' : 'Ghi nhận thùng Kanban') : 'Ghi nhận thùng thành phẩm';
@@ -590,13 +595,13 @@ function applyMode(){
     ? 'Thùng thiếu: bật <b>Thùng lẻ</b>, nhập số thật rồi quét.'
     : 'Hàng NG nhập ở ô "Ghi nhận NG" bên cạnh.';
   document.getElementById('wsTitle').textContent = cd;
-  document.getElementById('wsChip').innerHTML = kb ? '<span class="chip flow">' + (cg ? 'Tem in trước' : 'Kanban · tem chỉ thị') + '</span>' : '<span class="chip flow">Tem Đúc → tem thành phẩm</span>';
-  document.getElementById('scan').placeholder = kb ? (cg ? 'Quét tem thùng…' : 'Quét QR tem chỉ thị Kanban…') : 'Quét QR tem Đúc hoặc tem thành phẩm…';
-  document.getElementById('howtoKanbanQuet').innerHTML = cg ? 'Đầy thùng: bấm 📷 quét <b>tem dán trên thùng</b>.' : 'Quét QR <b>tem chỉ thị Kanban</b> vào ô quét để ghi nhận thùng.';
+  document.getElementById('wsChip').innerHTML = kb ? '<span class="chip flow">' + (cg ? 'Tem Đúc → tem cắt gate' : 'Kanban · tem chỉ thị') + '</span>' : '<span class="chip flow">Tem Đúc → tem thành phẩm</span>';
+  document.getElementById('scan').placeholder = kb ? (cg ? 'Quét tem Đúc hoặc tem cắt gate…' :'Quét QR tem chỉ thị Kanban…') : 'Quét QR tem Đúc hoặc tem thành phẩm…';
+  document.getElementById('howtoKanbanQuet').innerHTML = cg ? 'Quét <b>tem Đúc</b> thùng đang cắt (đầu vào). Đầy thùng: quét <b>tem cắt gate</b> (đầu ra) — trừ vào tem Đúc.' :'Quét QR <b>tem chỉ thị Kanban</b> vào ô quét để ghi nhận thùng.';
   // T438: cắt gate không khai NG ở màn này → ẩn 2 ô NG.
   document.querySelectorAll('#kpiRowTP .kpi.ng').forEach(el => { el.style.display = cg ? 'none' : ''; });
   document.getElementById('scanHint').innerHTML = kb
-    ? (cg ? 'Đầy thùng: quét <b>tem dán trên thùng</b> để ghi nhận. Máy lấy từ ô "Máy" trên thanh tiêu đề.'
+    ? (cg ? 'Cùng 1 ô quét: <b>tem Đúc</b> = đầu vào (bước 1), <b>tem cắt gate</b> in sẵn = ghi nhận thùng. Máy lấy từ ô "Máy" trên thanh tiêu đề.'
           : 'Quét <b>tem chỉ thị Kanban</b> để ghi nhận thùng. Máy đúc lấy từ ô "Máy đúc" trên thanh tiêu đề.')
     : 'Cùng 1 ô quét: <b>tem thùng Đúc</b> = khai báo nguồn (bước 1), <b>tem thành phẩm</b> (mã TP…) = ghi nhận thùng (bước 2). Đầu đọc QR rời hoặc nút 📷 đều được.';
   updateWsSub();
@@ -624,7 +629,7 @@ function onCongDoanChange(){
   applyMode();
   loadNguoiKiem();
   loadKpi();
-  if (!isKanban()) loadNguonList();
+  if (coNguon()) loadNguonList();
   else suggestMayKem(document.getElementById('spDangSx').value);
 }
 
@@ -935,7 +940,9 @@ function updateGhiNhanGate(){
   document.getElementById('specDuCho').innerHTML = (slTp ? fmtNum(Math.floor(nguonTotal / slTp)) : '—') + ' <small>thùng</small>';
   updateWsSub();
   if (required > 0 && nguonTotal < required) {
-    banner.textContent = '⛔ Số lượng trên tem Đúc đang dùng chưa đủ 1 thùng thành phẩm (' + fmtNum(nguonTotal) + '/' + fmtNum(required) + ' pcs). Quét thêm tem thùng Đúc trước khi quét tem thành phẩm.';
+    banner.textContent = isCatGate()
+      ? '⛔ Tem Đúc đầu vào chưa đủ 1 thùng cắt gate (' + fmtNum(nguonTotal) + '/' + fmtNum(required) + ' pcs). Quét thêm tem Đúc trước khi quét tem cắt gate.'
+      : '⛔ Số lượng trên tem Đúc đang dùng chưa đủ 1 thùng thành phẩm (' + fmtNum(nguonTotal) + '/' + fmtNum(required) + ' pcs). Quét thêm tem thùng Đúc trước khi quét tem thành phẩm.';
     banner.classList.add('show');
   } else {
     banner.classList.remove('show');
@@ -960,7 +967,7 @@ async function loadNguonList(){
   updateGhiNhanGate();
   document.getElementById('nguonCnt').textContent = rows.length + ' tem';
   document.getElementById('nguonBalance').innerHTML = rows.length ? '<span>Còn trên tem Đúc đang dùng:</span> <b>' + fmtNum(nguonTotal) + '</b> pcs' : '';
-  if (!rows.length){ box.innerHTML = '<div class="empty">Chưa khai báo tem Đúc nào.<br>Quét QR tem Đúc của thùng đang đánh bóng.</div>'; return; }
+  if (!rows.length){ box.innerHTML = '<div class="empty">Chưa khai báo tem Đúc nào.<br>Quét QR tem Đúc của thùng đang ' + (isCatGate() ? 'cắt gate' : 'đánh bóng') + '.</div>'; return; }
   // Bavia (T65): "NG chờ sửa" là thao tác riêng, tạo tem NG chờ sửa để xử lý
   // tiếp qua bavia_sua_hang (cong-doan-dashboard.html) — khác với "⚠ Báo NG"
   // (cd_khai_bao_ng) là phế ngay, trừ thẳng không tạo tem.
@@ -1243,13 +1250,27 @@ async function ghiNhanKanban(raw){
 
   try {
     // T251: tem phải đúng mã SP đang sản xuất.
-    const { data: tem, error: temErr } = await sb.from('duc_tem').select('ma_sp').eq('tag_no', tagNo).maybeSingle();
+    const { data: tem, error: temErr } = await sb.from('duc_tem').select('ma_sp,id_lo_chi_thi,may_duc_chi_thi,so_luong').eq('tag_no', tagNo).maybeSingle();
     if (temErr) { renderResult('err', 'Lỗi hệ thống', [['Chi tiết', rpcErrText(temErr)]]); beep(false); showMsg('', ''); return; }
     if (!tem) { renderResult('err', 'Không tìm thấy tem', [['Tem', tagNo]]); beep(false); showMsg('', ''); return; }
+    // T458: cắt gate — tem không phải tem cắt gate in sẵn = tem Đúc đầu vào → khai báo nguồn.
+    if (isCatGate() && !(tem.id_lo_chi_thi && /^cắt gate/i.test(tem.may_duc_chi_thi || ''))) {
+      busyKanban = false;
+      await khaiBaoNguon(tagNo);
+      return;
+    }
     if (tem.ma_sp !== spSel) {
       renderResult('err', 'Sai mã sản phẩm', [['Tem', tagNo], ['Mã trên tem', tem.ma_sp || '—'], ['Đang sản xuất', spSel],
         ['Thông báo', 'Tem không đúng mã SP đang sản xuất — KHÔNG ghi nhận.']]);
       beep(false); showMsg('', ''); return;
+    }
+    if (isCatGate()) {
+      const can = p_so_luong !== null ? p_so_luong : Number(tem.so_luong) || 0;
+      if (nguonTotal < can) {
+        renderResult('err', 'Chưa đủ tem Đúc đầu vào', [['Tem', tagNo], ['Đầu vào còn', fmtNum(nguonTotal) + ' / ' + fmtNum(can) + ' pcs'],
+          ['Thông báo', 'Quét tem Đúc của thùng đang cắt gate trước, rồi quét lại tem này.']]);
+        beep(false); showMsg('', ''); return;
+      }
     }
     const thamSo = { p_tag_no: tagNo, p_may_tt, p_nguoi_tt };
     if (p_so_luong !== null) thamSo.p_so_luong = p_so_luong;
@@ -1270,11 +1291,19 @@ async function ghiNhanKanban(raw){
       [isCatGate() ? 'Máy' : 'Máy đúc', data.may_tt],
       ['Lúc', fmtTime(data.ngay_gio_ghi_nhan)],
     ];
+    if (isCatGate()) lines.splice(3, 0, ['Trừ tem Đúc', (data.nguon || []).map(n => n.tag_no + ' (' + fmtNum(n.so_luong_lay) + ')').join(', ') || '—']);
     renderResult('ok', '✓ Đã ghi nhận thùng', lines, data.doi_may ? ('⚠ Đúc ở máy ' + data.may_tt + ' — khác máy trên tem chỉ thị') : '');
     beep(true);
     showMsg('', '');
     if (p_so_luong !== null) { document.getElementById('chkThungLe').checked = false; document.getElementById('slThungLe').value = ''; document.getElementById('slThungLe').disabled = true; }
-    await loadKpi();
+    if (isCatGate()) {
+      await Promise.all([loadKpi(), loadNguonList()]);
+      const hetEl = document.getElementById('hetBanner');
+      if ((data.nguon_vua_het || []).length) {
+        hetEl.textContent = '⚠️ Tem Đúc ' + data.nguon_vua_het.join(', ') + ' vừa dùng hết — quét tem Đúc thùng tiếp theo.';
+        hetEl.classList.add('show');
+      } else hetEl.classList.remove('show');
+    } else await loadKpi();
   } catch (e) {
     renderResult('err', 'Lỗi', [['Chi tiết', e && e.message ? e.message : String(e)]]);
     beep(false);
@@ -1408,13 +1437,13 @@ function wire(){
     o.disabled = !e.target.checked;
     if (e.target.checked) o.focus(); else o.value = '';
   });
-  document.getElementById('spDangSx').addEventListener('change', (e) => { loadTonKho(e.target.value); ensureLine1(); suggestMayKem(e.target.value); updateWsSub(); if (!isKanban()) loadNguonList(); });
+  document.getElementById('spDangSx').addEventListener('change', (e) => { loadTonKho(e.target.value); ensureLine1(); suggestMayKem(e.target.value); updateWsSub(); if (coNguon()) loadNguonList(); });
   document.getElementById('btnCam').addEventListener('click', openCamera);
   document.getElementById('btnCloseQrModal').addEventListener('click', closeQrModal);
   document.getElementById('qrFileInput').addEventListener('change', onFileChosen);
   document.getElementById('btnReload').addEventListener('click', async () => {
     const tasks = [loadKpi(), loadTonKho(document.getElementById('spDangSx').value)];
-    if (!isKanban()) tasks.push(loadNguonList());
+    if (coNguon()) tasks.push(loadNguonList());
     await Promise.all(tasks);
     focusScan();
   });
