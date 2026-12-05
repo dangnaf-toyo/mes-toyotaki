@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="vi" spellcheck="false">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Báo cáo tuần tổ thiết bị — TOYOTAKI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<!--
+  bao-cao-thiet-bi-tuan.html — T453b (Tổ thiết bị Đợt 5): báo cáo tuần tổ thiết bị, tính TRỰC TIẾP từ dữ liệu
+  gốc mỗi lần mở (không lưu số). Chỉ đọc. Bộ biểu đồ SVG chép từ bao-cao-to-khuon-tuan.html.
+    - KH bảo dưỡng: tb_kh (ngay_kh trong tuần) ↔ tb_checksheet (id_kh, trang_thai='xong'; ngay_thuc_hien > ngay_kh = trễ).
+      Quá hạn từ trước: ngay_kh < đầu tuần, chưa xong. KH tháng chưa xếp ngày: ngay_kh null.
+    - Sự cố thiết bị A1/A3: RPC tb_sc_ds (Đúc + Gia công + Sơn/Bavia) + tb_su_co_xl (tổ TB ghi xử lý).
+    - Linh kiện: tb_lk (ton < ton_min) + tb_lk_gd trong tuần (không tính phiếu đã huỷ).
+  Biểu đồ: P-chart % hoàn thành KH 12 tuần, C-chart số sự cố/tuần, Pareto phút dừng theo máy, histogram thời gian sửa.
+-->
+<style>
+:root{--bg-page:#EEF1F5;--bg-panel:#FFFFFF;--bg-sunken:#F5F7FA;--bg-header:#1E293B;--border:#D9DFE5;--border-strong:#B8C1CC;--text:#0F172A;--text-muted:#64748B;--text-dim:#94A3B8;--accent:#0F5FA5;--accent-hover:#0A4681;--run-fg:#047857;--run-bg:#ECFDF5;--warn-fg:#B45309;--warn-bg:#FFFBEB;--alarm-fg:#B91C1C;--alarm-bg:#FEF2F2;--shadow-sm:0 1px 2px rgba(15,23,42,0.04);
+  /* biểu đồ: thứ tự màu cố định (dataviz palette) + màu trạng thái dành riêng */
+  --s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--grid:#E7EBF0;--good:#16A34A;--warn:#F59E0B;--bad:#DC2626;--muted-mark:#CBD5E1}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg-page);min-height:100vh;color:var(--text);font-size:13px;line-height:1.35;-webkit-font-smoothing:antialiased}
+body{padding:6px 6px 60px}
+.wrap{margin:6px 0 0;display:flex;flex-direction:column;gap:6px}
+header{background:var(--bg-header);color:#F1F5F9;border-radius:8px;padding:6px 14px;display:flex;align-items:center;gap:10px;box-shadow:var(--shadow-sm);flex-wrap:wrap}
+.brand{display:flex;flex-direction:column;line-height:1.2;white-space:nowrap}
+.brand .co{font-size:11px;letter-spacing:.08em;color:#94A3B8;text-transform:uppercase;font-weight:500}
+.brand .title{font-size:14px;font-weight:700;letter-spacing:-.01em;color:#FFF}
+.header-divider{width:1px;height:28px;background:#334155}
+.header-clock{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;padding:0 10px;line-height:1.15}
+.header-clock .date{font-size:11px;color:#94A3B8}
+.header-clock .time{font-family:'JetBrains Mono',monospace;font-size:18px;font-weight:700;color:#FFF;letter-spacing:-.02em}
+.week-nav{display:flex;align-items:center;gap:6px}
+.week-nav button,.btn-ghost{border:1px solid #475569;background:#334155;border-radius:5px;padding:6px 10px;font-family:inherit;font-size:12.5px;cursor:pointer;font-weight:600;color:#F1F5F9}
+.week-nav button:hover,.btn-ghost:hover{background:#3F5266}
+.week-label{font-size:12.5px;font-weight:700;color:#F1F5F9;white-space:nowrap}
+.card{background:var(--bg-panel);border-radius:8px;box-shadow:var(--shadow-sm);border:1px solid var(--border);padding:10px 12px}
+.card-title{font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.card-title small{font-size:11px;font-weight:500;text-transform:none;letter-spacing:0;color:var(--text-dim)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+@media (max-width:1100px){.grid2,.grid3{grid-template-columns:1fr}}
+/* KPI */
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+@media (max-width:1100px){.kpis{grid-template-columns:repeat(3,1fr)}}
+.kpi{background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;padding:10px 12px;box-shadow:var(--shadow-sm);border-top:3px solid var(--border-strong)}
+.kpi.good{border-top-color:var(--good)}.kpi.warn{border-top-color:var(--warn)}.kpi.bad{border-top-color:var(--bad)}
+.kpi .lbl{font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em}
+.kpi .val{font-family:'JetBrains Mono',monospace;font-size:24px;font-weight:700;letter-spacing:-.02em;margin-top:2px}
+.kpi .val small{font-size:13px;color:var(--text-muted);font-weight:600}
+.kpi .sub{font-size:11.5px;color:var(--text-muted);margin-top:2px}
+.kpi .sub b{color:var(--text)}
+.st{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;white-space:nowrap}
+.st.good{color:var(--run-fg)}.st.warn{color:var(--warn-fg)}.st.bad{color:var(--alarm-fg)}.st.muted{color:var(--text-muted)}
+/* bảng */
+.tbl-wrap{overflow:auto;border:1px solid var(--border);border-radius:6px;max-height:420px}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
+th,td{border-bottom:1px solid var(--border);padding:5px 7px;text-align:left;vertical-align:top}
+th{background:var(--bg-sunken);color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em;font-weight:700;position:sticky;top:0;z-index:2;white-space:nowrap}
+td.num,th.num{text-align:right;font-family:'JetBrains Mono',monospace;white-space:nowrap}
+td.nowrap{white-space:nowrap}
+.empty{color:var(--text-dim);font-style:italic;padding:14px;text-align:center}
+.mute{color:var(--text-muted)}
+/* biểu đồ */
+.chart{width:100%;max-width:860px;height:auto;display:block;margin:0 auto}
+.chart text{font-family:'Inter',sans-serif;font-size:11px;fill:var(--text-muted)}
+.chart .lbl-strong{fill:var(--text);font-weight:700}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--text-muted);margin:2px 0 6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legend i.line{height:2px;border-radius:1px;vertical-align:3px;width:14px}
+.legend i.dash{height:0;border-top:2px dashed var(--bad);border-radius:0;vertical-align:3px;width:14px;background:none}
+.note{font-size:11.5px;color:var(--text-muted);margin-top:6px;line-height:1.45}
+.note b{color:var(--text)}
+.info-btn{border:1px solid #cbd5e1;background:#fff;color:#64748b;border-radius:50%;width:20px;height:20px;padding:0;font-size:12px;font-weight:700;line-height:1;display:inline-grid;place-items:center;cursor:pointer;vertical-align:middle;margin-left:6px;font-family:inherit;text-transform:none;letter-spacing:0}
+.info-btn.on{background:#2563eb;color:#fff;border-color:#2563eb}
+.info-txt{font-size:12px;font-weight:400;color:#475569;background:#f1f5f9;border-radius:7px;padding:7px 9px;line-height:1.5;margin:0 0 10px;text-transform:none;letter-spacing:0}
+@media print{.info-btn,.info-txt{display:none !important}}
+#tip{position:fixed;z-index:1000;pointer-events:none;background:#0F172A;color:#F8FAFC;font-size:11.5px;line-height:1.4;padding:6px 9px;border-radius:6px;box-shadow:0 6px 18px rgba(15,23,42,.25);max-width:320px;display:none;white-space:pre-line}
+#msg{position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:999}
+.loading{padding:40px;text-align:center;color:var(--text-muted)}
+@media print{header nav,.week-nav,#btnIn,.header-clock{display:none}body{background:#fff}.card,.kpi{break-inside:avoid;box-shadow:none}.tbl-wrap{max-height:none;overflow:visible}}
+</style>
+</head>
+<body>
+<div id="tip"></div>
+<div class="wrap">
+  <header>
+    <div class="brand"><div class="co">Toyotaki</div><div class="title">Tổ thiết bị</div></div>
+    <nav data-subtabs="to_thiet_bi"></nav>
+    <div class="header-divider"></div>
+    <div class="week-nav">
+      <button type="button" id="btnPrev" title="Tuần trước">‹ Trước</button>
+      <div class="week-label" id="weekLabel">—</div>
+      <button type="button" id="btnNext" title="Tuần sau">Sau ›</button>
+    </div>
+    <button type="button" class="btn-ghost" id="btnNay">Tuần này</button>
+    <button type="button" class="btn-ghost" id="btnIn" title="In / lưu PDF">In</button>
+    <div class="header-clock"><div class="date" id="ckDate"></div><div class="time" id="ckTime"></div></div>
+  </header>
+  <div id="noiDung"><div class="card loading">Đang tải báo cáo…</div></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="shared/supabase-client.js?v=T413"></script>
+<script src="shared/navbar.js?v=T453b"></script>
+<script>
+'use strict';
+// ── Tiện ích ──────────────────────────────────────────────────────────────────
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const dm = s => { if (!s) return '—'; const [y, m, d] = String(s).slice(0, 10).split('-'); return d + '/' + m; };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => (Number(n) || 0).toLocaleString('vi-VN');
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const gio = ph => { ph = Math.round(Number(ph) || 0); return ph < 60 ? ph + ' phút' : Math.floor(ph / 60) + ' giờ' + (ph % 60 ? ' ' + ph % 60 + "'" : ''); };
+function mondayOf(d){ const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); const w = (x.getDay() + 6) % 7; return addDays(x, -w); }
+const THU = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+const SO_TUAN_XU_HUONG = 12;
+
+let tuan = (() => {
+  const q = new URLSearchParams(location.search).get('tuan');
+  return mondayOf(q ? new Date(q + 'T00:00:00') : new Date());
+})();
+
+// ── Tooltip (hover cho mọi phần tử có data-tip) ───────────────────────────────
+const tip = document.getElementById('tip');
+document.addEventListener('mousemove', e => {
+  const t = e.target.closest && e.target.closest('[data-tip]');
+  if (!t) { tip.style.display = 'none'; return; }
+  tip.textContent = t.getAttribute('data-tip');
+  tip.style.display = 'block';
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + 'px';
+  tip.style.top = (e.clientY + 16 + h > innerHeight ? e.clientY - h - 10 : e.clientY + 16) + 'px';
+});
+
+// ── Biểu đồ SVG (một trục, nét mảnh, đầu cột bo 4px, có hover) ────────────────
+const NS = 'http://www.w3.org/2000/svg';
+function svgEl(w, h){ return '<svg class="chart" viewBox="0 0 ' + w + ' ' + h + '">'; }
+// Cột bo 4px ở đầu dữ liệu, vuông ở chân.
+function cot(x, y, w, h, fill, tipTxt){
+  if (h <= 0) return '';
+  const r = Math.min(4, h, w / 2);
+  const d = 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + w - r) +
+    'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z';
+  return '<path d="' + d + '" fill="' + fill + '"' + (tipTxt ? ' data-tip="' + esc(tipTxt) + '"' : '') + '/>';
+}
+function trucY(x0, x1, yOf, ticks, fmtT){
+  return ticks.map(t => '<line x1="' + x0 + '" x2="' + x1 + '" y1="' + yOf(t) + '" y2="' + yOf(t) + '" stroke="var(--grid)" stroke-width="1"/>' +
+    '<text x="' + (x0 - 6) + '" y="' + (yOf(t) + 3.5) + '" text-anchor="end">' + fmtT(t) + '</text>').join('');
+}
+function tickDep(max){
+  if (max <= 5) return [0, 1, 2, 3, 4, 5].filter(t => t <= Math.max(1, Math.ceil(max)));
+  const buoc = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find(b => max / b <= 5) || 1000;
+  const out = []; for (let t = 0; t <= max + buoc * 0.001; t += buoc) out.push(t);
+  if (out[out.length - 1] < max) out.push(out[out.length - 1] + buoc);
+  return out;
+}
+
+// Biểu đồ kiểm soát (P-chart / C-chart): đường dữ liệu + CL + UCL/LCL bậc thang theo n.
+// pts: [{lbl, v, ucl, lcl, tip, cur}] — v theo đơn vị trục (0..1 với P, số đếm với C).
+function veKiemSoat(pts, cl, opts){
+  const W = 640, H = 230, L = 40, R = 52, T = 14, B = 26;
+  const vmax = opts.max != null ? opts.max : Math.max(1, ...pts.map(p => Math.max(p.v ?? 0, p.ucl ?? 0))) * 1.08;
+  const ticks = opts.ticks || tickDep(vmax);
+  const top = Math.max(vmax, ticks[ticks.length - 1]);
+  const yOf = v => T + (H - T - B) * (1 - v / top);
+  const step = (W - L - R) / Math.max(1, pts.length);
+  const xOf = i => L + step * (i + 0.5);
+  let s = svgEl(W, H) + trucY(L, W - R, yOf, ticks, opts.fmtT);
+  // UCL / LCL bậc thang
+  const thang = key => {
+    let d = '';
+    pts.forEach((p, i) => { if (p[key] == null) return; const y = yOf(p[key]); d += (d ? 'L' : 'M') + (xOf(i) - step / 2) + ',' + y + 'L' + (xOf(i) + step / 2) + ',' + y; });
+    return d ? '<path d="' + d + '" fill="none" stroke="var(--bad)" stroke-width="1.5" stroke-dasharray="5 4"/>' : '';
+  };
+  s += thang('ucl') + thang('lcl');
+  s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + yOf(cl) + '" y2="' + yOf(cl) + '" stroke="var(--text-muted)" stroke-width="1.5"/>';
+  s += '<text x="' + (W - R + 4) + '" y="' + (yOf(cl) + 3.5) + '" class="lbl-strong">CL ' + opts.fmtT(cl, true) + '</text>';
+  const last = pts.filter(p => p.ucl != null).slice(-1)[0];
+  if (last) {
+    s += '<text x="' + (W - R + 4) + '" y="' + (yOf(last.ucl) + 3.5) + '">UCL</text>';
+    if (last.lcl != null && last.lcl > 0) s += '<text x="' + (W - R + 4) + '" y="' + (yOf(last.lcl) + 3.5) + '">LCL</text>';
+  }
+  // đường dữ liệu
+  const co = pts.map((p, i) => p.v == null ? null : [xOf(i), yOf(p.v)]);
+  let d = ''; co.forEach(c => { if (c) d += (d ? 'L' : 'M') + c[0] + ',' + c[1]; else d += ''; });
+  s += '<path d="' + d + '" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+  pts.forEach((p, i) => {
+    s += '<text x="' + xOf(i) + '" y="' + (H - 8) + '" text-anchor="middle"' + (p.cur ? ' class="lbl-strong"' : '') + '>' + esc(p.lbl) + '</text>';
+    if (p.v == null) return;
+    const ngoai = (p.ucl != null && p.v > p.ucl + 1e-9) || (p.lcl != null && p.v < p.lcl - 1e-9);
+    s += '<circle cx="' + xOf(i) + '" cy="' + yOf(p.v) + '" r="' + (p.cur ? 6 : 4.5) + '" fill="' + (ngoai ? 'var(--bad)' : 'var(--s1)') +
+      '" stroke="#fff" stroke-width="2"/>';
+    s += '<rect x="' + (xOf(i) - step / 2) + '" y="' + T + '" width="' + step + '" height="' + (H - T - B) + '" fill="transparent" data-tip="' +
+      esc(p.tip + (ngoai ? '\n⚠ Ngoài giới hạn kiểm soát' : '')) + '"/>';
+  });
+  return s + '</svg>';
+}
+
+// Pareto một trục 0–100%: cột = tỷ trọng từng mục, đường = luỹ kế; vạch 80%.
+function vePareto(items, tongTxt){
+  const W = 640, H = 240, L = 40, R = 14, T = 12, B = 58;
+  const tong = items.reduce((a, x) => a + x.n, 0) || 1;
+  const yOf = v => T + (H - T - B) * (1 - v / 100);
+  const step = (W - L - R) / Math.max(1, items.length), bw = Math.min(24, step * 0.6);
+  let s = svgEl(W, H) + trucY(L, W - R, yOf, [0, 20, 40, 60, 80, 100], t => t + '%');
+  s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + yOf(80) + '" y2="' + yOf(80) + '" stroke="var(--warn)" stroke-width="1"/>';
+  let luyKe = 0, d = '';
+  items.forEach((it, i) => {
+    const x = L + step * i + (step - bw) / 2, ty = it.n / tong * 100;
+    luyKe += ty;
+    s += cot(x, yOf(ty), bw, yOf(0) - yOf(ty), it.color || 'var(--s1)', it.lbl + ': ' + it.n + ' ' + tongTxt + ' (' + Math.round(ty) + '%)\nLuỹ kế ' + Math.round(luyKe) + '%' + (it.tip ? '\n' + it.tip : ''));
+    s += '<text x="' + (x + bw / 2) + '" y="' + (yOf(ty) - 4) + '" text-anchor="middle" class="lbl-strong">' + it.n + '</text>';
+    const lx = L + step * (i + 0.5);
+    s += '<text transform="translate(' + lx + ',' + (H - B + 12) + ') rotate(-35)" text-anchor="end">' + esc(it.lbl.length > 16 ? it.lbl.slice(0, 15) + '…' : it.lbl) + '</text>';
+    d += (d ? 'L' : 'M') + lx + ',' + yOf(luyKe);
+  });
+  s += '<path d="' + d + '" fill="none" stroke="var(--s2)" stroke-width="2" stroke-linejoin="round"/>';
+  luyKe = 0;
+  items.forEach((it, i) => { luyKe += it.n / tong * 100; s += '<circle cx="' + (L + step * (i + 0.5)) + '" cy="' + yOf(luyKe) + '" r="4" fill="var(--s2)" stroke="#fff" stroke-width="2"/>'; });
+  return s + '</svg>';
+}
+
+// Thanh ngang xếp chồng (phân tầng): rows [{lbl, parts:[{v,color,name}]}]; khe 2px giữa đoạn.
+function veXepChong(rows, donVi){
+  const W = 640, rowH = 26, L = 150, R = 50, T = 4;
+  const H = T + rows.length * rowH + 6;
+  const max = Math.max(1, ...rows.map(r => r.parts.reduce((a, p) => a + p.v, 0)));
+  const sc = (W - L - R) / max;
+  let s = svgEl(W, H);
+  rows.forEach((r, i) => {
+    const y = T + i * rowH + 5, h = 16;
+    s += '<text x="' + (L - 8) + '" y="' + (y + 12) + '" text-anchor="end" class="lbl-strong">' + esc(r.lbl.length > 22 ? r.lbl.slice(0, 21) + '…' : r.lbl) + '</text>';
+    let x = L; const tong = r.parts.reduce((a, p) => a + p.v, 0);
+    r.parts.forEach(p => {
+      if (!p.v) return;
+      const w = Math.max(2, p.v * sc - 2);
+      s += '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="' + p.color + '" data-tip="' + esc(r.lbl + '\n' + p.name + ': ' + fmt(p.v) + ' ' + donVi) + '"/>';
+      x += p.v * sc;
+    });
+    s += '<text x="' + (x + 6) + '" y="' + (y + 12) + '">' + fmt(tong) + '</text>';
+  });
+  return s + '</svg>';
+}
+
+// Histogram (phân bố) — cột liền nhau cách khe 2px.
+function veHistogram(vals, bins, donVi){
+  const W = 640, H = 200, L = 34, R = 10, T = 14, B = 30;
+  const dem = bins.map(b => vals.filter(v => v >= b.tu && v < b.den).length);
+  const max = Math.max(1, ...dem), ticks = tickDep(max), top = ticks[ticks.length - 1];
+  const yOf = v => T + (H - T - B) * (1 - v / top);
+  const step = (W - L - R) / bins.length;
+  let s = svgEl(W, H) + trucY(L, W - R, yOf, ticks, t => t);
+  bins.forEach((b, i) => {
+    const x = L + step * i + 1;
+    s += cot(x, yOf(dem[i]), step - 2, yOf(0) - yOf(dem[i]), 'var(--s3)', b.lbl + ': ' + dem[i] + ' ' + donVi);
+    if (dem[i]) s += '<text x="' + (x + step / 2) + '" y="' + (yOf(dem[i]) - 4) + '" text-anchor="middle" class="lbl-strong">' + dem[i] + '</text>';
+    s += '<text x="' + (x + step / 2) + '" y="' + (H - 10) + '" text-anchor="middle">' + esc(b.lbl) + '</text>';
+  });
+  return s + '</svg>';
+}
+
+// Cột theo ngày: KH (nền nhạt) + đã làm (đậm) — dạng cột chồng có khe.
+function veTheoNgay(ngay){
+  const W = 640, H = 200, L = 30, R = 10, T = 14, B = 28;
+  const max = Math.max(1, ...ngay.map(n => n.kh)), ticks = tickDep(max), top = ticks[ticks.length - 1];
+  const yOf = v => T + (H - T - B) * (1 - v / top);
+  const step = (W - L - R) / 7, bw = Math.min(24, step * 0.45);
+  let s = svgEl(W, H) + trucY(L, W - R, yOf, ticks, t => t);
+  ngay.forEach((n, i) => {
+    const x = L + step * i + (step - bw) / 2;
+    const parts = [['Xong đúng hạn', n.dung, 'var(--good)'], ['Xong trễ', n.tre, 'var(--warn)'], ['Quá hạn', n.chua, 'var(--bad)'], ['Chưa đến hạn', n.sau, 'var(--muted-mark)']];
+    let y0 = yOf(0);
+    parts.forEach(([ten, v, c], k) => {
+      if (!v) return;
+      const h = yOf(0) - yOf(v);
+      const laDinh = parts.slice(k + 1).every(p => !p[1]);
+      const tipTxt = THU[i] + ' ' + dm(n.ngay) + '\n' + ten + ': ' + v + ' / KH ' + n.kh + ' máy';
+      s += laDinh ? cot(x, y0 - h, bw, h - (y0 < yOf(0) ? 2 : 0), c, tipTxt)
+        : '<rect x="' + x + '" y="' + (y0 - h + 2) + '" width="' + bw + '" height="' + Math.max(0, h - 2) + '" fill="' + c + '" data-tip="' + esc(tipTxt) + '"/>';
+      y0 -= h;
+    });
+    if (n.kh) s += '<text x="' + (x + bw / 2) + '" y="' + (yOf(n.kh) - 4) + '" text-anchor="middle" class="lbl-strong">' + n.kh + '</text>';
+    s += '<text x="' + (x + bw / 2) + '" y="' + (H - 10) + '" text-anchor="middle"' + (n.homNay ? ' class="lbl-strong"' : '') + '>' + THU[i] + ' ' + dm(n.ngay) + '</text>';
+  });
+  return s + '</svg>';
+}
+
+// ── Tải dữ liệu ───────────────────────────────────────────────────────────────
+async function tai(){
+  const tu = ymd(tuan), den = ymd(addDays(tuan, 7));
+  const tuXH = ymd(addDays(tuan, -7 * (SO_TUAN_XU_HUONG - 1)));
+  const [kh, sc, lk, gd, mm] = await Promise.all([
+    sbTaiHet(() => sb.from('tb_kh').select('*').or('and(ngay_kh.gte.' + tuXH + ',ngay_kh.lt.' + den + '),ngay_kh.is.null').order('id')),
+    sb.rpc('tb_sc_ds', { p_tu: tuXH, p_den: ymd(addDays(tuan, 6)) }),
+    sb.from('tb_lk').select('id,ma_lk,ten_lk,quy_cach,don_vi,ton,ton_min,ton_max,don_gia').eq('dang_dung', true).range(0, 4999),
+    sbTaiHet(() => sb.from('tb_lk_gd').select('loai,ma_lk,ten_lk,so_luong,don_gia,ma_may,id_checksheet,id_su_co,da_huy,thoi_diem')
+      .gte('thoi_diem', tu + 'T00:00:00+07:00').lt('thoi_diem', den + 'T00:00:00+07:00').order('thoi_diem')),
+    sb.from('master_machines').select('ma_may,nhom_may'),
+  ]);
+  for (const r of [kh, sc, lk, gd, mm]) if (r.error) throw new Error(r.error.message);
+  const khIds = kh.data.map(r => r.id);
+  const cs = khIds.length ? await sbTaiTheoLo(khIds, ds => sb.from('tb_checksheet')
+    .select('id,id_kh,ma_may,cap,ngay_thuc_hien,nguoi_thuc_hien,gio_bat_dau,gio_ket_thuc,hang_muc,ket_luan,trang_thai')
+    .in('id_kh', ds)) : { data: [] };
+  if (cs.error) throw new Error(cs.error.message);
+  const sDs = sc.data || [];
+  const keys = sDs.map(s => s.nguon + ':' + s.id);
+  const xl = keys.length ? await sbTaiTheoLo(sDs.map(s => s.id), ds => sb.from('tb_su_co_xl')
+    .select('nguon,id_su_co,nguoi_xu_ly,nguyen_nhan,noi_dung,gio_bat_dau,gio_ket_thuc,trang_thai').in('id_su_co', ds)) : { data: [] };
+  if (xl.error) throw new Error(xl.error.message);
+  return { kh: kh.data, cs: cs.data, sc: sDs, xl: xl.data, lk: lk.data, gd: gd.data, mm: mm.data };
+}
+
+// ── Tính toán ─────────────────────────────────────────────────────────────────
+function tinh(d){
+  const tu = ymd(tuan), den = ymd(addDays(tuan, 7)), homNay = ymd(new Date());
+  const csByKh = {}; d.cs.forEach(c => { csByKh[c.id_kh] = c; });
+  const ttKh = r => {
+    const c = csByKh[r.id];
+    if (c && c.trang_thai === 'xong') return c.ngay_thuc_hien && r.ngay_kh && c.ngay_thuc_hien > r.ngay_kh ? 'tre' : 'dung';
+    if (!r.ngay_kh) return 'sau';
+    return r.ngay_kh < homNay ? 'chua' : 'sau';
+  };
+  const khTuan = d.kh.filter(r => r.ngay_kh && r.ngay_kh >= tu && r.ngay_kh < den)
+    .map(r => Object.assign({}, r, { tt: ttKh(r), cs: csByKh[r.id] || null }));
+  const ngay = THU.map((_, i) => {
+    const n = ymd(addDays(tuan, i)), rs = khTuan.filter(r => r.ngay_kh === n);
+    return { ngay: n, homNay: n === homNay, kh: rs.length, dung: rs.filter(r => r.tt === 'dung').length, tre: rs.filter(r => r.tt === 'tre').length,
+      chua: rs.filter(r => r.tt === 'chua').length, sau: rs.filter(r => r.tt === 'sau').length };
+  });
+  const xong = khTuan.filter(r => r.tt === 'dung' || r.tt === 'tre');
+  // Tồn quá hạn mọi tháng (đã có ngày KH, quá ngày, chưa xong) + KH tháng này chưa xếp ngày
+  const quaHan = d.kh.filter(r => r.ngay_kh && r.ngay_kh < tu && ttKh(r) === 'chua');
+  const t6 = addDays(tuan, 6);
+  const chuaXep = d.kh.filter(r => !r.ngay_kh && r.nam === t6.getFullYear() && r.thang === t6.getMonth() + 1 && !(csByKh[r.id] && csByKh[r.id].trang_thai === 'xong'));
+  // Kết quả bảo dưỡng
+  const csTuan = xong.map(r => r.cs);
+  const hmNg = [];
+  csTuan.forEach(c => (c.hang_muc || []).forEach(h => { if (h && h.kq === 'NG') hmNg.push({ may: c.ma_may, nd: h.noi_dung, gc: h.ghi_chu }); }));
+  const hmTong = csTuan.reduce((a, c) => a + (c.hang_muc || []).filter(h => h && h.kq).length, 0);
+  const phutCs = c => c.gio_bat_dau && c.gio_ket_thuc ? Math.max(0, (new Date(c.gio_ket_thuc) - new Date(c.gio_bat_dau)) / 60000) : 0;
+  const phutBd = csTuan.reduce((a, c) => a + phutCs(c), 0);
+  // P-chart 12 tuần
+  const tuans = [];
+  for (let k = SO_TUAN_XU_HUONG - 1; k >= 0; k--) tuans.push(ymd(addDays(tuan, -7 * k)));
+  const tuanCua = s => { const x = mondayOf(new Date(String(s).slice(0, 10) + 'T00:00:00')); return ymd(x); };
+  const pW = tuans.map(w => {
+    const rs = d.kh.filter(r => r.ngay_kh && tuanCua(r.ngay_kh) === w && ttKh(r) !== 'sau');
+    return { w, n: rs.length, x: rs.filter(r => ['dung', 'tre'].includes(ttKh(r))).length };
+  });
+  const sn = pW.reduce((a, p) => a + p.n, 0), sx = pW.reduce((a, p) => a + p.x, 0);
+  const pbar = sn ? sx / sn : 0;
+  // Sự cố thiết bị A1/A3
+  const xlBy = {}; d.xl.forEach(x => { xlBy[x.nguon + ':' + x.id_su_co] = x; });
+  const phutSc = s => s.gio_tro_lai ? Number(s.phut || 0) : Math.max(0, (Date.now() - new Date(s.gio_phat_sinh)) / 60000);
+  const scAll = d.sc.map(s => {
+    const x = xlBy[s.nguon + ':' + s.id] || null;
+    const phutXl = x && x.gio_bat_dau && x.gio_ket_thuc ? Math.max(0, (new Date(x.gio_ket_thuc) - new Date(x.gio_bat_dau)) / 60000) : null;
+    return Object.assign({}, s, { loai2: String(s.loai || '').slice(0, 2), cd: s.nguon === 'duc' ? 'Đúc' : s.nguon === 'gc' ? 'Gia công' : s.cong_doan,
+      phutD: phutSc(s), xl: x, tt: !x ? 'cho' : x.trang_thai === 'xong' ? 'xong' : 'dang', phutXl, ngayPs: ymd(new Date(s.gio_phat_sinh)) });
+  });
+  const scDs = scAll.filter(s => s.ngayPs >= tu && s.ngayPs < den).sort((a, b) => String(a.gio_phat_sinh).localeCompare(String(b.gio_phat_sinh)));
+  const dangDung = scAll.filter(s => !s.gio_tro_lai);
+  const cW = tuans.map(w => ({ w, c: scAll.filter(s => tuanCua(s.ngayPs) === w).length }));
+  const cbar = cW.reduce((a, x) => a + x.c, 0) / cW.length;
+  // Theo máy (tuần): số vụ, phút dừng, MTTR
+  const mMap = new Map();
+  scDs.forEach(s => { const k = s.ma_may || '?'; const x = mMap.get(k) || { may: k, cd: s.cd, n: 0, phut: 0, a1: 0, a3: 0 }; x.n++; x.phut += s.phutD; x[s.loai2 === 'A3' ? 'a3' : 'a1']++; mMap.set(k, x); });
+  const theoMay = [...mMap.values()].sort((a, b) => b.phut - a.phut || b.n - a.n);
+  // Linh kiện
+  const lkDuoi = d.lk.filter(l => Number(l.ton_min) > 0 && Number(l.ton) < Number(l.ton_min))
+    .sort((a, b) => (Number(a.ton) / Number(a.ton_min)) - (Number(b.ton) / Number(b.ton_min)));
+  const lkHet = lkDuoi.filter(l => Number(l.ton) <= 0);
+  const gd = d.gd.filter(g => !g.da_huy);
+  // Theo người
+  const ng = new Map();
+  const nguoi = ten => { ten = String(ten || '').trim() || '(chưa giao)'; if (!ng.has(ten)) ng.set(ten, { ten, kh: 0, dung: 0, tre: 0, chua: 0, sau: 0, phutBd: 0, xlXong: 0, xlDang: 0, phutXl: 0 }); return ng.get(ten); };
+  khTuan.forEach(r => { const p = nguoi((r.cs && r.cs.nguoi_thuc_hien) || r.nguoi_phu_trach); p.kh++; p[r.tt]++; if (r.cs) p.phutBd += phutCs(r.cs); });
+  scDs.forEach(s => { if (!s.xl) return; const p = nguoi(s.xl.nguoi_xu_ly); s.tt === 'xong' ? p.xlXong++ : p.xlDang++; if (s.phutXl) p.phutXl += s.phutXl; });
+  return { khTuan, ngay, xong, quaHan, chuaXep, csTuan, hmNg, hmTong, phutBd, pW, pbar, scDs, dangDung, cW, cbar, theoMay, lkDuoi, lkHet, gd,
+    nguoi: [...ng.values()].sort((a, b) => (b.kh + b.xlXong + b.xlDang) - (a.kh + a.xlXong + a.xlDang)), lk: d.lk };
+}
+
+// ── Vẽ ────────────────────────────────────────────────────────────────────────
+const TT_KH = { dung: ['good', '✓ Xong đúng hạn'], tre: ['warn', '✓ Xong trễ'], chua: ['bad', '✕ Quá hạn'], sau: ['muted', '◷ Chưa đến hạn'] };
+const TT_XL = { xong: ['good', '✓ Xong'], dang: ['warn', '🔧 Đang sửa'], cho: ['bad', '⏳ Chưa ghi'] };
+const st = (k, map) => '<span class="st ' + map[k][0] + '">' + map[k][1] + '</span>';
+const thuCua = s => THU[(new Date(s + 'T00:00:00').getDay() + 6) % 7];
+
+function ve(r){
+  const daDen = r.khTuan.filter(x => x.tt !== 'sau');
+  const tlXong = pct(r.xong.length, daDen.length);
+  const chua = r.khTuan.filter(x => x.tt === 'chua');
+  const datKl = r.csTuan.filter(c => !(c.hang_muc || []).some(h => h && h.kq === 'NG')).length;
+  const scXong = r.scDs.filter(s => s.tt === 'xong').length, scCho = r.scDs.filter(s => s.tt === 'cho').length;
+  const phutDung = r.scDs.reduce((a, s) => a + s.phutD, 0);
+  const xuat = r.gd.filter(g => g.loai === 'xuat_thay'), nhap = r.gd.filter(g => g.loai === 'nhap');
+  const tien = ds => ds.reduce((a, g) => a + Number(g.so_luong || 0) * Number(g.don_gia || 0), 0);
+  const kpi = (cls, lbl, val, sub) => '<div class="kpi ' + cls + '"><div class="lbl">' + lbl + '</div><div class="val">' + val + '</div><div class="sub">' + sub + '</div></div>';
+
+  let h = '<div class="kpis">' +
+    kpi(!daDen.length ? '' : tlXong >= 95 ? 'good' : tlXong >= 80 ? 'warn' : 'bad', 'Hoàn thành KH bảo dưỡng',
+      r.xong.length + '<small> / ' + daDen.length + ' máy</small>', '<b>' + tlXong + '%</b> KH đã đến hạn' + (r.khTuan.length > daDen.length ? ' · còn ' + (r.khTuan.length - daDen.length) + ' chưa đến ngày' : '')) +
+    kpi(chua.length || r.quaHan.length ? 'bad' : 'good', 'Quá hạn bảo dưỡng', (chua.length + r.quaHan.length) + '<small> máy</small>',
+      (chua.length ? 'Tuần này: ' + chua.slice(0, 3).map(x => esc(x.ma_may)).join(', ') + (chua.length > 3 ? '…' : '') : 'Tuần này: không') +
+      ' · tồn tuần trước <b>' + r.quaHan.length + '</b>' + (r.chuaXep.length ? ' · <b>' + r.chuaXep.length + '</b> chưa xếp ngày' : '')) +
+    kpi(r.hmNg.length ? 'warn' : r.csTuan.length ? 'good' : '', 'Kết quả bảo dưỡng', datKl + '<small> đạt / ' + r.csTuan.length + ' máy</small>',
+      'Đạt = không hạng mục NG · <b>' + r.hmNg.length + '</b> NG / ' + r.hmTong + ' · ' + gio(r.phutBd)) +
+    kpi(r.dangDung.length ? 'bad' : r.scDs.length ? 'warn' : 'good', 'Sự cố thiết bị A1·A3', r.scDs.length + '<small> vụ</small>',
+      'Dừng <b>' + gio(phutDung) + '</b>' + (r.scDs.length ? ' · TB ' + gio(phutDung / r.scDs.length) + '/vụ' : '') + (r.dangDung.length ? ' · <b>' + r.dangDung.length + '</b> đang dừng' : '')) +
+    kpi(scCho ? 'bad' : scXong < r.scDs.length ? 'warn' : 'good', 'Tổ TB ghi xử lý', scXong + '<small> / ' + r.scDs.length + ' xong</small>',
+      '<b>' + scCho + '</b> chưa ghi · ' + (r.scDs.length - scXong - scCho) + ' đang sửa') +
+    kpi(r.lkHet.length ? 'bad' : r.lkDuoi.length ? 'warn' : 'good', 'Linh kiện dưới Min', r.lkDuoi.length + '<small> / ' + r.lk.length + ' mã</small>',
+      '<b>' + r.lkHet.length + '</b> hết · xuất thay ' + xuat.length + ' lượt' + (tien(xuat) ? ' · ' + fmt(Math.round(tien(xuat))) + 'đ' : '')) +
+    '</div>';
+
+  // Kế hoạch vs thực hiện
+  h += '<div class="grid2">' +
+    '<div class="card"><div class="card-title">Kế hoạch bảo dưỡng theo ngày <small>số máy KH / đã làm</small></div>' +
+      '<div class="legend"><span><i style="background:var(--good)"></i>Xong đúng hạn</span><span><i style="background:var(--warn)"></i>Xong trễ</span>' +
+      '<span><i style="background:var(--bad)"></i>Quá hạn</span><span><i style="background:var(--muted-mark)"></i>Chưa đến hạn</span></div>' +
+      (r.khTuan.length ? veTheoNgay(r.ngay) : '<div class="empty">Tuần này chưa có máy xếp ngày bảo dưỡng</div>') + '</div>' +
+    '<div class="card"><div class="card-title">Xu hướng % hoàn thành KH bảo dưỡng <small>' + SO_TUAN_XU_HUONG + ' tuần</small><button type="button" class="info-btn" data-info="iP" title="Giải thích">ⓘ</button></div>' +
+      '<div class="info-txt" id="iP" hidden>Biểu đồ kiểm soát tỷ lệ (P-chart), giới hạn 3σ theo số máy KH từng tuần. Trung bình = tổng đã làm / tổng KH đã đến hạn trong ' + SO_TUAN_XU_HUONG + ' tuần. Điểm đỏ = tuần bất thường.</div>' +
+      '<div class="legend"><span><i class="line" style="background:var(--s1)"></i>% hoàn thành</span><span><i class="line" style="background:var(--text-muted)"></i>Trung bình</span><span><i class="dash"></i>Giới hạn trên / dưới</span></div>' +
+      veKiemSoat(r.pW.map((p, i) => {
+        const sd = p.n ? Math.sqrt(r.pbar * (1 - r.pbar) / p.n) : 0;
+        return { lbl: dm(p.w), cur: i === r.pW.length - 1, v: p.n ? p.x / p.n : null,
+          ucl: p.n ? Math.min(1, r.pbar + 3 * sd) : null, lcl: p.n ? Math.max(0, r.pbar - 3 * sd) : null,
+          tip: 'Tuần ' + dm(p.w) + '\nĐã làm ' + p.x + ' / ' + p.n + ' máy KH' + (p.n ? ' = ' + pct(p.x, p.n) + '%' : '') };
+      }), r.pbar, { max: 1, ticks: [0, .2, .4, .6, .8, 1], fmtT: t => Math.round(t * 100) + '%' }) +
+      '<div class="note">Trung bình <b>' + Math.round(r.pbar * 100) + '%</b></div></div>' +
+    '</div>';
+
+  // Chi tiết KH tuần
+  const thuTu = { chua: 0, tre: 1, sau: 2, dung: 3 };
+  const khBang = r.khTuan.slice().sort((a, b) => thuTu[a.tt] - thuTu[b.tt] || a.ngay_kh.localeCompare(b.ngay_kh))
+    .concat(r.quaHan.map(x => Object.assign({}, x, { tt: 'chua', cu: true })));
+  h += '<div class="card"><div class="card-title">Chi tiết kế hoạch bảo dưỡng <small>' + r.khTuan.length + ' máy trong tuần' + (r.quaHan.length ? ' + ' + r.quaHan.length + ' quá hạn từ trước' : '') + '</small></div>' +
+    '<div class="tbl-wrap"><table><thead><tr><th>Ngày KH</th><th>Máy</th><th>Cấp</th><th>Phụ trách</th><th>Tình trạng</th><th>Ngày làm</th><th>Người làm</th><th class="num">Hạng mục NG</th><th class="num">Thời gian</th><th></th></tr></thead><tbody>' +
+    (khBang.length ? khBang.map(x => {
+      const c = x.cs || null, ngN = c ? (c.hang_muc || []).filter(hh => hh && hh.kq === 'NG').length : 0;
+      const tg = c && c.gio_bat_dau && c.gio_ket_thuc ? (new Date(c.gio_ket_thuc) - new Date(c.gio_bat_dau)) / 60000 : 0;
+      return '<tr><td class="nowrap">' + thuCua(x.ngay_kh) + ' ' + dm(x.ngay_kh) + (x.cu ? ' <span class="st bad">cũ</span>' : '') + '</td><td class="nowrap"><b>' + esc(x.ma_may) + '</b></td><td>' + x.cap + ' tháng</td>' +
+        '<td>' + esc(x.nguoi_phu_trach || '—') + '</td><td>' + st(x.tt, TT_KH) + '</td><td class="nowrap">' + (c && c.trang_thai === 'xong' ? dm(c.ngay_thuc_hien) : c ? '<span class="st warn">đang làm</span>' : '—') + '</td>' +
+        '<td>' + esc(c && c.nguoi_thuc_hien || '—') + '</td><td class="num">' + (c ? (ngN ? '<span class="st bad">' + ngN + '</span>' : 0) : '—') + '</td>' +
+        '<td class="num">' + (tg ? gio(tg) : '—') + '</td><td><a href="checksheet-thiet-bi.html?kh=' + x.id + '" target="_blank" rel="noopener">Mở ›</a></td></tr>';
+    }).join('') : '<tr><td colspan="10" class="empty">Chưa có kế hoạch</td></tr>') + '</tbody></table></div>' +
+    (r.hmNg.length ? '<div class="note"><b>Hạng mục NG khi bảo dưỡng:</b> ' + r.hmNg.map(x => esc(x.may + ' — ' + x.nd + (x.gc ? ' (' + x.gc + ')' : ''))).join(' · ') + '</div>' : '') + '</div>';
+
+  // Sự cố: Pareto phút dừng theo máy + C-chart
+  let par = r.theoMay.map(m => ({ lbl: m.may, n: Math.round(m.phut), tip: m.cd + ' · ' + m.n + ' vụ · TB ' + gio(m.phut / m.n) + '/vụ' }));
+  if (par.length > 10) { const khac = par.slice(9); par = par.slice(0, 9).concat([{ lbl: 'Khác (' + khac.length + ' máy)', n: khac.reduce((a, x) => a + x.n, 0), color: 'var(--muted-mark)' }]); }
+  h += '<div class="grid2">' +
+    '<div class="card"><div class="card-title">Phút dừng do sự cố theo máy <small>' + r.scDs.length + ' vụ · ' + gio(phutDung) + '</small><button type="button" class="info-btn" data-info="iPar" title="Giải thích">ⓘ</button></div>' +
+      '<div class="info-txt" id="iPar" hidden>Pareto phút dừng máy do sự cố A1 (thiết bị) và A3 (hạ tầng) trong tuần. Ưu tiên phân tích nguyên nhân gốc các máy bên trái mốc 80%.</div>' +
+      '<div class="legend"><span><i style="background:var(--s1)"></i>Tỷ trọng phút dừng</span><span><i class="line" style="background:var(--s2)"></i>Luỹ kế</span><span><i class="line" style="background:var(--warn)"></i>Mốc 80%</span></div>' +
+      (par.length ? vePareto(par, 'phút') : '<div class="empty">Không có sự cố thiết bị</div>') + '</div>' +
+    '<div class="card"><div class="card-title">Xu hướng số sự cố thiết bị / tuần <small>' + SO_TUAN_XU_HUONG + ' tuần</small><button type="button" class="info-btn" data-info="iC" title="Giải thích">ⓘ</button></div>' +
+      '<div class="info-txt" id="iC" hidden>Biểu đồ kiểm soát số lỗi (C-chart), giới hạn = trung bình ± 3√trung bình. Gồm A1, A3 của Đúc, Gia công, Sơn, Bavia.</div>' +
+      '<div class="legend"><span><i class="line" style="background:var(--s1)"></i>Số sự cố</span><span><i class="line" style="background:var(--text-muted)"></i>Trung bình</span><span><i class="dash"></i>Giới hạn trên / dưới</span></div>' +
+      veKiemSoat(r.cW.map((c, i) => ({ lbl: dm(c.w), cur: i === r.cW.length - 1, v: c.c, ucl: r.cbar + 3 * Math.sqrt(r.cbar), lcl: Math.max(0, r.cbar - 3 * Math.sqrt(r.cbar)),
+        tip: 'Tuần ' + dm(c.w) + '\n' + c.c + ' sự cố thiết bị' })), r.cbar, { fmtT: (t, cl) => cl ? (Math.round(t * 10) / 10) : Math.round(t) }) +
+      '<div class="note">Trung bình <b>' + (Math.round(r.cbar * 10) / 10) + '</b> sự cố/tuần</div></div>' +
+    '</div>';
+
+  // Theo công đoạn + thời gian sửa
+  const cds = [...new Set(r.scDs.map(s => s.cd))];
+  const cdRows = cds.map(c => { const ds = r.scDs.filter(s => s.cd === c);
+    return { lbl: c, parts: [{ name: 'Xong', v: ds.filter(s => s.tt === 'xong').length, color: 'var(--good)' },
+      { name: 'Đang sửa', v: ds.filter(s => s.tt === 'dang').length, color: 'var(--warn)' }, { name: 'Chưa ghi', v: ds.filter(s => s.tt === 'cho').length, color: 'var(--bad)' }] }; });
+  const tg = r.scDs.map(s => s.phutXl).filter(v => v != null);
+  const tb = tg.length ? tg.reduce((a, v) => a + v, 0) / tg.length : 0;
+  h += '<div class="grid2">' +
+    '<div class="card"><div class="card-title">Sự cố theo công đoạn <small>tình trạng tổ TB ghi xử lý</small></div>' +
+      '<div class="legend"><span><i style="background:var(--good)"></i>Xong</span><span><i style="background:var(--warn)"></i>Đang sửa</span><span><i style="background:var(--bad)"></i>Chưa ghi</span></div>' +
+      (cdRows.length ? veXepChong(cdRows, 'vụ') : '<div class="empty">Không có sự cố</div>') +
+      '<div class="note">Dừng máy: ' + (cds.map(c => '<b>' + esc(c) + '</b> ' + gio(r.scDs.filter(s => s.cd === c).reduce((a, s) => a + s.phutD, 0))).join(' · ') || '—') + '</div></div>' +
+    '<div class="card"><div class="card-title">Thời gian tổ thiết bị sửa <small>' + tg.length + ' vụ có đủ giờ</small><button type="button" class="info-btn" data-info="iTg" title="Giải thích">ⓘ</button></div>' +
+      '<div class="info-txt" id="iTg" hidden>Từ "Bắt đầu sửa" đến "Sửa xong" ở màn Sự cố thiết bị; chỉ các vụ ghi đủ hai mốc giờ.</div>' +
+      (tg.length ? veHistogram(tg, [{ tu: 0, den: 30, lbl: '< 30\'' }, { tu: 30, den: 60, lbl: '30–60\'' }, { tu: 60, den: 120, lbl: '1–2 giờ' }, { tu: 120, den: 240, lbl: '2–4 giờ' },
+        { tu: 240, den: 480, lbl: '4–8 giờ' }, { tu: 480, den: 1440, lbl: '8–24 giờ' }, { tu: 1440, den: 1e12, lbl: '> 1 ngày' }], 'vụ') : '<div class="empty">Chưa có vụ ghi đủ giờ sửa</div>') +
+      '<div class="note">Trung bình <b>' + gio(tb) + '</b> / vụ' + (tg.length ? ' · dài nhất ' + gio(Math.max(...tg)) : '') + '.</div></div>' +
+    '</div>';
+
+  // Bảng máy dừng nhiều nhất + danh sách sự cố
+  h += '<div class="card"><div class="card-title">Máy dừng do sự cố <small>' + r.theoMay.length + ' máy</small></div>' +
+    '<div class="tbl-wrap" style="max-height:300px;margin-bottom:10px"><table><thead><tr><th>Máy</th><th>Công đoạn</th><th class="num">Số vụ</th><th class="num">A1</th><th class="num">A3</th><th class="num">Tổng dừng</th><th class="num">TB / vụ</th></tr></thead><tbody>' +
+    (r.theoMay.length ? r.theoMay.map(m => '<tr><td class="nowrap"><b>' + esc(m.may) + '</b></td><td>' + esc(m.cd) + '</td><td class="num">' + m.n + '</td><td class="num">' + (m.a1 || '') + '</td><td class="num">' + (m.a3 || '') + '</td>' +
+      '<td class="num">' + gio(m.phut) + '</td><td class="num">' + gio(m.phut / m.n) + '</td></tr>').join('') : '<tr><td colspan="7" class="empty">Không có</td></tr>') + '</tbody></table></div>' +
+    '<div class="tbl-wrap" style="max-height:360px"><table><thead><tr><th>Phát sinh</th><th>Máy</th><th>Công đoạn</th><th>Loại</th><th>Vấn đề</th><th>Nguyên nhân</th><th>Tổ TB</th><th>Người sửa</th><th class="num">Thời gian sửa</th><th class="num">Dừng máy</th></tr></thead><tbody>' +
+    (r.scDs.length ? r.scDs.map(s => '<tr><td class="nowrap">' + dm(s.ngayPs) + ' ' + new Date(s.gio_phat_sinh).toTimeString().slice(0, 5) + '</td>' +
+      '<td class="nowrap"><a href="su-co-thiet-bi.html?sc=' + encodeURIComponent(s.nguon + ':' + s.id) + '" target="_blank" rel="noopener"><b>' + esc(s.ma_may) + '</b></a></td><td>' + esc(s.cd) + '</td><td>' + esc(s.loai2) + '</td>' +
+      '<td>' + esc(String(s.van_de || '').slice(0, 110)) + '</td><td>' + esc(String(s.xl && s.xl.nguyen_nhan || '').slice(0, 110)) + '</td><td class="nowrap">' + st(s.tt, TT_XL) + '</td>' +
+      '<td>' + esc(s.xl && s.xl.nguoi_xu_ly || '—') + '</td><td class="num">' + (s.phutXl != null ? gio(s.phutXl) : '—') + '</td>' +
+      '<td class="num">' + (s.gio_tro_lai ? gio(s.phutD) : '<span class="st bad">đang dừng ' + gio(s.phutD) + '</span>') + '</td></tr>').join('')
+      : '<tr><td colspan="10" class="empty">Không có sự cố</td></tr>') + '</tbody></table></div></div>';
+
+  // Linh kiện + theo người
+  const lkRows = r.lkDuoi.slice(0, 12);
+  const xuatMa = new Map(); xuat.forEach(g => { const x = xuatMa.get(g.ma_lk) || { ma: g.ma_lk, ten: g.ten_lk, sl: 0, tien: 0, may: new Set() }; x.sl += Number(g.so_luong || 0); x.tien += Number(g.so_luong || 0) * Number(g.don_gia || 0); if (g.ma_may) x.may.add(g.ma_may); xuatMa.set(g.ma_lk, x); });
+  const xuatRows = [...xuatMa.values()].sort((a, b) => b.tien - a.tien || b.sl - a.sl);
+  h += '<div class="grid2">' +
+    '<div class="card"><div class="card-title">Linh kiện dưới tồn Min <small>' + r.lkDuoi.length + ' mã' + (r.lkDuoi.length > lkRows.length ? ' · hiện ' + lkRows.length + ' thiếu nhất' : '') + '</small></div>' +
+      (lkRows.length ? '<div class="tbl-wrap" style="max-height:330px"><table><thead><tr><th>Mã LK</th><th>Tên</th><th class="num">Tồn</th><th class="num">Min</th><th style="width:34%">Mức tồn</th></tr></thead><tbody>' +
+        lkRows.map(l => { const t = Number(l.ton) || 0, m = Number(l.ton_min) || 1, p = Math.min(100, t / m * 100);
+          return '<tr><td class="nowrap"><b>' + esc(l.ma_lk) + '</b></td><td>' + esc((l.ten_lk || '') + (l.quy_cach ? ' ' + l.quy_cach : '')) + '</td><td class="num">' + fmt(t) + '</td><td class="num">' + fmt(m) + '</td>' +
+            '<td><div data-tip="' + esc(l.ma_lk + ': tồn ' + fmt(t) + ' / Min ' + fmt(m) + ' ' + (l.don_vi || '')) + '" style="height:10px;background:var(--bg-sunken);border-radius:5px;overflow:hidden">' +
+            '<div style="height:100%;width:' + Math.max(2, p) + '%;background:' + (t <= 0 ? 'var(--bad)' : 'var(--warn)') + ';border-radius:5px"></div></div></td></tr>'; }).join('') + '</tbody></table></div>'
+        : '<div class="empty">Mọi linh kiện đủ tồn Min</div>') +
+      '<div class="note">Trong tuần: nhập <b>' + nhap.length + '</b> lượt' + (tien(nhap) ? ' (' + fmt(Math.round(tien(nhap))) + 'đ)' : '') + ', xuất thay <b>' + xuat.length + '</b> lượt' + (tien(xuat) ? ' (' + fmt(Math.round(tien(xuat))) + 'đ)' : '') +
+        ' — bảo dưỡng ' + xuat.filter(g => g.id_checksheet).length + ', sự cố ' + xuat.filter(g => g.id_su_co).length + '. <a href="linh-kien-thiet-bi.html">Xem kho ›</a></div></div>' +
+    '<div class="card"><div class="card-title">Linh kiện xuất thay trong tuần <small>' + xuatRows.length + ' mã</small></div>' +
+      (xuatRows.length ? '<div class="tbl-wrap" style="max-height:330px"><table><thead><tr><th>Mã LK</th><th>Tên</th><th class="num">SL</th><th class="num">Giá trị</th><th>Máy</th></tr></thead><tbody>' +
+        xuatRows.map(x => '<tr><td class="nowrap"><b>' + esc(x.ma) + '</b></td><td>' + esc(x.ten || '') + '</td><td class="num">' + fmt(x.sl) + '</td><td class="num">' + (x.tien ? fmt(Math.round(x.tien)) : '—') + '</td><td>' + esc([...x.may].join(', ')) + '</td></tr>').join('') +
+        '</tbody></table></div>' : '<div class="empty">Không xuất linh kiện</div>') + '</div>' +
+    '</div>';
+
+  const ngRows = r.nguoi.map(p => ({ lbl: p.ten, parts: [{ name: 'BD xong đúng hạn', v: p.dung, color: 'var(--good)' }, { name: 'BD xong trễ', v: p.tre, color: 'var(--warn)' },
+    { name: 'BD quá hạn', v: p.chua, color: 'var(--bad)' }, { name: 'BD chưa đến hạn', v: p.sau, color: 'var(--muted-mark)' },
+    { name: 'Sửa sự cố xong', v: p.xlXong, color: 'var(--s1)' }, { name: 'Sửa sự cố đang làm', v: p.xlDang, color: 'var(--s2)' }] }));
+  h += '<div class="card"><div class="card-title">Công việc theo người</div>' +
+    '<div class="legend"><span><i style="background:var(--good)"></i>BD xong đúng hạn</span><span><i style="background:var(--warn)"></i>BD xong trễ</span><span><i style="background:var(--bad)"></i>BD quá hạn</span>' +
+    '<span><i style="background:var(--muted-mark)"></i>BD chưa đến hạn</span><span><i style="background:var(--s1)"></i>Sửa sự cố xong</span><span><i style="background:var(--s2)"></i>Sửa sự cố đang làm</span></div>' +
+    '<div class="grid2" style="align-items:start"><div>' + (ngRows.length ? veXepChong(ngRows, 'việc') : '<div class="empty">Chưa có công việc</div>') + '</div>' +
+    '<div class="tbl-wrap"><table><thead><tr><th>Người</th><th class="num">KH BD</th><th class="num">Xong</th><th class="num">Quá hạn</th><th class="num">% HT</th><th class="num">Giờ BD</th><th class="num">Sự cố xong</th><th class="num">Đang sửa</th><th class="num">Giờ sửa</th></tr></thead><tbody>' +
+    (r.nguoi.map(p => { const den = p.dung + p.tre + p.chua, ht = den ? pct(p.dung + p.tre, den) : null;
+      return '<tr><td><b>' + esc(p.ten) + '</b></td><td class="num">' + p.kh + '</td><td class="num">' + (p.dung + p.tre) + '</td><td class="num">' + (p.chua ? '<span class="st bad">' + p.chua + '</span>' : 0) + '</td>' +
+        '<td class="num">' + (ht == null ? '—' : ht + '%') + '</td><td class="num">' + (p.phutBd ? gio(p.phutBd) : '—') + '</td><td class="num">' + p.xlXong + '</td><td class="num">' + p.xlDang + '</td><td class="num">' + (p.phutXl ? gio(p.phutXl) : '—') + '</td></tr>'; }).join('')
+      || '<tr><td colspan="9" class="empty">Chưa có</td></tr>') +
+    '</tbody></table></div></div></div>';
+
+  document.getElementById('noiDung').innerHTML = '<div class="wrap" style="margin:0">' + h + '</div>';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-info]'); if (!b) return;
+  const x = document.getElementById(b.dataset.info); if (!x) return;
+  x.hidden = !x.hidden; b.classList.toggle('on', !x.hidden);
+});
+
+// ── Điều hướng tuần ───────────────────────────────────────────────────────────
+async function napLai(){
+  document.getElementById('weekLabel').textContent = dm(ymd(tuan)) + ' — ' + dm(ymd(addDays(tuan, 6))) + '/' + addDays(tuan, 6).getFullYear();
+  const u = new URL(location.href); u.searchParams.set('tuan', ymd(tuan)); history.replaceState(null, '', u);
+  document.getElementById('noiDung').innerHTML = '<div class="card loading">Đang tải báo cáo…</div>';
+  try { ve(tinh(await tai())); }
+  catch (e) { document.getElementById('noiDung').innerHTML = '<div class="card loading" style="color:var(--alarm-fg)">Lỗi tải báo cáo: ' + esc(e.message) + '</div>'; }
+}
+document.getElementById('btnPrev').onclick = () => { tuan = addDays(tuan, -7); napLai(); };
+document.getElementById('btnNext').onclick = () => { tuan = addDays(tuan, 7); napLai(); };
+document.getElementById('btnNay').onclick = () => { tuan = mondayOf(new Date()); napLai(); };
+document.getElementById('btnIn').onclick = () => window.print();
+(function dongHo(){ const d = new Date(); document.getElementById('ckDate').textContent = d.toLocaleDateString('vi-VN'); document.getElementById('ckTime').textContent = d.toLocaleTimeString('vi-VN', { hour12: false }); setTimeout(dongHo, 1000); })();
+
+(async () => {
+  const s = await MesAuth.getSession();
+  if (!s) { location.href = 'shared/login.html?returnTo=' + encodeURIComponent(location.pathname.split('/').pop() + location.search); return; }
+  napLai();
+})();
+// Nút ⓘ: bấm để hiện / ẩn giải thích (data-info = id khung chữ)
+</script>
+</body>
+</html>
